@@ -67,6 +67,7 @@ vi.mock('../backend/src/modules/shopify/shopify-admin.service.js', () => ({
 const {
   createShipmentExecution,
   getShippingProviderGateDiagnostics,
+  getVendorShippingConfig,
   getShipmentExecutionById,
   getShippingProviderReadinessDiagnostics,
   inferShipmentDesi,
@@ -553,6 +554,185 @@ describe('shipping execution foundation', () => {
     });
   });
 
+  // The original generic safety/cost fixtures used the now-retired Hepsijet execution path.
+  // Keep their assertions while exercising the active provider with valid synthetic destination data.
+  function prepareActiveKargonomiFixture() {
+    const configImpl = prismaMock.vendorShippingConfig.findUnique.getMockImplementation();
+    prismaMock.vendorShippingConfig.findUnique.mockImplementation(async (...args) => {
+      const existing = await configImpl?.(...args);
+      return { ...existing, preferredProvider: 'KARGONOMI', vendorId: 'sporjinal', shippingEnabled: true,
+        defaultDesi: existing?.defaultDesi ?? 3, shippingVatPercent: 18, defaultWarehouseId: '112668', providerMetadata: {}, warehouses: [] };
+    });
+    const allocationImpl = prismaMock.vendorAllocation.findUnique.getMockImplementation();
+    prismaMock.vendorAllocation.findUnique.mockImplementation(async (...args) => {
+      const allocation = await allocationImpl?.(...args);
+      return allocation ? { ...allocation, order: {
+        customerPhone: '+905551112233', shippingAddress: 'Synthetic address', shippingCity: 'Istanbul',
+        shippingCountry: 'TR', shippingDistrict: 'Kartal', shippingStateId: '34', shippingCityId: '828',
+        ...allocation.order,
+      } } : allocation;
+    });
+  }
+
+  describe('I04 retired backend operations', () => {
+    const retired = ['try_oto', 'navlungo', 'hepsijet'] as const;
+    function config(provider = 'NAVLUNGO') {
+      return { id: 'config-i04', vendorId: 'sporjinal', preferredProvider: provider,
+        shippingEnabled: true, defaultDesi: 3, shippingVatPercent: 18,
+        cargoIntegrationId: '2547', defaultWarehouseId: '112668', providerMetadata: { historical: 'preserved' },
+        outboundMethod: null, selectedIntegrationProvider: null, shopifyLocationGid: null,
+        warehouses: [{ id: 'warehouse-i04', configId: 'config-i04', vendorId: 'sporjinal', provider,
+          warehouseId: '112668', name: 'Stored warehouse', address: 'Synthetic stored address', isDefault: true,
+          createdAt: new Date('2026-01-01T00:00:00Z'), updatedAt: new Date('2026-01-01T00:00:00Z') }] };
+    }
+    beforeEach(() => {
+      prismaMock.vendorShippingConfig.findUniqueOrThrow.mockResolvedValue(config());
+      prismaMock.vendorShippingConfig.upsert.mockResolvedValue(config());
+    });
+    it.each([0, -1, 'invalid'])('preserves the shared 1kg/desi fallback for default %s on active Kargonomi', async defaultDesi => {
+      const allocation = buildAllocationWithShopifyFulfillmentData({ lineItems: [{ quantity: 7, lineAmount: 700,
+        shopifyOrderLineItem: { title: 'Gift card', sku: 'GIFT' } }] });
+      prismaMock.vendorAllocation.findUnique.mockResolvedValue(allocation);
+      prismaMock.vendorShippingConfig.findUnique.mockResolvedValue({ ...config('KARGONOMI'), defaultDesi });
+      const adapter = buildAdapter({ provider: 'KARGONOMI', createShipment: vi.fn().mockResolvedValue({
+        providerShipmentId: null, trackingNumber: null, trackingUrl: null, labelUrl: null, shipmentStatus: 'pending',
+        shippingCost: null, shippingVat: null, currency: 'TRY', responseSnapshot: { ok: true, dryRun: true },
+      }) });
+      const preview = await previewShipmentExecution({ allocationId: 'alloc-1' }, { env, vendorId: 'sporjinal' });
+      expect(preview.desi).toBe('1.00');
+      expect(preview.payload.packages).toEqual([expect.objectContaining({ desi: 1 })]);
+      const result = await createShipmentExecution({ allocationId: 'alloc-1' }, { env, vendorId: 'sporjinal', adapter });
+      expect(result.desi).toBe('1.00');
+      expect(adapter.createShipment.mock.calls[0][0].requestSnapshot.packages).toEqual(preview.payload.packages);
+    });
+    it.each(['vendor', 'support', 'finance'])('keeps shipping configuration writes forbidden to %s', async role => {
+      const app = { get: vi.fn(), put: vi.fn(), post: vi.fn() };
+      registerShippingExecutionRoutes(app as never, env);
+      const route = app.put.mock.calls.find(([path]) => path === '/admin/vendors/:vendorId/shipping-config');
+      const reply = { code: vi.fn(), send: vi.fn() }; reply.code.mockReturnValue(reply);
+      await route![2]({ authUser: { role }, params: { vendorId: 'another-vendor' }, body: { defaultDesi: 4 } }, reply);
+      expect(reply.code).toHaveBeenCalledWith(403);
+      expect(prismaMock.vendorShippingConfig.upsert).not.toHaveBeenCalled();
+    });
+    it('preserves the missing-config Hepsijet read representation without authorizing execution', async () => {
+      expect(await getVendorShippingConfig('sporjinal')).toMatchObject({ preferredProvider: 'hepsijet', source: 'default' });
+      await expect(previewShipmentExecution({ allocationId: 'alloc-1' }, { env, vendorId: 'sporjinal' }))
+        .rejects.toThrow('Hepsijet is passive');
+      expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+    });
+    it.each(retired)('rejects direct %s preview before any provider/claim work', async provider => {
+      await expect(previewShipmentExecution({ allocationId: 'alloc-1', provider }, { vendorId: 'sporjinal', env }))
+        .rejects.toThrow(/passive|retired/i);
+      expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+      expect(prismaMock.shipmentExecution.update).not.toHaveBeenCalled();
+    });
+    it.each(retired)('rejects %s failed and dry-run retries without adapter execution', async provider => {
+      const adapter = buildAdapter();
+      prismaMock.shipmentExecution.findUnique.mockResolvedValue(buildShipmentExecution({
+        provider: provider.toUpperCase(), shipmentStatus: 'FAILED',
+      }));
+      await expect(retryFailedShipmentExecution('shipment-retired', { env, vendorId: 'sporjinal', adapter }))
+        .rejects.toThrow(/passive|retired/i);
+      prismaMock.shipmentExecution.findUnique.mockResolvedValue(buildShipmentExecution({
+        provider: provider.toUpperCase(), shipmentStatus: 'PENDING', responseSnapshot: { dryRun: true },
+      }));
+      await expect(retryDryRunShipmentExecution('shipment-retired', { env, actorRole: 'admin', adapter }))
+        .rejects.toThrow(/passive|retired/i);
+      expect(adapter.createShipment).not.toHaveBeenCalled();
+      expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+      expect(prismaMock.shipmentExecution.update).not.toHaveBeenCalled();
+    });
+    it.each(retired)('keeps %s historical identity tracking label and cost readable', async provider => {
+      const execution = buildShipmentExecution({ provider: provider.toUpperCase(), providerShipmentId: 'stored-id',
+        trackingNumber: 'stored-track', trackingUrl: 'https://example.invalid/stored-track',
+        labelUrl: 'https://example.invalid/stored-label', shippingCost: 15, shippingVat: 3 });
+      prismaMock.shipmentExecution.findUnique.mockResolvedValue(execution);
+      prismaMock.shipmentShippingCost.findFirst.mockResolvedValue({ id: 'stored-cost' });
+      expect(await getShipmentExecutionById(execution.id, 'sporjinal')).toMatchObject({ provider,
+        trackingNumber: 'stored-track', labelUrl: execution.labelUrl, shippingCost: '15.00', shippingVat: '3.00', shippingCostLinked: true });
+      await expect(getShipmentExecutionById(execution.id, 'other-vendor')).resolves.toBeNull();
+      expect(prismaMock.shipmentExecution.update).not.toHaveBeenCalled();
+    });
+    it('does not authorize preservation from a stale pre-lock warehouse read', async () => {
+      prismaMock.vendorShippingConfig.findUnique.mockResolvedValueOnce(config()).mockResolvedValueOnce(null);
+      await expect(upsertVendorShippingConfig('sporjinal', {
+        warehouses: [{ warehouseId: '112668', provider: 'navlungo' }],
+      })).rejects.toThrow(/passive|retired/i);
+      expect(prismaMock.vendorShippingConfig.upsert).not.toHaveBeenCalled();
+    });
+    it('does not authorize a different Vendor warehouse as historical preservation', async () => {
+      const other = config(); other.warehouses[0].vendorId = 'other-vendor';
+      prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(other);
+      await expect(upsertVendorShippingConfig('sporjinal', { warehouses: [{ warehouseId: '112668', provider: 'navlungo' }] }))
+        .rejects.toThrow(/passive|retired/i);
+      expect(prismaMock.vendorShippingWarehouse.upsert).not.toHaveBeenCalled();
+    });
+    it('rejects changing the same warehouse ID from Kargonomi to a retired provider', async () => {
+      prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(config('KARGONOMI'));
+      await expect(upsertVendorShippingConfig('sporjinal', { warehouses: [{ warehouseId: '112668', provider: 'navlungo' }] }))
+        .rejects.toThrow(/passive|retired/i);
+    });
+    it.each(retired)('preserves an omitted-provider historical %s default warehouse', async provider => {
+      const existing = config(provider.toUpperCase());
+      prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(existing);
+      await upsertVendorShippingConfig('sporjinal', { defaultWarehouseId: '112668', warehouses: [{ warehouseId: '112668' }] });
+      expect(prismaMock.vendorShippingWarehouse.upsert.mock.calls[0][0].where.vendorId_provider_warehouseId.provider)
+        .toBe(provider.toUpperCase());
+    });
+    it('inherits an existing Kargonomi provider for a new omitted-provider warehouse', async () => {
+      prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(config('KARGONOMI'));
+      await upsertVendorShippingConfig('sporjinal', { warehouses: [{ warehouseId: '999999' }] });
+      expect(prismaMock.vendorShippingWarehouse.upsert.mock.calls[0][0].create).toMatchObject({ provider: 'KARGONOMI', warehouseId: '999999' });
+    });
+    it.each(retired)('rejects a new explicit %s configuration selection without writes', async provider => {
+      await expect(upsertVendorShippingConfig('sporjinal', { preferredProvider: provider })).rejects.toThrow(/passive|retired/i);
+      expect(prismaMock.vendorShippingConfig.upsert).not.toHaveBeenCalled();
+    });
+    it.each(retired)('rejects a new %s warehouse assignment without writes', async provider => {
+      prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(config('KARGONOMI'));
+      await expect(upsertVendorShippingConfig('sporjinal', { warehouses: [{ warehouseId: '999999', provider }] })).rejects.toThrow(/passive|retired/i);
+      expect(prismaMock.vendorShippingWarehouse.upsert).not.toHaveBeenCalled();
+      expect(prismaMock.vendorShippingConfig.upsert).not.toHaveBeenCalled();
+    });
+    it.each(retired)('preserves the verified I03 %s config and warehouse on an unrelated save', async provider => {
+      const existing = config(provider.toUpperCase());
+      prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(existing);
+      prismaMock.vendorShippingConfig.findUniqueOrThrow.mockResolvedValue(existing);
+      prismaMock.vendorShippingConfig.upsert.mockResolvedValue(existing);
+      const result = await upsertVendorShippingConfig('sporjinal', {
+        defaultDesi: 4, cargoIntegrationId: existing.cargoIntegrationId,
+        defaultWarehouseId: existing.defaultWarehouseId, providerMetadata: existing.providerMetadata,
+        warehouses: [{ warehouseId: '112668', provider, name: existing.warehouses[0].name,
+          address: existing.warehouses[0].address, isDefault: true }],
+      });
+      expect(result.preferredProvider).toBe(provider);
+      expect(prismaMock.vendorShippingConfig.upsert.mock.calls[0][0].update).toMatchObject({
+        preferredProvider: undefined, defaultDesi: 4, providerMetadata: existing.providerMetadata });
+      expect(prismaMock.vendorShippingWarehouse.upsert.mock.calls[0][0].where.vendorId_provider_warehouseId)
+        .toEqual({ vendorId: 'sporjinal', provider: provider.toUpperCase(), warehouseId: '112668' });
+    });
+    it('rejects inherited retired provider for a new warehouse', async () => {
+      prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(config());
+      await expect(upsertVendorShippingConfig('sporjinal', { warehouses: [{ warehouseId: '999999' }] })).rejects.toThrow(/passive|retired/i);
+      expect(prismaMock.vendorShippingWarehouse.upsert).not.toHaveBeenCalled();
+    });
+    it('rejects the factory fallback instead of constructing an implicit retired adapter', () => {
+      expect(() => createShippingProviderAdapter(env)).toThrow();
+    });
+    it.each([false, true])('rejects Hepsijet adapter construction with execution enabled=%s', enabled => {
+      expect(() => createShippingProviderAdapter({ ...env, SHIPPING_EXECUTION_ENABLED: enabled }, 'hepsijet')).toThrow(/Hepsijet.*retired/i);
+    });
+    it.each([false, true])('blocks Hepsijet new create before a claim or simulated/provider execution (enabled=%s)', async enabled => {
+      const adapter = buildAdapter({ createShipment: vi.fn().mockResolvedValue({ providerShipmentId: null, trackingNumber: null, trackingUrl: null, labelUrl: null, shipmentStatus: 'pending', shippingCost: null, shippingVat: null, currency: 'TRY', responseSnapshot: { ok: true, dryRun: true } }) });
+      await expect(createShipmentExecution({ allocationId: 'alloc-1', provider: 'hepsijet' }, {
+        env: { ...env, SHIPPING_EXECUTION_ENABLED: enabled }, vendorId: 'sporjinal', adapter,
+      })).rejects.toThrow(/Hepsijet.*passive|Hepsijet.*retired/i);
+      expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+      expect(prismaMock.shipmentExecution.update).not.toHaveBeenCalled();
+      expect(adapter.createShipment).not.toHaveBeenCalled();
+    });
+  });
+
   it('blocks shipment preview and create from canonical cancellation metadata alone', async () => {
     prismaMock.vendorAllocation.findUnique.mockResolvedValue(buildAllocation({
       allocationStatus: 'ACTIVE',
@@ -662,8 +842,9 @@ describe('shipping execution foundation', () => {
         fullRefundTerminalFact: allocationReadCount >= 6 ? { id: 'terminal-fact-race-winner' } : null,
       });
     });
-    const adapter = buildAdapter();
+    const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
 
+    prepareActiveKargonomiFixture();
     await expect(createShipmentExecution(
       { allocationId: 'alloc-1' },
       { env, vendorId: 'sporjinal', adapter },
@@ -679,7 +860,7 @@ describe('shipping execution foundation', () => {
     prismaMock.vendorAllocation.findUnique.mockImplementation(async () => buildAllocation({
       fullRefundTerminalFact: terminalFactPresent ? { id: 'terminal-fact-after-claim' } : null,
     }));
-    const adapter = buildAdapter();
+    const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
     adapter.createShipment.mockImplementation(async () => {
       terminalFactPresent = true;
       return {
@@ -695,6 +876,7 @@ describe('shipping execution foundation', () => {
       };
     });
 
+    prepareActiveKargonomiFixture();
     const result = await createShipmentExecution(
       { allocationId: 'alloc-1' },
       { env, vendorId: 'sporjinal', adapter },
@@ -779,9 +961,10 @@ describe('shipping execution foundation', () => {
   });
 
   it('blocks provider creation when a pending customer cancellation wins the canonical order lock', async () => {
-    const adapter = buildAdapter();
+    const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
     prismaMock.customerCancellationRequestItem.findFirst.mockResolvedValue({ id: 'pending-cancellation-item' });
 
+    prepareActiveKargonomiFixture();
     await expect(createShipmentExecution(
       { allocationId: 'alloc-1' },
       { env, vendorId: 'sporjinal', adapter },
@@ -837,7 +1020,7 @@ describe('shipping execution foundation', () => {
   });
 
   it('creates a shipment execution and links confirmed provider cost to finance shipping cost input', async () => {
-    const adapter = buildAdapter();
+    const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
     adapter.createShipment.mockResolvedValue({
       providerShipmentId: 'hpj-1027',
       trackingNumber: 'TRK1027',
@@ -850,6 +1033,7 @@ describe('shipping execution foundation', () => {
       responseSnapshot: { ok: true, bodyKeys: ['shipmentId', 'trackingNumber'] },
     });
 
+    prepareActiveKargonomiFixture();
     const result = await createShipmentExecution(
       {
         allocationId: 'alloc-1',
@@ -864,7 +1048,7 @@ describe('shipping execution foundation', () => {
     expect(result).toMatchObject({
       allocationId: 'alloc-1',
       vendorId: 'sporjinal',
-      provider: 'hepsijet',
+      provider: 'kargonomi',
       providerShipmentId: 'hpj-1027',
       trackingNumber: 'TRK1027',
       shipmentStatus: 'created',
@@ -876,7 +1060,7 @@ describe('shipping execution foundation', () => {
     expect(prismaMock.vendorAllocation.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          carrier: 'hepsijet',
+          carrier: 'kargonomi',
           shippingStatus: 'label_created',
           trackingNumber: 'TRK1027',
         }),
@@ -887,7 +1071,7 @@ describe('shipping execution foundation', () => {
         create: expect.objectContaining({
           vendorId: 'sporjinal',
           allocationId: 'alloc-1',
-          providerName: 'hepsijet',
+          providerName: 'kargonomi',
           providerReference: 'hpj-1027',
           shippingCost: 120,
           shippingVatAmount: 21.6,
@@ -1122,7 +1306,7 @@ describe('shipping execution foundation', () => {
   it('uses vendor-specific shipping config and default desi when product heuristics do not match', async () => {
     prismaMock.vendorShippingConfig.findUnique.mockResolvedValue({
       vendorId: 'sporjinal',
-      preferredProvider: 'HEPSIJET',
+      preferredProvider: 'KARGONOMI',
       shippingEnabled: true,
       defaultDesi: 5,
       cargoIntegrationId: null,
@@ -1145,7 +1329,7 @@ describe('shipping execution foundation', () => {
         ],
       }),
     );
-    const adapter = buildAdapter();
+    const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
     adapter.createShipment.mockResolvedValue({
       providerShipmentId: null,
       trackingNumber: null,
@@ -1158,6 +1342,7 @@ describe('shipping execution foundation', () => {
       responseSnapshot: { ok: true, dryRun: true },
     });
 
+    prepareActiveKargonomiFixture();
     const result = await createShipmentExecution(
       {
         allocationId: 'alloc-1',
@@ -1170,15 +1355,15 @@ describe('shipping execution foundation', () => {
     );
 
     expect(result).toMatchObject({
-      provider: 'hepsijet',
+      provider: 'kargonomi',
       shipmentStatus: 'pending',
       desi: '5.00',
     });
     expect(adapter.createShipment).toHaveBeenCalledWith(
       expect.objectContaining({
-        provider: 'hepsijet',
+        provider: 'kargonomi',
         requestSnapshot: expect.objectContaining({
-          desi: 5,
+          packages: [expect.objectContaining({ desi: 5 })],
         }),
       }),
     );
@@ -2641,8 +2826,9 @@ describe('shipping execution foundation', () => {
     prismaMock.shipmentShippingCost.findFirst.mockResolvedValueOnce({
       id: 'shipcost-existing',
     });
-    const adapter = buildAdapter();
+    const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
 
+    prepareActiveKargonomiFixture();
     const result = await createShipmentExecution(
       {
         allocationId: 'alloc-1',
@@ -3020,9 +3206,10 @@ describe('shipping execution foundation', () => {
   });
 
   it('marks provider failures safely without leaking provider internals', async () => {
-    const adapter = buildAdapter();
+    const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
     adapter.createShipment.mockRejectedValue(new Error('Hepsijet shipment execution failed with HTTP 500.'));
 
+    prepareActiveKargonomiFixture();
     const result = await createShipmentExecution(
       {
         allocationId: 'alloc-1',
@@ -3224,7 +3411,7 @@ describe('shipping execution foundation', () => {
     expect(JSON.stringify(diagnostics)).not.toContain('828');
   });
 
-	  it('merges partial Navlungo shipping config metadata without wiping sender details', async () => {
+	  it('preserves historical Navlungo metadata during an omitted-provider partial update', async () => {
     const existingConfig = {
       id: 'shipping-config-sporjinal',
       vendorId: 'sporjinal',
@@ -3255,7 +3442,6 @@ describe('shipping execution foundation', () => {
     });
 
     const result = await upsertVendorShippingConfig('sporjinal', {
-      preferredProvider: 'navlungo',
       defaultDesi: 3,
       providerMetadata: {
         navlungoCarrierId: '10',

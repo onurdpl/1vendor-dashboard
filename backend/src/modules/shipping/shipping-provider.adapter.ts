@@ -89,51 +89,9 @@ export interface ShippingProviderAdapter {
   updateShipment?(input: ShippingProviderUpdateInput): Promise<ShippingProviderCreateResult>;
 }
 
-export class HepsijetAdapter implements ShippingProviderAdapter {
-  provider = 'HEPSIJET' as const;
-
-  constructor(private readonly env: AppEnv) {}
-
-  async createShipment(input: ShippingProviderCreateInput): Promise<ShippingProviderCreateResult> {
-    if (!this.env.SHIPPING_EXECUTION_ENABLED) {
-      return {
-        providerShipmentId: null,
-        trackingNumber: null,
-        trackingUrl: null,
-        labelUrl: null,
-        shipmentStatus: 'pending',
-        shippingCost: null,
-        shippingVat: null,
-        currency: 'TRY',
-        responseSnapshot: {
-          ok: true,
-          dryRun: true,
-          provider: 'hepsijet',
-          reason: 'Hepsijet shipment execution is disabled.',
-        },
-      };
-    }
-
-    throw new Error('Hepsijet live shipment execution is not configured in this deployment.');
-  }
-
-  async getShipmentStatus(): Promise<ShippingProviderCreateResult> {
-    throw new Error('Hepsijet shipment status polling is not implemented in Phase 20B.');
-  }
-
-  async getTrackingInfo(): Promise<ShippingProviderCreateResult> {
-    throw new Error('Hepsijet tracking polling is not implemented in Phase 20B.');
-  }
-
-  async cancelShipment(): Promise<ShippingProviderCreateResult> {
-    throw new Error('Hepsijet shipment cancellation is not implemented in Phase 20B.');
-  }
-}
-
-
 export function createShippingProviderAdapter(
   env: AppEnv,
-  provider: ShippingProviderDto = 'hepsijet',
+  provider?: ShippingProviderDto,
 ): ShippingProviderAdapter {
   if (provider === 'try_oto') {
     throw new Error('Try OTO is retired. Kargonomi is the only active shipping provider.');
@@ -145,5 +103,8 @@ export function createShippingProviderAdapter(
     throw new Error('Navlungo is retired. Kargonomi is the only active shipping provider.');
   }
 
-  return new HepsijetAdapter(env);
+  if (provider === 'hepsijet') {
+    throw new Error('Hepsijet is retired. Kargonomi is the only active shipping provider.');
+  }
+  throw new Error('Unsupported shipping provider.');
 }
