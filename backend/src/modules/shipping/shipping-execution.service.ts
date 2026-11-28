@@ -8,7 +8,6 @@ import {
   type VendorShippingConfig,
   type VendorShippingWarehouse,
 } from '@prisma/client';
-import { randomBytes } from 'node:crypto';
 import { resolveVendorOutboundSelection } from '../vendor-integration/vendor-provider-code.js';
 import { recordVerifiedDeliveredObservation } from './allocation-delivered-observation.service.js';
 import { prisma } from '../../db/prisma.js';
@@ -24,10 +23,6 @@ import {
   resolveKargonomiDestinationAddress,
   type KargonomiDestinationLookupClient,
 } from './kargonomi-provider.adapter.js';
-import {
-  summarizeNavlungoCreatePostRequest,
-  type NavlungoCreatePostPayload,
-} from './navlungo-provider.adapter.js';
 import { createShopifyAdminService } from '../shopify/shopify-admin.service.js';
 import { mapShopifyShippingAddress } from '../shopify/order-ingestion.service.js';
 import { splitShopifyWorldwideAddress2 } from '../shopify/shopify-worldwide-address.service.js';
@@ -142,12 +137,13 @@ function normalizeProvider(provider?: ShippingProviderDto): ShippingProvider {
 }
 
 function passiveShippingProviderLabel(provider: ShippingProvider | ShippingProviderDto) {
-  return mapProvider(provider) === 'try_oto' ? 'Try OTO' : 'Navlungo';
+  const value = mapProvider(provider);
+  return value === 'try_oto' ? 'Try OTO' : value === 'hepsijet' ? 'Hepsijet' : 'Navlungo';
 }
 
 function isPassiveShippingProvider(provider: ShippingProvider | ShippingProviderDto) {
   const providerDto = mapProvider(provider);
-  return providerDto === 'try_oto' || providerDto === 'navlungo';
+  return providerDto === 'try_oto' || providerDto === 'navlungo' || providerDto === 'hepsijet';
 }
 
 function buildPassiveShippingProviderMessage(provider: ShippingProvider | ShippingProviderDto) {
@@ -961,29 +957,6 @@ function readString(value: unknown, keys: string[]) {
   return null;
 }
 
-function buildTryOtoRetryContext(existing: ShipmentExecution) {
-  if (existing.provider !== ShippingProvider.TRY_OTO) {
-    return undefined;
-  }
-
-  const responseSnapshot = readSnapshot(existing);
-  const existingOrderAlreadyExists = (
-    readString(responseSnapshot, ['providerErrorCode', 'errorCode', 'otoErrorCode', 'code'])?.toUpperCase() === 'OTO1063' ||
-    /order id is already exist/i.test(readString(responseSnapshot, ['providerError', 'errorMsg', 'otoErrorMessage', 'message', 'error', 'detail']) ?? '')
-  );
-
-  return {
-    isRetry: true,
-    existingOrderId:
-      readString(existing.requestSnapshot, ['orderId']) ??
-      readString(responseSnapshot, ['orderId']),
-    existingProviderOrderId:
-      readString(responseSnapshot, ['providerOrderId', 'otoId', 'shipmentId']) ??
-      readString(existing.requestSnapshot, ['providerOrderId', 'otoId']),
-    existingOrderAlreadyExists,
-  };
-}
-
 function readBoolean(value: unknown, keys: string[]) {
   if (!isRecord(value)) {
     return false;
@@ -1005,81 +978,6 @@ function readLooseBoolean(value: unknown, keys: string[]) {
 
 function readSnapshot(execution: { responseSnapshot?: unknown }) {
   return isRecord(execution.responseSnapshot) ? execution.responseSnapshot : {};
-}
-
-function sanitizeTryOtoReferencePart(value: string | null | undefined, fallback: string) {
-  const sanitized = (value ?? '')
-    .trim()
-    .replace(/^#+/, '')
-    .replace(/[^a-zA-Z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .toUpperCase();
-  return sanitized || fallback;
-}
-
-function sanitizeNavlungoReferencePart(value: string | null | undefined, fallback: string, length?: number) {
-  const sanitized = (value ?? '')
-    .trim()
-    .replace(/^#+/, '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '');
-  const safe = sanitized || fallback;
-  return length ? safe.padEnd(length, '0').slice(0, length) : safe;
-}
-
-function buildNavlungoShortUniqueReferencePart() {
-  const numeric = randomBytes(4).readUInt32BE(0);
-  return numeric.toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').padStart(6, '0').slice(-6);
-}
-
-function buildNavlungoReferenceId(input: {
-  vendorId: string;
-  shopifyOrderNumber: string | null;
-  providerMetadata?: unknown;
-}) {
-  const metadataStoreShort = readString(input.providerMetadata, ['navlungoStoreShort', 'storeShort', 'store_short', 'storeCode']);
-  const storeShort = sanitizeNavlungoReferencePart(metadataStoreShort ?? input.vendorId, 'ST', 2);
-  const orderNumber = sanitizeNavlungoReferencePart(input.shopifyOrderNumber, 'ORDER');
-  return `${storeShort}-${orderNumber}-${buildNavlungoShortUniqueReferencePart()}`;
-}
-
-function buildTryOtoInternalOrderReference(allocation: { id: string; sourceShopifyOrderId: string | null; sourceShopifyOrderNumber: string | null }) {
-  return [
-    'shopify',
-    (allocation.sourceShopifyOrderId ?? allocation.sourceShopifyOrderNumber ?? allocation.id).replace(/[^a-zA-Z0-9]+/g, '-'),
-    'allocation',
-    allocation.id.replace(/[^a-zA-Z0-9]+/g, '-'),
-  ].join('-');
-}
-
-function buildTryOtoExternalOrderReference(allocation: { assignedVendorId: string; sourceShopifyOrderNumber: string | null; id: string }) {
-  const vendorPart = sanitizeTryOtoReferencePart(allocation.assignedVendorId, 'VENDOR');
-  const orderPart = sanitizeTryOtoReferencePart(allocation.sourceShopifyOrderNumber ?? allocation.id, 'ORDER');
-  return `${vendorPart}-${orderPart}`;
-}
-
-function applyExistingTryOtoOrderReference(existing: ShipmentExecution, requestSnapshot: Record<string, unknown>) {
-  if (existing.provider !== ShippingProvider.TRY_OTO) {
-    return requestSnapshot;
-  }
-
-  const existingRequestSnapshot = isRecord(existing.requestSnapshot) ? existing.requestSnapshot : {};
-  const existingOrderId = readString(existingRequestSnapshot, ['externalOrderReference', 'orderId']);
-  if (!existingOrderId) {
-    return requestSnapshot;
-  }
-
-  return {
-    ...requestSnapshot,
-    orderId: existingOrderId,
-    externalOrderReference: existingOrderId,
-    legacyInternalReferenceUsed: Boolean(isInternalTryOtoOrderReference(existingOrderId)),
-  };
-}
-
-function isInternalTryOtoOrderReference(value: string | null) {
-  const normalized = value?.trim().toLowerCase() ?? '';
-  return Boolean(normalized && normalized.startsWith('shopify-') && normalized.includes('-allocation-'));
 }
 
 function readTimeline(snapshot: Record<string, unknown>) {
@@ -1315,43 +1213,6 @@ function selectDefaultWarehouse(config: VendorShippingConfigDto, provider: Shipp
   );
 }
 
-function resolveTryOtoPickupLocationCode(providerMetadata: unknown) {
-  return readString(providerMetadata, [
-    'tryOtoPickupLocationCode',
-    'pickupLocationCode',
-    'pickup_location_code',
-    'try_oto_pickup_location_code',
-  ]);
-}
-
-function resolveTryOtoDeliveryOptionId(providerMetadata: unknown) {
-  return readString(providerMetadata, [
-    'tryOtoDeliveryOptionId',
-    'deliveryOptionId',
-    'delivery_option_id',
-    'try_oto_delivery_option_id',
-  ]);
-}
-
-function resolveTryOtoOriginCity(providerMetadata: unknown) {
-  return readString(providerMetadata, [
-    'tryOtoOriginCity',
-    'originCity',
-    'origin_city',
-    'pickupCity',
-    'pickup_city',
-  ]);
-}
-
-function resolveTryOtoPackageWeight(providerMetadata: unknown, fallback: number) {
-  const raw = readString(providerMetadata, ['packageWeight', 'package_weight', 'tryOtoPackageWeight']);
-  const parsed = raw === null ? Number.NaN : Number(raw);
-  if (Number.isFinite(parsed) && parsed > 0) {
-    return parsed;
-  }
-  return Math.max(DEFAULT_TRY_OTO_PACKAGE_WEIGHT_KG, fallback > 0 ? fallback : DEFAULT_TRY_OTO_PACKAGE_WEIGHT_KG);
-}
-
 function resolveKargonomiWarehouseId(config: VendorShippingConfigDto, env?: AppEnv) {
   return selectDefaultWarehouse(config, 'kargonomi')?.warehouseId ?? config.defaultWarehouseId ?? env?.KARGONOMI_DEFAULT_WAREHOUSE_ID ?? null;
 }
@@ -1375,115 +1236,6 @@ function resolveKargonomiBuyerCityId(providerMetadata: unknown) {
 
 function resolveKargonomiAddressId(source: unknown, keys: string[]) {
   return readString(source, keys);
-}
-
-function resolveNavlungoSenderAddressId(config: VendorShippingConfigDto, env?: AppEnv) {
-  return (
-    readString(config.providerMetadata, ['navlungoSenderAddressId', 'senderAddressId', 'sender_address_id']) ??
-    selectDefaultWarehouse(config, 'navlungo')?.warehouseId ??
-    config.defaultWarehouseId ??
-    null
-  );
-}
-
-function parseNavlungoSenderAddressId(value: string | null | undefined) {
-  if (!value?.trim()) {
-    return null;
-  }
-  const numeric = Number(value.trim());
-  return Number.isInteger(numeric) && numeric > 0 ? numeric : null;
-}
-
-function resolveNavlungoSenderField(config: VendorShippingConfigDto, keys: string[], fallback?: string | null) {
-  const fromMetadata = readString(config.providerMetadata, keys);
-  if (fromMetadata !== null) {
-    return fromMetadata;
-  }
-  return fallback?.trim() || null;
-}
-
-function buildNavlungoSender(config: VendorShippingConfigDto, options: { useFullSenderDetails?: boolean; requireEmail?: boolean } = {}) {
-  if (options.useFullSenderDetails) {
-    const defaultWarehouse = selectDefaultWarehouse(config, 'navlungo') ?? config.warehouses[0] ?? null;
-    const sender = {
-      name: resolveNavlungoSenderField(config, ['navlungoSenderName', 'senderName', 'sender_name'], defaultWarehouse?.name) ?? '',
-      phone: normalizeNavlungoPhone(
-        resolveNavlungoSenderField(config, ['navlungoSenderPhone', 'senderPhone', 'sender_phone']),
-      ) ?? '',
-      email: resolveNavlungoSenderField(config, ['navlungoSenderEmail', 'senderEmail', 'sender_email']) ?? '',
-      address: resolveNavlungoSenderField(
-        config,
-        ['navlungoSenderAddress', 'senderAddress', 'sender_address'],
-        defaultWarehouse?.address,
-      ) ?? '',
-      country: resolveNavlungoSenderField(config, ['navlungoSenderCountry', 'senderCountry', 'sender_country'], 'tr') ?? '',
-      city: resolveNavlungoSenderField(config, ['navlungoSenderCity', 'senderCity', 'sender_city']) ?? '',
-      district: resolveNavlungoSenderField(config, ['navlungoSenderDistrict', 'senderDistrict', 'sender_district']) ?? '',
-      post_code: resolveNavlungoSenderField(config, ['navlungoSenderPostCode', 'senderPostCode', 'sender_post_code']) ?? '',
-    };
-    const requireEmail = options.requireEmail !== false;
-    const missingFields = [
-      sender.name ? null : 'sender.name',
-      sender.phone ? null : 'sender.phone',
-      requireEmail && !sender.email ? 'sender.email' : null,
-      sender.address ? null : 'sender.address',
-      sender.country ? null : 'sender.country',
-      sender.city ? null : 'sender.city',
-      sender.district ? null : 'sender.district',
-    ].filter((field): field is string => Boolean(field));
-
-    return {
-      sender: missingFields.length === 0 ? sender : null,
-      missingFields,
-      mode: 'fullSender' as const,
-    };
-  }
-
-  const senderAddressId = parseNavlungoSenderAddressId(resolveNavlungoSenderAddressId(config));
-
-  return {
-    sender: senderAddressId ? { addressId: senderAddressId } : null,
-    missingFields: senderAddressId ? [] : ['sender.addressId'],
-    mode: 'addressId' as const,
-  };
-}
-
-function resolveNavlungoCarrierId(providerMetadata: unknown, env?: AppEnv) {
-  const value = readString(providerMetadata, ['navlungoCarrierId', 'carrierId', 'carrier_id']) ?? '9';
-  const numeric = Number(value);
-  return Number.isInteger(numeric) && numeric > 0 ? numeric : null;
-}
-
-function resolveNavlungoBarcodeFormat(providerMetadata: unknown, env?: AppEnv) {
-  return readString(providerMetadata, ['navlungoBarcodeFormat', 'barcodeFormat', 'barcode_format']) ?? 'pdf-A6';
-}
-
-function resolveNavlungoReturnBarcodeFormat(providerMetadata: unknown) {
-  return readString(providerMetadata, [
-    'navlungoReturnBarcodeFormat',
-    'returnBarcodeFormat',
-    'return_barcode_format',
-    'navlungo_return_barcode_format',
-  ]) ?? 'pdf-A5';
-}
-
-function normalizeNavlungoPhone(value: string | null | undefined) {
-  const digits = value?.replace(/\D+/g, '') ?? '';
-  const national = digits.startsWith('90') && digits.length === 12
-    ? digits.slice(2)
-    : digits.startsWith('0') && digits.length === 11
-      ? digits.slice(1)
-      : digits.startsWith('5') && digits.length === 10
-        ? digits
-        : digits;
-  if (national.length === 10 && national.startsWith('5')) {
-    return `+90 ${national.slice(0, 3)} ${national.slice(3, 6)} ${national.slice(6, 8)} ${national.slice(8, 10)}`;
-  }
-  return value?.trim() || null;
-}
-
-function isNavlungoEmailLike(value: string | null | undefined) {
-  return !value?.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
 function splitCustomerName(name: string | null | undefined) {
@@ -1751,62 +1503,6 @@ function readStoredOrderWebhookDistrict(orderRecord: Record<string, unknown>) {
   return null;
 }
 
-function buildTryOtoCustomer(input: {
-  order: unknown;
-  customerName: string | null | undefined;
-  customerEmail: string | null | undefined;
-  customerOverrides?: CreateShipmentExecutionDto['customerOverrides'];
-}) {
-  const orderRecord = isRecord(input.order) ? input.order : {};
-  const webhookAddress = readStoredOrderWebhookAddress(orderRecord);
-  const overrides = normalizeCustomerOverrides(input.customerOverrides);
-  const customer = {
-    name: overrides.name ?? input.customerName ?? readString(orderRecord, ['customerName', 'name']),
-    email: overrides.email ?? input.customerEmail ?? readString(orderRecord, ['customerEmail', 'email']),
-    mobile: overrides.phone ?? normalizeShipmentPhone(
-      readString(orderRecord, ['customerPhone', 'phone', 'shippingPhone', 'billingPhone']) ??
-        webhookAddress?.customerPhone ??
-        readStoredOrderWebhookPhone(orderRecord),
-    ),
-    address: overrides.address ?? composeShipmentAddress(orderRecord) ?? webhookAddress?.shippingAddress ?? null,
-    district:
-      overrides.district ??
-      readString(orderRecord, [
-        'shippingDistrict',
-        'district',
-        'shippingCounty',
-        'county',
-        'shippingCityArea',
-        'cityArea',
-        'shippingProvince',
-        'province',
-        'billingDistrict',
-        'billingCounty',
-        'billingCityArea',
-        'billingProvince',
-      ]) ??
-      webhookAddress?.shippingDistrict ??
-      readStoredOrderWebhookDistrict(orderRecord) ??
-      null,
-    city: overrides.city ?? readString(orderRecord, ['shippingCity', 'city']) ?? webhookAddress?.shippingCity ?? null,
-    country: overrides.country ?? readString(orderRecord, ['shippingCountry', 'country']) ?? webhookAddress?.shippingCountry ?? 'TR',
-    postcode:
-      overrides.postcode ??
-      readString(orderRecord, ['shippingPostcode', 'postcode', 'zip']) ??
-      webhookAddress?.shippingPostcode ??
-      null,
-  };
-  const requiredFields = ['name', 'mobile', 'address', 'city', 'country'] as const;
-  const missingFields = requiredFields
-    .filter((key) => !customer[key])
-    .map((key) => `customer.${key === 'mobile' ? 'mobile' : key}`);
-
-  return {
-    customer,
-    missingFields,
-  };
-}
-
 function buildKargonomiBuyer(input: {
   order: unknown;
   customerName: string | null | undefined;
@@ -1863,93 +1559,6 @@ function buildKargonomiBuyer(input: {
   };
 }
 
-function buildNavlungoRecipient(input: {
-  order: unknown;
-  customerName: string | null | undefined;
-  customerEmail: string | null | undefined;
-  customerOverrides?: CreateShipmentExecutionDto['customerOverrides'];
-}) {
-  const orderRecord = isRecord(input.order) ? input.order : {};
-  const webhookAddress = readStoredOrderWebhookAddress(orderRecord);
-  const overrides = normalizeCustomerOverrides(input.customerOverrides);
-  const recipient = {
-    name: overrides.name ?? input.customerName ?? readString(orderRecord, ['customerName', 'name']),
-    phone: normalizeNavlungoPhone(
-      overrides.phone ??
-        readString(orderRecord, ['customerPhone', 'phone', 'shippingPhone', 'billingPhone']) ??
-        webhookAddress?.customerPhone ??
-        readStoredOrderWebhookPhone(orderRecord),
-    ),
-    email: overrides.email ?? input.customerEmail ?? readString(orderRecord, ['customerEmail', 'email']),
-    address: overrides.address ?? composeShipmentAddress(orderRecord) ?? webhookAddress?.shippingAddress ?? null,
-    country: overrides.country ?? readString(orderRecord, ['shippingCountry', 'country']) ?? webhookAddress?.shippingCountry ?? 'tr',
-    city: overrides.city ?? readString(orderRecord, ['shippingCity', 'city']) ?? webhookAddress?.shippingCity ?? null,
-    district:
-      overrides.district ??
-      readString(orderRecord, [
-        'shippingDistrict',
-        'district',
-        'shippingCounty',
-        'county',
-        'shippingCityArea',
-        'cityArea',
-        'billingDistrict',
-        'billingCounty',
-        'billingCityArea',
-      ]) ??
-      webhookAddress?.shippingDistrict ??
-      readStoredOrderWebhookDistrict(orderRecord) ??
-      null,
-    post_code:
-      overrides.postcode ??
-      readString(orderRecord, ['shippingPostcode', 'postcode', 'zip']) ??
-      webhookAddress?.shippingPostcode ??
-      '',
-  };
-  const requiredFields = ['name', 'phone', 'email', 'address', 'country', 'city', 'district'] as const;
-  const missingFields = requiredFields
-    .filter((key) => !recipient[key])
-    .map((key) => `recipient.${key}`);
-
-  return {
-    recipient,
-    missingFields,
-  };
-}
-
-function buildNavlungoUpdateRecipient(input: {
-  order: unknown;
-  customerName: string | null | undefined;
-  customerEmail: string | null | undefined;
-  recipient?: UpdateNavlungoShipmentDto['recipient'];
-}) {
-  const base = buildNavlungoRecipient({
-    order: input.order,
-    customerName: input.customerName,
-    customerEmail: input.customerEmail,
-    customerOverrides: input.recipient,
-  });
-  const recipient = {
-    ...base.recipient,
-    email: base.recipient.email ?? '',
-    post_code: base.recipient.post_code ?? '',
-  };
-  const missingFields = [
-    recipient.name ? null : 'recipient.name',
-    recipient.phone ? null : 'recipient.phone',
-    recipient.address ? null : 'recipient.address',
-    recipient.country ? null : 'recipient.country',
-    recipient.city ? null : 'recipient.city',
-    recipient.district ? null : 'recipient.district',
-    isNavlungoEmailLike(recipient.email) ? null : 'recipient.email',
-  ].filter((field): field is string => Boolean(field));
-
-  return {
-    recipient,
-    missingFields,
-  };
-}
-
 const NAVLUNGO_UPDATE_RECIPIENT_OVERRIDE_FIELDS = [
   'name',
   'phone',
@@ -1976,126 +1585,6 @@ function normalizeNavlungoUpdateRecipientOverrides(value: unknown) {
       })
       .filter(([, raw]) => raw.length > 0),
   ) as Partial<Record<NavlungoUpdateRecipientOverrideField, string>>;
-}
-
-function readNavlungoUpdateOverrides(snapshot: unknown) {
-  const snapshotRecord = isRecord(snapshot) ? snapshot : {};
-  const nested = isRecord(snapshotRecord.navlungoUpdateOverrides) ? snapshotRecord.navlungoUpdateOverrides : {};
-  const recipient = {
-    ...normalizeNavlungoUpdateRecipientOverrides(snapshotRecord.navlungoUpdateRecipientOverrides),
-    ...normalizeNavlungoUpdateRecipientOverrides(nested.recipient),
-  };
-  const postNote =
-    readString(nested, ['postNote']) ??
-    readString(snapshotRecord, ['navlungoUpdatePostNote']);
-  const barcodeFormat =
-    readString(nested, ['barcodeFormat']) ??
-    readString(snapshotRecord, ['navlungoUpdateBarcodeFormat']);
-
-  return {
-    recipient,
-    postNote,
-    barcodeFormat,
-  };
-}
-
-function buildNavlungoUpdateOverrideSnapshot(input: {
-  recipient: Partial<Record<NavlungoUpdateRecipientOverrideField, string>>;
-  submittedRecipient: Partial<Record<NavlungoUpdateRecipientOverrideField, string>>;
-  postNote: string | null;
-  barcodeFormat: string | null;
-  submittedOptionKeys: string[];
-}) {
-  const recipientKeys = Object.keys(input.recipient).sort();
-
-  return {
-    navlungoUpdateOverrides: {
-      recipient: input.recipient,
-      postNote: input.postNote ?? '',
-      barcodeFormat: input.barcodeFormat ?? '',
-    },
-    navlungoUpdateRecipientOverrides: input.recipient,
-    navlungoUpdateRecipientOverridePresent: recipientKeys.length > 0,
-    navlungoUpdateRecipientOverrideKeys: recipientKeys,
-    navlungoUpdateSubmittedRecipientOverrideKeys: Object.keys(input.submittedRecipient).sort(),
-    navlungoUpdateOptionOverrideKeys: input.submittedOptionKeys.sort(),
-    navlungoUpdatePostNote: input.postNote ?? '',
-    navlungoUpdateBarcodeFormat: input.barcodeFormat ?? '',
-  };
-}
-
-function buildNavlungoReturnPickupPayload(input: {
-  allocation: {
-    id: string;
-    assignedVendorId: string;
-    sourceShopifyOrderNumber: string | null;
-    order: unknown;
-  };
-  config: VendorShippingConfigDto;
-  env: AppEnv;
-  customerOverrides?: CreateShipmentExecutionDto['customerOverrides'];
-}) {
-  const recipientAddressId = parseNavlungoSenderAddressId(resolveNavlungoSenderAddressId(input.config, input.env));
-  const sender = buildNavlungoRecipient({
-    order: input.allocation.order,
-    customerName: isRecord(input.allocation.order) ? readString(input.allocation.order, ['customerName']) : null,
-    customerEmail: isRecord(input.allocation.order) ? readString(input.allocation.order, ['customerEmail']) : null,
-    customerOverrides: input.customerOverrides,
-  });
-  const carrierId = resolveNavlungoCarrierId(input.config.providerMetadata, input.env);
-  const barcodeFormat = resolveNavlungoReturnBarcodeFormat(input.config.providerMetadata);
-  const desi = Number(input.config.defaultDesi || 1);
-  const referenceId = buildNavlungoReferenceId({
-    vendorId: input.allocation.assignedVendorId,
-    shopifyOrderNumber: input.allocation.sourceShopifyOrderNumber,
-    providerMetadata: input.config.providerMetadata,
-  });
-  const missingFields = [
-    ...sender.missingFields.map((field) => field.replace(/^recipient\./, 'sender.')),
-    recipientAddressId ? null : 'recipient.addressId',
-    carrierId ? null : 'carrier_id',
-    Number.isFinite(desi) && desi > 0 ? null : 'post.desi',
-  ].filter((field): field is string => Boolean(field));
-  const payload: NavlungoCreatePostPayload = {
-    platform: 'shopify',
-    posts: [
-      {
-        reference_id: referenceId,
-        carrier_id: carrierId ?? 9,
-        post_type: 3,
-        cod_payment_type: '',
-        sender: {
-          name: sender.recipient.name ?? '',
-          phone: sender.recipient.phone ?? '',
-          email: sender.recipient.email ?? '',
-          address: sender.recipient.address ?? '',
-          country: sender.recipient.country ?? 'tr',
-          city: sender.recipient.city ?? '',
-          district: sender.recipient.district ?? '',
-          post_code: sender.recipient.post_code ?? '',
-        },
-        recipient: recipientAddressId ? { addressId: recipientAddressId } : { addressId: 0 },
-        post: {
-          desi: Number.isFinite(desi) && desi > 0 ? desi : 1,
-          package_count: 1,
-          price: '',
-          note: '',
-        },
-        barcode_format: barcodeFormat,
-        custom_data_1: input.allocation.id,
-        custom_data_2: input.allocation.sourceShopifyOrderNumber ?? '',
-        custom_data_3: input.allocation.assignedVendorId,
-        custom_data_4: 'return_pickup',
-      },
-    ],
-  };
-
-  return {
-    payload,
-    missingFields,
-    summary: summarizeNavlungoCreatePostRequest(payload, input.env),
-    recipientAddressIdValid: Boolean(recipientAddressId),
-  };
 }
 
 type KargonomiDistrictResolutionSource = 'exact' | 'shopify_worldwide_split' | 'unresolved';
@@ -2249,17 +1738,6 @@ function hasKargonomiOrderDestinationIds(order: unknown) {
   );
 }
 
-function resolveTryOtoPayment(orderRecord: Record<string, unknown>, amount: number) {
-  const raw =
-    readString(orderRecord, ['payment_method', 'paymentMethod', 'financialStatus', 'paymentStatus'])?.toLowerCase() ??
-    '';
-  const isCod = raw === 'cod' || raw.includes('cash_on_delivery') || raw.includes('cash on delivery');
-  return {
-    payment_method: isCod ? 'cod' : 'paid',
-    amount_due: isCod ? amount : 0,
-  };
-}
-
 async function getStoredShippingConfig(vendorId: string) {
   return prisma.vendorShippingConfig.findUnique({
     where: {
@@ -2293,6 +1771,9 @@ export async function upsertVendorShippingConfig(
     source?: string;
   } = {},
 ): Promise<VendorShippingConfigDto> {
+  if (input.preferredProvider !== undefined) {
+    assertActiveShippingProvider(normalizeProvider(input.preferredProvider));
+  }
   const defaultConfig = mapShippingConfig(null, vendorId);
   const shopifyLocationGid = input.shopifyLocationGid === undefined
     ? undefined
@@ -2313,7 +1794,7 @@ export async function upsertVendorShippingConfig(
   const shippingVatPercent = input.shippingVatPercent ?? Number(defaultConfig.shippingVatPercent);
   const providerMetadataForSave =
     input.providerMetadata !== undefined &&
-    preferredProvider === ShippingProvider.NAVLUNGO &&
+    (input.preferredProvider === undefined ? existingConfig?.preferredProvider : preferredProvider) === ShippingProvider.NAVLUNGO &&
     isRecord(existingConfig?.providerMetadata) &&
     isRecord(input.providerMetadata)
       ? { ...existingConfig.providerMetadata, ...input.providerMetadata }
@@ -2336,7 +1817,29 @@ export async function upsertVendorShippingConfig(
     await tx.$queryRaw`SELECT "id" FROM "Vendor" WHERE "id" = ${vendorId} FOR UPDATE`;
     const currentSelection = await tx.vendorShippingConfig.findUnique({
       where: { vendorId },
-      select: { outboundMethod: true, selectedIntegrationProvider: true, shopifyLocationGid: true },
+      include: { warehouses: true },
+    });
+    // Omitted provider preserves the existing identity; it is not a new selection.
+    const warehouseDefaultProvider = normalizeProvider(
+      input.preferredProvider ?? mapProvider(currentSelection?.preferredProvider ?? preferredProvider),
+    );
+    const warehouseInputs = input.warehouses ?? (
+      input.defaultWarehouseId
+        ? [{ warehouseId: input.defaultWarehouseId, isDefault: true, provider: mapProvider(warehouseDefaultProvider) }]
+        : []
+    );
+    const verifiedWarehouses = warehouseInputs.map((warehouseInput) => {
+      if (!/^\d+$/.test(warehouseInput.warehouseId)) {
+        throw new Error('warehouseId must be numeric.');
+      }
+      const warehouseProvider = normalizeProvider(warehouseInput.provider ?? mapProvider(warehouseDefaultProvider));
+      const existingWarehouse = (currentSelection?.warehouses ?? []).find(
+        (warehouse) => warehouse.vendorId === vendorId && warehouse.provider === warehouseProvider &&
+          warehouse.warehouseId === warehouseInput.warehouseId,
+      );
+      // Only a verified existing same-vendor/provider/warehouse tuple may retain a retired identity.
+      if (!existingWarehouse) assertActiveShippingProvider(warehouseProvider);
+      return { warehouseInput, warehouseProvider, existingWarehouse };
     });
     const effectiveOutboundSelection = resolveVendorOutboundSelection(input, {
       outboundMethod: currentSelection?.outboundMethod ?? null,
@@ -2392,29 +1895,7 @@ export async function upsertVendorShippingConfig(
       },
     });
 
-    const warehouseInputs = input.warehouses ?? (
-      input.defaultWarehouseId
-        ? [
-            {
-              warehouseId: input.defaultWarehouseId,
-              isDefault: true,
-              provider: mapProvider(preferredProvider),
-            },
-          ]
-        : []
-    );
-
-    for (const warehouseInput of warehouseInputs) {
-      if (!/^\d+$/.test(warehouseInput.warehouseId)) {
-        throw new Error('warehouseId must be numeric.');
-      }
-    }
-
-    for (const warehouseInput of warehouseInputs) {
-      const warehouseProvider = normalizeProvider(warehouseInput.provider ?? mapProvider(preferredProvider));
-      const existingWarehouse = (existingConfig?.warehouses ?? []).find(
-        (warehouse) => warehouse.provider === warehouseProvider && warehouse.warehouseId === warehouseInput.warehouseId,
-      );
+    for (const { warehouseInput, warehouseProvider, existingWarehouse } of verifiedWarehouses) {
       const incomingName = typeof warehouseInput.name === 'string' && warehouseInput.name.trim()
         ? warehouseInput.name.trim()
         : null;
@@ -2897,119 +2378,6 @@ function buildProviderFailureSnapshot(error: unknown, provider: ShippingProvider
   });
 }
 
-type NavlungoMappedRequestSummary = NonNullable<ShipmentExecutionDto['providerResponseSummary']>['navlungoRequestSummary'];
-
-function hasRequiredNavlungoSummaryKeys(summary: NavlungoMappedRequestSummary) {
-  if (!summary) {
-    return false;
-  }
-
-  return (
-    summary.senderKeys.length > 0 &&
-    summary.recipientKeys.includes('district') &&
-    summary.recipientKeys.includes('city') &&
-    summary.recipientKeys.includes('address') &&
-    summary.postKeys.includes('recipient') &&
-    summary.postKeys.includes('sender') &&
-    summary.postKeys.includes('post') &&
-    summary.postPayloadKeys.includes('desi') &&
-    summary.postPayloadKeys.includes('package_count')
-  );
-}
-
-function isValidSuccessfulNavlungoRequestSummary(summary: NavlungoMappedRequestSummary) {
-  return Boolean(
-    summary &&
-      hasRequiredNavlungoSummaryKeys(summary) &&
-      summary.recipientDistrictPresent &&
-      summary.recipientCityPresent &&
-      summary.recipientAddressPresent &&
-      summary.desiPresent &&
-      summary.packageCountPresent,
-  );
-}
-
-function isSuccessfulNavlungoExecutionStatus(status: ShipmentExecutionStatus) {
-  return (
-    status === ShipmentExecutionStatus.CREATED ||
-    status === ShipmentExecutionStatus.IN_TRANSIT ||
-    status === ShipmentExecutionStatus.DELIVERED ||
-    status === ShipmentExecutionStatus.RETURNED
-  );
-}
-
-async function findLatestSuccessfulNavlungoRequestSummary(vendorId: string, excludeExecutionId?: string | null) {
-  const executions = await prisma.shipmentExecution.findMany({
-    where: {
-      vendorId,
-      provider: ShippingProvider.NAVLUNGO,
-      shipmentStatus: {
-        in: [
-          ShipmentExecutionStatus.CREATED,
-          ShipmentExecutionStatus.IN_TRANSIT,
-          ShipmentExecutionStatus.DELIVERED,
-          ShipmentExecutionStatus.RETURNED,
-        ],
-      },
-      ...(excludeExecutionId ? { id: { not: excludeExecutionId } } : {}),
-    },
-    orderBy: {
-      updatedAt: 'desc',
-    },
-    take: 25,
-  });
-
-  if (!Array.isArray(executions)) {
-    return null;
-  }
-
-  for (const execution of executions) {
-    if (!isSuccessfulNavlungoExecutionStatus(execution.shipmentStatus)) {
-      continue;
-    }
-    if (!hasPersistedShipmentEvidence(execution)) {
-      continue;
-    }
-    const snapshot = isRecord(execution.responseSnapshot) ? execution.responseSnapshot : null;
-    const summary = mapNavlungoRequestSummary(snapshot?.navlungoRequestSummary);
-    if (isValidSuccessfulNavlungoRequestSummary(summary)) {
-      return summary;
-    }
-  }
-
-  return null;
-}
-
-async function buildProviderFailureSnapshotWithDurableDiagnostics(
-  error: unknown,
-  provider: ShippingProvider,
-  baseSnapshot: unknown,
-  options?: {
-    vendorId?: string | null;
-    executionId?: string | null;
-  },
-) {
-  const snapshot: Record<string, unknown> = buildProviderFailureSnapshot(error, provider, baseSnapshot);
-  if (provider !== ShippingProvider.NAVLUNGO || !options?.vendorId) {
-    return snapshot;
-  }
-
-  const latestSummary = await findLatestSuccessfulNavlungoRequestSummary(options.vendorId, options.executionId);
-  return latestSummary
-    ? {
-        ...snapshot,
-        lastSuccessfulNavlungoRequestSummary: latestSummary,
-        lastSuccessfulNavlungoRequestSummarySource: 'latest_successful_vendor_execution',
-        lastSuccessfulNavlungoRequestSummaryReason: null,
-      }
-    : {
-        ...snapshot,
-        lastSuccessfulNavlungoRequestSummary: null,
-        lastSuccessfulNavlungoRequestSummarySource: null,
-        lastSuccessfulNavlungoRequestSummaryReason: 'no_valid_successful_real_navlungo_summary',
-      };
-}
-
 function assertFailedRetryEligible(execution: ShipmentExecution) {
   if (execution.shipmentStatus !== ShipmentExecutionStatus.FAILED) {
     throw new Error('Only failed shipment executions can be retried.');
@@ -3042,45 +2410,6 @@ function hasPersistedShipmentEvidence(execution: ShipmentExecution) {
 
 function getRecordField(value: unknown, key: string) {
   return isRecord(value) ? value[key] : undefined;
-}
-
-function readNavlungoSnapshotEvidence(snapshot: unknown) {
-  const data = getRecordField(snapshot, 'data');
-  const post = getRecordField(data, 'post') ?? getRecordField(snapshot, 'post');
-  const providerShipmentId =
-    readString(snapshot, ['providerShipmentId', 'post_number', 'postNumber']) ??
-    readString(data, ['post_number', 'postNumber']);
-  const trackingNumber =
-    readString(snapshot, ['trackingNumber', 'carrier_tracking_code', 'carrierTrackingCode', 'carrier_post_number', 'carrierPostNumber']) ??
-    readString(data, ['carrier_tracking_code', 'carrierTrackingCode', 'carrier_post_number', 'carrierPostNumber']) ??
-    providerShipmentId;
-  const trackingUrl =
-    readString(snapshot, ['trackingUrl', 'carrier_tracking_url', 'carrierTrackingUrl', 'tracking_url', 'trackingUrl']) ??
-    readString(data, ['carrier_tracking_url', 'carrierTrackingUrl', 'tracking_url', 'trackingUrl']);
-  const labelUrl =
-    readString(snapshot, ['labelUrl', 'barcode', 'barcode_url', 'barcodeUrl']) ??
-    readString(data, ['barcode', 'barcode_url', 'barcodeUrl']);
-  const carrierName = readString(post, ['carrier_name', 'carrierName']);
-  const carrierId = readString(post, ['carrier_id', 'carrierId']);
-  const status = getRecordField(data, 'status') ?? getRecordField(snapshot, 'statusField') ?? getRecordField(snapshot, 'status');
-
-  if (!providerShipmentId && !trackingNumber && !trackingUrl && !labelUrl) {
-    return null;
-  }
-
-  return {
-    providerShipmentId,
-    trackingNumber,
-    trackingUrl,
-    labelUrl,
-    carrierName,
-    carrierId,
-    statusField: isRecord(status)
-      ? readString(status, ['status_name', 'statusName', 'name']) ?? readString(status, ['status_code', 'statusCode', 'code'])
-      : typeof status === 'string'
-        ? status
-        : null,
-  };
 }
 
 async function persistProviderShipmentResult(input: {
@@ -3761,7 +3090,6 @@ async function buildShipmentRequestPreview(
     vendorId: string;
     env?: AppEnv;
     kargonomiDestinationClient?: KargonomiDestinationLookupClient;
-    allowNavlungoFullSenderDetails?: boolean;
     skipCustomerCancellationHoldPreview?: boolean;
     preserveExistingExecutionOperation?: boolean;
   },
@@ -3841,31 +3169,6 @@ async function buildShipmentRequestPreview(
   if (provider === ShippingProvider.KARGONOMI && !kargonomiWarehouseId) {
     throw new Error('Kargonomi warehouse ID is not configured for this vendor.');
   }
-  const navlungoSenderAddressId =
-    provider === ShippingProvider.NAVLUNGO ? resolveNavlungoSenderAddressId(config, options.env) : null;
-  const parsedNavlungoSenderAddressId =
-    provider === ShippingProvider.NAVLUNGO ? parseNavlungoSenderAddressId(navlungoSenderAddressId) : null;
-  if (provider === ShippingProvider.NAVLUNGO && !parsedNavlungoSenderAddressId) {
-    throw new Error('Navlungo sender address ID must be numeric.');
-  }
-  const navlungoCarrierId = provider === ShippingProvider.NAVLUNGO
-    ? resolveNavlungoCarrierId(config.providerMetadata, options.env)
-    : null;
-  if (provider === ShippingProvider.NAVLUNGO && !navlungoCarrierId) {
-    throw new Error('Navlungo carrier ID must be numeric.');
-  }
-  const tryOtoPickupLocationCode = provider === ShippingProvider.TRY_OTO
-    ? resolveTryOtoPickupLocationCode(config.providerMetadata)
-    : null;
-  if (provider === ShippingProvider.TRY_OTO && !tryOtoPickupLocationCode) {
-    throw new Error('Try OTO pickupLocationCode is not configured for this vendor.');
-  }
-  const tryOtoOriginCity = provider === ShippingProvider.TRY_OTO
-    ? resolveTryOtoOriginCity(config.providerMetadata)
-    : null;
-  if (provider === ShippingProvider.TRY_OTO && !tryOtoOriginCity) {
-    throw new Error('Try OTO origin city is required for delivery option lookup.');
-  }
 
   const lineItems = allocation.lineItems.map((lineItem) => ({
     title: lineItem.shopifyOrderLineItem.title ?? lineItem.shopifyOrderLineItem.sku ?? 'Shopify item',
@@ -3875,12 +3178,6 @@ async function buildShipmentRequestPreview(
   }));
   const desi = resolveShipmentDesi(lineItems, config.defaultDesi);
   const customer = splitCustomerName(allocation.order.customerName);
-  const tryOtoCustomer = buildTryOtoCustomer({
-    order: allocation.order,
-    customerName: allocation.order.customerName,
-    customerEmail: allocation.order.customerEmail,
-    customerOverrides: input.customerOverrides,
-  });
   let kargonomiDestinationResolution: Record<string, unknown> | null = null;
   let resolvedKargonomiDestination: { buyerStateId?: string | null; buyerCityId?: string | null } | undefined;
   if (provider === ShippingProvider.KARGONOMI) {
@@ -4001,35 +3298,12 @@ async function buildShipmentRequestPreview(
     resolvedDestination: resolvedKargonomiDestination,
     customerOverrides: input.customerOverrides,
   });
-  const navlungoRecipient = buildNavlungoRecipient({
-    order: allocation.order,
-    customerName: allocation.order.customerName,
-    customerEmail: allocation.order.customerEmail,
-    customerOverrides: input.customerOverrides,
-  });
-  const navlungoFullSenderRetryRequested =
-    provider === ShippingProvider.NAVLUNGO &&
-    options.allowNavlungoFullSenderDetails === true &&
-    input.useFullSenderDetailsForThisRetry === true;
-  const navlungoSender = provider === ShippingProvider.NAVLUNGO
-    ? buildNavlungoSender(config, { useFullSenderDetails: navlungoFullSenderRetryRequested })
-    : null;
-  const missingCustomerFields = [
-    ...(provider === ShippingProvider.TRY_OTO
-        ? tryOtoCustomer.missingFields
-        : provider === ShippingProvider.KARGONOMI
-          ? kargonomiBuyer.missingFields
-          : provider === ShippingProvider.NAVLUNGO
-            ? [...(navlungoSender?.missingFields ?? []), ...navlungoRecipient.missingFields]
-          : [
-              customer.name ? null : 'customer.name',
-              customer.surname ? null : 'customer.surname',
-            ]),
-  ].filter((field): field is string => Boolean(field));
+  const missingCustomerFields = (provider === ShippingProvider.KARGONOMI
+    ? kargonomiBuyer.missingFields
+    : [customer.name ? null : 'customer.name', customer.surname ? null : 'customer.surname'])
+    .filter((field): field is string => Boolean(field));
   if (
-    (provider === ShippingProvider.TRY_OTO ||
-      provider === ShippingProvider.KARGONOMI ||
-      provider === ShippingProvider.NAVLUNGO) &&
+    provider === ShippingProvider.KARGONOMI &&
     missingCustomerFields.length > 0
   ) {
     throw new Error(
@@ -4044,60 +3318,15 @@ async function buildShipmentRequestPreview(
   const notificationUrl = buildNotificationUrl(input.notificationUrl);
   const cargoIntegrationId = null;
   const warehouseId = null;
-  const orderRecord = isRecord(allocation.order) ? allocation.order : {};
-  const amount = lineItems.reduce((sum, lineItem) => sum + lineItem.lineAmount, 0);
-  const tryOtoPayment = resolveTryOtoPayment(orderRecord, amount);
-  const tryOtoPackageWeight = resolveTryOtoPackageWeight(config.providerMetadata, desi);
-  const tryOtoDeliveryOptionId = provider === ShippingProvider.TRY_OTO
-    ? resolveTryOtoDeliveryOptionId(config.providerMetadata)
-    : null;
-  const tryOtoInternalOrderReference = buildTryOtoInternalOrderReference(allocation);
-  const tryOtoExternalOrderReference = buildTryOtoExternalOrderReference(allocation);
   const kargonomiShippingProviderId =
     provider === ShippingProvider.KARGONOMI ? resolveKargonomiShippingProviderId(config.providerMetadata) ?? '-1' : null;
   const kargonomiPackageBarcode = `SPJ-${allocation.sourceShopifyOrderNumber ?? allocation.id}`.replace(
     /[^A-Za-z0-9_-]/g,
     '',
   );
-  const navlungoReferenceId = buildNavlungoReferenceId({
-    vendorId: allocation.assignedVendorId,
-    shopifyOrderNumber: allocation.sourceShopifyOrderNumber,
-    providerMetadata: config.providerMetadata,
-  });
-  const navlungoBarcodeFormat = resolveNavlungoBarcodeFormat(config.providerMetadata, options.env);
 
-  const payload = provider === ShippingProvider.TRY_OTO
+  const payload = provider === ShippingProvider.KARGONOMI
     ? {
-        orderId: tryOtoExternalOrderReference,
-        externalOrderReference: tryOtoExternalOrderReference,
-        internalOrderReference: tryOtoInternalOrderReference,
-        legacyInternalReferenceUsed: false,
-        pickupLocationCode: tryOtoPickupLocationCode,
-        payment_method: tryOtoPayment.payment_method,
-        amount,
-        amount_due: tryOtoPayment.amount_due,
-        currency: 'TRY',
-        packageCount: 1,
-        packageWeight: tryOtoPackageWeight,
-        ...(tryOtoOriginCity ? { originCity: tryOtoOriginCity } : {}),
-        ...(tryOtoDeliveryOptionId ? { deliveryOptionId: tryOtoDeliveryOptionId } : {}),
-        customer: tryOtoCustomer.customer,
-        items: lineItems.map((lineItem) => ({
-          name: lineItem.title,
-          sku: lineItem.sku,
-          quantity: lineItem.quantity,
-          price: lineItem.lineAmount,
-          rowTotal: lineItem.lineAmount,
-        })),
-        reference: {
-          allocation_id: allocation.id,
-          shopify_order_id: allocation.sourceShopifyOrderId,
-          shopify_order_number: allocation.sourceShopifyOrderNumber,
-          vendor_id: allocation.assignedVendorId,
-        },
-      }
-    : provider === ShippingProvider.KARGONOMI
-      ? {
           warehouseId: kargonomiWarehouseId,
           shippingProviderId: kargonomiShippingProviderId,
           buyer: kargonomiBuyer.buyer,
@@ -4120,31 +3349,6 @@ async function buildShipmentRequestPreview(
             shopify_order_number: allocation.sourceShopifyOrderNumber,
             vendor_id: allocation.assignedVendorId,
           },
-        }
-    : provider === ShippingProvider.NAVLUNGO
-      ? {
-          platform: 'shopify',
-          posts: [
-            {
-              reference_id: navlungoReferenceId,
-              carrier_id: navlungoCarrierId,
-              post_type: 2,
-              cod_payment_type: '',
-              sender: navlungoSender!.sender!,
-              recipient: navlungoRecipient.recipient,
-              post: {
-                desi,
-                package_count: 1,
-                price: '',
-                note: '',
-              },
-              barcode_format: navlungoBarcodeFormat,
-              custom_data_1: allocation.id,
-              custom_data_2: allocation.sourceShopifyOrderNumber ?? '',
-              custom_data_3: allocation.assignedVendorId,
-              custom_data_4: navlungoSenderAddressId ?? '',
-            },
-          ],
         }
     : {
         platform_id: allocation.sourceShopifyOrderId,
@@ -4175,29 +3379,14 @@ async function buildShipmentRequestPreview(
     provider: providerDto,
     cargoIntegrationId,
     warehouseId:
-      provider === ShippingProvider.TRY_OTO
-        ? tryOtoPickupLocationCode
-        : provider === ShippingProvider.KARGONOMI
-          ? kargonomiWarehouseId
-          : provider === ShippingProvider.NAVLUNGO
-            ? navlungoSenderAddressId
-          : warehouseId,
+      provider === ShippingProvider.KARGONOMI ? kargonomiWarehouseId : warehouseId,
     desi: toAmountString(desi),
     notificationUrl,
     payload,
     customerFieldsValid: missingCustomerFields.length === 0,
     missingCustomerFields,
     warnings:
-      provider === ShippingProvider.TRY_OTO
-          ? [
-              'Try OTO is sandbox-only in this phase.',
-              'Try OTO webhooks, returns, and production rollout are not implemented.',
-            ]
-          : provider === ShippingProvider.KARGONOMI
-            ? ['Kargonomi return/reverse shipment is not implemented.']
-            : provider === ShippingProvider.NAVLUNGO
-              ? ['Navlungo return/reverse shipment is not implemented.']
-            : [],
+      provider === ShippingProvider.KARGONOMI ? ['Kargonomi return/reverse shipment is not implemented.'] : [],
   };
 }
 
@@ -4312,109 +3501,6 @@ export async function createShipmentExecution(
     },
   });
   if (existing) {
-    if (canRetryStaleNavlungoExecution(existing)) {
-      const recoveredEvidence = readNavlungoSnapshotEvidence(existing.responseSnapshot);
-      if (recoveredEvidence) {
-        return persistProviderShipmentResult({
-          executionId: existing.id,
-          env: options.env,
-          allocation,
-          provider,
-          result: {
-            providerShipmentId: recoveredEvidence.providerShipmentId,
-            trackingNumber: recoveredEvidence.trackingNumber,
-            trackingUrl: recoveredEvidence.trackingUrl,
-            labelUrl: recoveredEvidence.labelUrl,
-            shipmentStatus: 'created',
-            shippingCost: null,
-            shippingVat: null,
-            currency: 'TRY',
-            responseSnapshot: {
-              ...(isRecord(existing.responseSnapshot) ? existing.responseSnapshot : {}),
-              ok: true,
-              providerShipmentId: recoveredEvidence.providerShipmentId,
-              trackingNumberPresent: Boolean(recoveredEvidence.trackingNumber),
-              trackingUrlPresent: Boolean(recoveredEvidence.trackingUrl),
-              labelUrlPresent: Boolean(recoveredEvidence.labelUrl),
-              barcodePresent: Boolean(recoveredEvidence.labelUrl),
-              barcode: recoveredEvidence.labelUrl,
-              carrierName: recoveredEvidence.carrierName,
-              carrierId: recoveredEvidence.carrierId,
-              statusField: recoveredEvidence.statusField,
-              navlungoPersistenceRecovery: true,
-              lastProviderResponseAt: new Date().toISOString(),
-            },
-          },
-        });
-      }
-
-      const retrySnapshot = buildProviderCallClaimSnapshot(
-        appendTimelineEvent(existing.responseSnapshot, {
-          label: 'Retry attempted',
-          status: 'pending',
-        }),
-        'failed_retry',
-      );
-      const requestSnapshot = preview.payload;
-      await prisma.$transaction(async (tx) => {
-        await assertShipmentProviderCallMayBegin(tx, {
-          allocationId: allocation.id,
-          vendorId: allocation.assignedVendorId,
-          sourceShopifyOrderId: allocation.order.sourceShopifyOrderId,
-        });
-        const currentExecution = await tx.shipmentExecution.findUnique({
-          where: { id: existing.id },
-        });
-        if (!currentExecution || hasPersistedShipmentEvidence(currentExecution)) {
-          throw new Error('Shipment execution changed before the provider retry could begin.');
-        }
-        await tx.shipmentExecution.update({
-          where: {
-            id: existing.id,
-          },
-          data: {
-            shipmentStatus: ShipmentExecutionStatus.PENDING,
-            desi: Number(preview.desi),
-            cargoIntegrationId: preview.cargoIntegrationId,
-            warehouseId: preview.warehouseId,
-            requestSnapshot: requestSnapshot as Prisma.InputJsonValue,
-            responseSnapshot: retrySnapshot as Prisma.InputJsonValue,
-          },
-        });
-      });
-
-      try {
-        const adapter = options.adapter ?? createShippingProviderAdapter(options.env, providerDto);
-        const result = await adapter.createShipment({
-          allocationId: allocation.id,
-          vendorId: allocation.assignedVendorId,
-          provider: providerDto,
-          requestSnapshot,
-        });
-        return persistProviderShipmentResult({
-          executionId: existing.id,
-          env: options.env,
-          allocation,
-          provider,
-          result,
-        });
-      } catch (error) {
-        const failed = await prisma.shipmentExecution.update({
-          where: {
-            id: existing.id,
-          },
-          data: {
-            shipmentStatus: ShipmentExecutionStatus.FAILED,
-            responseSnapshot: (await buildProviderFailureSnapshotWithDurableDiagnostics(error, provider, retrySnapshot, {
-              vendorId: existing.vendorId,
-              executionId: existing.id,
-            })) as Prisma.InputJsonValue,
-          },
-        });
-
-        return mapShipmentExecution(failed);
-      }
-    }
 
     return getShipmentExecutionById(existing.id, options.vendorId) as Promise<ShipmentExecutionDto>;
   }
@@ -4506,10 +3592,7 @@ export async function createShipmentExecution(
       },
       data: {
         shipmentStatus: ShipmentExecutionStatus.FAILED,
-        responseSnapshot: (await buildProviderFailureSnapshotWithDurableDiagnostics(error, provider, attemptSnapshot, {
-          vendorId: allocation.assignedVendorId,
-          executionId,
-        })) as Prisma.InputJsonValue,
+        responseSnapshot: (buildProviderFailureSnapshot(error, provider, attemptSnapshot)) as Prisma.InputJsonValue,
       },
     });
 
@@ -4610,7 +3693,7 @@ export async function retryDryRunShipmentExecution(
     throw new Error('Allocation could not be found for the selected shipment execution.');
   }
 
-  const requestSnapshot = applyExistingTryOtoOrderReference(existing, preview.payload);
+  const requestSnapshot = preview.payload;
   const retrySnapshot = buildProviderCallClaimSnapshot(existing.responseSnapshot, 'dry_run_retry');
   await prisma.$transaction(async (tx) => {
     await assertShipmentProviderCallMayBegin(tx, {
@@ -4641,13 +3724,11 @@ export async function retryDryRunShipmentExecution(
 
   try {
     const adapter = options.adapter ?? createShippingProviderAdapter(options.env, providerDto);
-    const retryContext = buildTryOtoRetryContext(existing);
     const result = await adapter.createShipment({
       allocationId: allocation.id,
       vendorId: allocation.assignedVendorId,
       provider: providerDto,
       requestSnapshot,
-      ...(retryContext ? { retryContext } : {}),
     });
 
     return persistProviderShipmentResult({
@@ -4664,10 +3745,7 @@ export async function retryDryRunShipmentExecution(
       },
       data: {
         shipmentStatus: ShipmentExecutionStatus.FAILED,
-        responseSnapshot: (await buildProviderFailureSnapshotWithDurableDiagnostics(error, provider, retrySnapshot, {
-          vendorId: existing.vendorId,
-          executionId: existing.id,
-        })) as Prisma.InputJsonValue,
+        responseSnapshot: (buildProviderFailureSnapshot(error, provider, retrySnapshot)) as Prisma.InputJsonValue,
       },
     });
 
@@ -4728,7 +3806,6 @@ export async function retryFailedShipmentExecution(
     {
       vendorId: existing.vendorId,
       env: options.env,
-      allowNavlungoFullSenderDetails: options.useFullSenderDetailsForThisRetry === true,
       skipCustomerCancellationHoldPreview: true,
       preserveExistingExecutionOperation: true,
     },
@@ -4781,7 +3858,7 @@ export async function retryFailedShipmentExecution(
     }),
     'failed_retry',
   );
-  const requestSnapshot = applyExistingTryOtoOrderReference(existing, preview.payload);
+  const requestSnapshot = preview.payload;
   await prisma.$transaction(async (tx) => {
     await assertShipmentProviderCallMayBegin(tx, {
       allocationId: allocation.id,
@@ -4818,13 +3895,11 @@ export async function retryFailedShipmentExecution(
 
   try {
     const adapter = options.adapter ?? createShippingProviderAdapter(options.env, providerDto);
-    const retryContext = buildTryOtoRetryContext(existing);
     const result = await adapter.createShipment({
       allocationId: allocation.id,
       vendorId: allocation.assignedVendorId,
       provider: providerDto,
       requestSnapshot,
-      ...(retryContext ? { retryContext } : {}),
     });
 
     return persistProviderShipmentResult({
@@ -4862,10 +3937,7 @@ export async function retryFailedShipmentExecution(
       },
       data: {
         shipmentStatus: ShipmentExecutionStatus.FAILED,
-        responseSnapshot: (await buildProviderFailureSnapshotWithDurableDiagnostics(error, provider, retrySnapshot, {
-          vendorId: existing.vendorId,
-          executionId: existing.id,
-        })) as Prisma.InputJsonValue,
+        responseSnapshot: (buildProviderFailureSnapshot(error, provider, retrySnapshot)) as Prisma.InputJsonValue,
       },
     });
 

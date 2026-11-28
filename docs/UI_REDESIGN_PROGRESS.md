@@ -1278,3 +1278,209 @@ T01, T03/T04 and T06–T15 remain OPEN. U6 is not complete; no panel-removal rea
 merge, deployment, production functionality or full Hepsijet retirement is claimed.
 The original checkout branch/HEAD/status and all 29 captured changed-file hashes
 were verified unchanged before delivery; incident evidence was preserved.
+
+
+## P04-U6-I04 — Retired backend provider operations (2026-11-28)
+
+Baseline: `d3860ab330a8e0b81c192c0e16a867f30692f8b7` (`origin/main`, PR #99 merged).
+Exact-baseline push CI [46152444834](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46152444834)
+passed `build-and-test` and `postgres-18-finance`. Isolated branch:
+`codex/p04-u6-i04-retired-backend-cleanup`. I01/T02, I02/T05 and I03 remain COMPLETE.
+Earlier standalone audit artifacts were not recovered; the owner-supplied approved
+I04 boundaries were checked against committed source rather than reconstructed.
+
+### Verified existing protection and newly retired paths
+
+Try OTO/Navlungo adapters, operational webhooks/probes and update routes were already
+unavailable; preview/create/retry already checked their passive-provider guard.
+The three refresh/cancel/create-return compatibility routes already returned 409.
+These are preserved existing protections, not new I04 removals.
+
+The remaining executable Hepsijet adapter returned a successful PENDING dry-run
+when execution was disabled; the factory's omitted/unknown-provider fallback also
+constructed it. I04 removes that adapter and operational fallback, rejects explicit
+Hepsijet construction and extends the existing passive-provider service guard to
+Hepsijet before request construction, durable claim or injected adapter execution.
+The factory constructs only explicitly selected Kargonomi and otherwise rejects;
+it does not select an interim provider. Existing non-retired unsupported-provider
+handling is not redesigned. Missing-config HEPSIJET read projection, normalization,
+Prisma defaults/enum/nullability and current frontend draft defaults remain I05.
+
+Test-first on original source: **3 PASS / 12 FAIL / 69 filtered / 0 PENDING**.
+Failures establish new retired config/warehouse selection acceptance, factory
+construction/fallback, and Hepsijet create resolving instead of rejecting with
+synthetic adapter evidence. Historical I03 preservation fixtures already passed.
+No runtime incident or production/provider execution is claimed.
+
+### Configuration and warehouse writes
+
+Explicit new preferredProvider selections of Try OTO/Navlungo/Hepsijet now fail
+using the existing passive-provider convention. Omitted preferredProvider preserves
+stored identity and optional-update semantics. Historical Navlungo metadata merge
+uses its existing stored provider when the field is omitted. No old metadata or
+record is removed and no automatic conversion occurs.
+
+Under the existing Vendor row lock, the transaction reads current config and
+warehouses. Every incoming warehouse is validated before the config upsert. A
+retired provider tuple is allowed only when the current same-Vendor/provider/
+warehouseId record actually exists. New tuples, changed assignments, stale pre-lock
+claims and different-Vendor records are rejected. Omitted warehouse provider uses
+the verified current config provider; it cannot create a retired assignment.
+I03's actual payload (omitted preferredProvider, preserved cargo integration,
+metadata and explicit stored warehouse provider) passes through the actual service
+and persists unchanged identities. Current Kargonomi and independent outbound
+selection/Integration contracts remain. No frontend production changes.
+
+### Deleted symbols and reference closure
+
+Removed unreachable retired preview/request/customer/payment/reference builders,
+retry-reference machinery, retired recovery/new-call branch and Navlungo-only
+failure-summary lookup. Exact function/type removals in the shipping execution
+service (all local consumers traced before deletion):
+
+- `buildTryOtoRetryContext`
+- `buildTryOtoInternalOrderReference`
+- `buildTryOtoExternalOrderReference`
+- `applyExistingTryOtoOrderReference`
+- `resolveTryOtoPickupLocationCode`
+- `resolveTryOtoDeliveryOptionId`
+- `resolveTryOtoOriginCity`
+- `resolveTryOtoPackageWeight`
+- `buildNavlungoSender`
+- `resolveNavlungoBarcodeFormat`
+- `buildTryOtoCustomer`
+- `buildNavlungoUpdateRecipient`
+- `readNavlungoUpdateOverrides`
+- `buildNavlungoUpdateOverrideSnapshot`
+- `buildNavlungoReturnPickupPayload`
+- `resolveTryOtoPayment`
+- `sanitizeTryOtoReferencePart`
+- `buildNavlungoReferenceId`
+- `isInternalTryOtoOrderReference`
+- `resolveNavlungoSenderAddressId`
+- `parseNavlungoSenderAddressId`
+- `resolveNavlungoSenderField`
+- `resolveNavlungoCarrierId`
+- `resolveNavlungoReturnBarcodeFormat`
+- `isNavlungoEmailLike`
+- `buildNavlungoRecipient`
+- `sanitizeNavlungoReferencePart`
+- `buildNavlungoShortUniqueReferencePart`
+- `normalizeNavlungoPhone`
+- `hasRequiredNavlungoSummaryKeys`
+- `isValidSuccessfulNavlungoRequestSummary`
+- `isSuccessfulNavlungoExecutionStatus`
+- `findLatestSuccessfulNavlungoRequestSummary`
+- `buildProviderFailureSnapshotWithDurableDiagnostics`
+- `readNavlungoSnapshotEvidence`
+- `NavlungoMappedRequestSummary`
+
+The service-local `sanitizeNavlungoReferencePart` was exclusive to removed outbound
+builders. The distinct function with that name in returns.service.ts is unchanged:
+Kargonomi return references retain exact normalization/padding/truncation/output.
+The legacy-named Navlungo adapter module already contained historical payload types/
+summaries only; it is preserved and is not claimed as a newly removed live adapter.
+Historical DTOs and snapshot fields, redactors, return success markers and stored
+shipment/return labels/tracking/cost evidence remain. The shared desi constant and
+resolveShipmentDesi/resolvePersistedShipmentDesi remain byte-for-byte unchanged.
+Kargonomi's existing request payload branch, buyer builder, persistence/Shopify sync
+functions and historical mapper/redaction functions were compared with baseline
+and are unchanged. The active notification input/preview metadata path is retained:
+resolveNotificationUrl remains shared with current routes and its retired-named URL
+is not added to the Kargonomi provider request. No new notification or Shopify rule.
+
+Remaining references classify as historical reads (A), snapshot/financial evidence
+(B), shared active utilities/authorized historical Shopify sync (C), retirement guards
+(D), unchanged compatibility endpoints (E), historical fixtures (F), or deferred
+I05 representation/defaults (G). No reachable Try OTO/Navlungo/Hepsijet adapter/claim/
+provider-call path remains (H). Retained retry diagnostics fields and retired eligibility
+branches cannot bypass the service guard. External compatibility endpoint use is UNKNOWN.
+
+### Validation
+
+Final backend command:
+`npm run test -- src/shipping-execution-foundation.test.ts src/kargonomi-adapter-scaffold.test.ts src/kargonomi-return-preview.test.ts src/kargonomi-forward-probe.test.ts src/kargonomi-location-lookup-probe.test.ts src/kargonomi-location-diagnostics-route.test.ts src/p04-u1-b1-shipment-authorization.test.ts src/abandoned-approved-return-auto-cancel.test.ts src/return-lifecycle-auto-create.test.ts src/vendor-integration-api.test.ts src/shipping-cost-foundation.test.ts src/sale-ledger-foundation.test.ts src/order-shipping-refund-claim.test.ts src/fulfillment-tracking-sync.test.ts src/shopify-fulfillment-orders.test.ts src/shopify-fulfillment-cancel.test.ts src/reconciliation-fulfillment-downgrade-protection.test.ts`
+with JSON reporter: **396 PASS / 0 FAIL / 0 SKIP / 0 PENDING** (foundation 107).
+
+Final affected frontend command:
+`npm run test -- src/pages/VendorProfilePage.test.tsx src/pages/OrderDetailPage.test.tsx src/pages/OrdersPage.test.tsx src/pages/ReturnDetailPage.test.tsx src/services/runtime-services-auth.test.ts src/lib/shipmentLabelOpening.test.ts src/lib/api/queryKeys.test.ts src/hooks/useQueryResource.test.tsx`
+with JSON reporter: **1027 PASS / 0 FAIL / 0 SKIP / 0 PENDING**. Includes I03 config/
+historical reads and active operations, I01 real QueryClient invalidation, I02
+label outcomes/cleanup, B2 delayed context and B1/B3 frontend permissions/eligibility.
+
+Disposable PostgreSQL 18.3 cluster was created under `/private/tmp/sporgym-i04-postgres/data`,
+loopback port 55484, user i04_audit; SQL identity and ownership were checked before
+bootstrap/testing. Existing `backend:db:bootstrap:fresh` applied the canonical
+baseline and forward migrations only to the newly created test database. No schema/
+migration file changed. `TEST_DATABASE_URL` and `DATABASE_URL` were explicitly set to
+the isolated target for these existing/new suites:
+
+- `src/retired-provider-configuration.postgres.test.ts` and
+  `src/customer-cancellation-shipment-hold.postgres.test.ts`: **14 PASS / 0 FAIL /
+  0 SKIP / 0 PENDING**. New configuration suite proves persisted I03 identities,
+  metadata, atomically rejected warehouse writes and unchanged legacy records.
+- `src/sopyo-shipment-provider-guard.postgres.test.ts`: **5 PASS / 0 FAIL / 0 SKIP /
+  0 PENDING**, using its required isolated database name and opt-in. Its first run
+  refused the differently named disposable target (five tests not executed); the
+  corrected invocation used SOPYO_SHIPMENT_GUARD_TEST_DATABASE_ISOLATED=1 and
+  `sopyo_shipment_guard_validation` on the same disposable cluster, without test edits.
+
+Additional existing config/snapshot acceptance on separately named disposable copies:
+`FIN_BUG_003_TEST_DATABASE_ISOLATED=1` with fin_bug_003_validation ran
+src/fin-bug-003-vendor-outbound.postgres.test.ts: **7 PASS / 0 FAIL / 0 SKIP**;
+`FIN_BUG_003_PHASE2_TEST_DATABASE_ISOLATED=1` with fin_bug_003_phase2_validation ran
+src/fin-bug-003-allocation-snapshot.postgres.test.ts: **6 PASS / 0 FAIL / 0 SKIP**.
+Together all explicit PostgreSQL runs passed **32 tests / 0 FAIL / 0 SKIP**.
+
+The smoke script refuses PostgreSQL 18 by design; its first attempt stopped before
+fixtures at the identity/version gate. A separate empty PostgreSQL 16.15 cluster
+under `/private/tmp/sporgym-i04-postgres16/data`, port 55485/user i04_audit, was identity
+verified and canonically bootstrapped. `DATABASE_URL` targeted its disposable
+vendor_dashboard_smoke_i04 database and BACKEND_SMOKE_DISPOSABLE_DB=1 was set:
+`npm run backend:smoke` **PASS**. A local backend using only synthetic settings and
+the test egress guard then passed `BACKEND_URL=http://127.0.0.1:4011 npm run real-api:dry-run`.
+Initial local backend startup required synthetic Kargonomi config values; adding a
+loopback-only stub URL/token satisfied existing startup validation, without provider calls.
+
+`npm run backend:build`, `npm run backend:typecheck`, `npm run build` and
+`git diff --check` **PASS**. Vite retains its existing large-chunk warning.
+Five deterministic utility/request fixtures also passed on archived original source
+(143 other tests filtered), proving unchanged 1kg/desi fallback, configured desi
+and heuristics; existing exact Kargonomi return-reference/request tests pass above.
+The ordinary default npm test run does not opt into PostgreSQL tests; these 32
+PostgreSQL results are explicit local executions, not assumed CI coverage. No CI
+workflow modification, new T07 concurrency package or production/database/provider
+operation was performed. No new browser run was needed for backend-only production changes.
+
+No tests were deleted. Seven generic claim/cancellation/cost/reuse/error/desi tests
+formerly used Hepsijet operation fixtures; their behavioral assertions are retained
+with explicit active Kargonomi config/destination fixtures. Their exact titles:
+
+- re-reads terminal state under the shared order lock before creating the shipment claim
+- persists provider result and shipment history when a valid durable claim predates terminal closure
+- blocks provider creation when a pending customer cancellation wins the canonical order lock
+- creates a shipment execution and links confirmed provider cost to finance shipping cost input
+- uses vendor-specific shipping config and default desi when product heuristics do not match
+- returns the existing shipment execution without creating a duplicate
+- marks provider failures safely without leaking provider internals
+
+The partial Navlungo metadata test now omits preferredProvider instead of selecting
+that retired provider again, retaining all metadata-preservation assertions.
+
+Changed files: shipping-execution.service.ts, shipping-provider.adapter.ts in
+backend/src/modules/shipping; src/shipping-execution-foundation.test.ts;
+new src/retired-provider-configuration.postgres.test.ts (necessary real persistence/
+transaction acceptance); this existing progress document. API_CONTRACTS.md has no
+shipping configuration-write section requiring a changed description. No unrelated
+documentation, backend domain, frontend production, authorization, schema, migration,
+provider enum, Finance calculation or historical record is changed.
+
+Exact-head GitHub CI and merge acceptance remain pending at documentation time.
+I04 is only T13's backend operational portion. T13 remains OPEN pending I04 final
+acceptance and I05; U6/panel-removal readiness is not declared. T01, T03/T04 and
+T06–T15 remain OPEN. I05 must separately address nullable/default/missing-provider
+contracts, frontend draft defaults and explicit unconfigured representation. No
+I05-I10/S01/S02 implementation, merge or deployment is authorized here.
+
+Original checkout branch/HEAD/status and all 29 captured modified/untracked file hashes
+were verified unchanged before committing; existing incident evidence was preserved.
