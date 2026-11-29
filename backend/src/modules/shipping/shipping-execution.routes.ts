@@ -6,6 +6,7 @@ import { createAuthService } from '../auth/auth.service.js';
 import { requireVendorAccess } from '../vendor-access/vendor-access.middleware.js';
 import { requireUnrestrictedVendorMutation } from '../vendor-access/restricted-vendor.js';
 import {
+  ShippingConfigCompatibilityError,
   createShipmentExecution,
   getShipmentExecutionById,
   getShippingProviderReadinessDiagnostics,
@@ -381,6 +382,7 @@ export function registerShippingExecutionRoutes(app: FastifyInstance, env: AppEn
           },
         });
       } catch (error) {
+        if (error instanceof ShippingConfigCompatibilityError) return reply.code(409).send({ code: error.code, message: error.message });
         const message = error instanceof Error ? error.message : 'Vendor shipping configuration could not be saved.';
         return reply.code(400).send({ message });
       }

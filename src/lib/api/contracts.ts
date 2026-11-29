@@ -632,11 +632,12 @@ export type VendorShippingWarehouse = {
 };
 
 export type VendorShippingConfig = {
+  providerSelectionContract: 'explicit-v1';
   vendorId: string;
   shopifyLocationGid: string | null;
   outboundMethod: 'KARGONOMI' | 'VENDOR_INTEGRATION' | null;
   selectedIntegrationProvider: 'SOPYO' | null;
-  preferredProvider: ShippingProvider;
+  preferredProvider: ShippingProvider | null;
   shippingEnabled: boolean;
   defaultDesi: string;
   cargoIntegrationId: string | null;
@@ -649,6 +650,7 @@ export type VendorShippingConfig = {
 };
 
 export type VendorShippingConfigUpdate = {
+  preferredProviderSelection?: 'explicit';
   shopifyLocationGid?: string | null;
   outboundMethod?: 'KARGONOMI' | 'VENDOR_INTEGRATION' | null;
   selectedIntegrationProvider?: 'SOPYO' | null;

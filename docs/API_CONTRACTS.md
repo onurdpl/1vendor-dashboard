@@ -1111,3 +1111,42 @@ Validation evidence (2026-11-14, synthetic/local only): `src/payout-preparation-
 Existing and new preparation failures start `OPEN`. An authenticated Admin can call `POST /admin/payout-preparation-failures/:id/resolve` with only `{ "reason": "..." }`. The server trims the reason and requires 1–500 characters. Invalid input returns 400, unauthenticated and non-Admin callers receive 401 and 403 respectively, an unknown failure returns 404, and an already resolved failure returns 409. Unexpected storage errors return 500 with instructions to recheck the current detail.
 
 A single transaction conditionally advances `OPEN` to `RESOLVED` and creates a uniquely keyed, immutable resolution event. Its actor is the authenticated Admin ID and its UTC timestamp comes from the server. The original failure facts remain independent. Detail returns an empty `events` array for OPEN or one event with `fromStatus`, `toStatus`, `actorId`, `reason` and `resolvedAt` for RESOLVED. There is no creation actor inferred for existing occurrences. List status changes do not affect occurrence ordering or Vendor scope. The history UI requires confirmation and reloads the committed detail after a conflict. Resolution records investigation follow-up and has no effect on financial authority or payment state.
+
+## I05-B shipping-provider compatibility contract
+
+`GET /shipping/config` and `GET /admin/vendors/:vendorId/shipping-config` expose
+`preferredProvider: ShippingProviderDto | null` and
+`providerSelectionContract: 'explicit-v1'`. Missing configuration is an unconfigured
+read (`source: 'default'`) and creates no row; a persisted null uses
+`source: 'configured'`. Concrete historical identities remain readable.
+
+`PUT /admin/vendors/:vendorId/shipping-config` remains Admin-only. Omission preserves
+an existing provider. Explicit null is HTTP 400; clearing is unsupported. Empty,
+unknown and explicit retired selections retain validation/retirement rejection.
+`preferredProviderSelection?: 'explicit'` must accompany a supported provider that
+creates or changes the persisted preference. The comparison is made under the
+existing Vendor lock; an unchanged Kargonomi selection needs no new marker. The
+marker distinguishes the prepared workflow and is not authorization.
+
+Two scoped HTTP 409 responses use `{ code, message }`:
+
+| Code | Message |
+| --- | --- |
+| `shipping_provider_selection_confirmation_required` | Reload shipping configuration and explicitly select the provider before saving. |
+| `shipping_configuration_activation_pending` | Unconfigured shipping setup is not active yet. Retry after the compatibility migration. |
+
+The entire ambiguous request is rejected without partial configuration/warehouse/
+audit writes. The prepared editor requires the response capability in both save
+controls and the mutation handler. It never retries by selecting a provider or
+adding a marker automatically.
+
+I05-B deliberately retains physical `NOT NULL` and the database HEPSIJET default.
+Application-owned writes do not use that default. Only a new provider-omitted row
+checks actual column nullability/default after input, warehouse and outbound
+validation. Until separately authorized I05-C, that write receives activation-pending
+409, including the first independent outbound save needing such a row. Existing-row
+partial saves and explicit supported provider creation remain available. An expanded
+disposable schema proves that the same application then persists null without another
+runtime change. Mock runtime represents that expanded behavior, not physical activation.
+Warehouse/execution providers remain concrete. Return and outbound authority remain
+independent; no historical snapshot inference/backfill is introduced.

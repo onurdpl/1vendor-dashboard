@@ -2309,7 +2309,7 @@ model ShipmentShippingCost {
 model VendorShippingConfig {
   id                 String                    @id @default(cuid())
   vendorId           String                    @unique
-  preferredProvider  ShippingProvider          @default(HEPSIJET)
+  preferredProvider  ShippingProvider?
   outboundMethod     VendorOutboundMethod?
   selectedIntegrationProvider VendorIntegrationProviderCode?
   shopifyLocationGid String?

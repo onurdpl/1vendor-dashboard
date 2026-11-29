@@ -258,6 +258,25 @@ test.describe('operational browser smoke', () => {
     await page.goto('/admin/vendors/demo-vendor-a');
     await expect(page.getByText('Vendor ID: demo-vendor-a')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Save shipping config' })).toBeVisible();
+  const editor = page.getByRole('form', { name: 'Shipping provider configuration editor' });
+  await expect(editor).toBeVisible();
+  await expect(editor.getByRole('combobox', { name: 'Provider', exact: true })).toHaveValue('');
+  await editor.getByLabel('Default desi', { exact: true }).fill('4');
+  await editor.getByRole('button', { name: 'Save shipping config', exact: true }).click();
+  await expect(editor.getByText('Shipping provider configuration saved.')).toBeVisible();
+  await expect(editor.getByRole('combobox', { name: 'Provider', exact: true })).toHaveValue('');
+  await editor.getByRole('combobox', { name: 'Outbound method', exact: true }).selectOption('VENDOR_INTEGRATION');
+  await editor.getByRole('combobox', { name: 'Integration Provider', exact: true }).selectOption('SOPYO');
+  await editor.getByRole('textbox', { name: /Shopify Location GID/ }).fill('gid://shopify/Location/101');
+  await editor.getByRole('button', { name: 'Save outbound selection' }).click();
+  await expect(editor.getByRole('combobox', { name: 'Provider', exact: true })).toHaveValue('');
+  await editor.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('kargonomi');
+  await editor.getByLabel('Warehouse ID', { exact: true }).fill('112668');
+  await editor.getByRole('button', { name: 'Save shipping config', exact: true }).click();
+  await expect(editor.getByText('Shipping provider configuration saved.')).toBeVisible();
+  await expect(editor.getByRole('combobox', { name: 'Provider', exact: true })).toHaveValue('kargonomi');
+  await expect(editor.getByRole('combobox', { name: 'Provider', exact: true }).getByRole('option', { name: 'Not configured' })).toHaveJSProperty('disabled', true);
+  await expect(editor.getByRole('combobox', { name: 'Outbound method', exact: true })).toHaveValue('VENDOR_INTEGRATION');
     await page.addScriptTag({ type: 'module', content: `
       import { runtimeServices } from '/src/services/runtime-services.ts';
       const originalRead = runtimeServices.orders.vendorShippingConfig;

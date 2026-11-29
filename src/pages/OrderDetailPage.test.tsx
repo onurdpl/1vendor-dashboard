@@ -859,6 +859,7 @@ describe('OrderDetailPage shipment provider response visibility', () => {
     getVendorShippingConfigMock.mockReset();
     getAdminVendorShippingConfigMock.mockReset();
     const defaultShippingConfig = {
+      providerSelectionContract: 'explicit-v1',
       vendorId: 'sporjinal',
       preferredProvider: 'kargonomi',
       shippingEnabled: true,
@@ -5139,6 +5140,7 @@ describe('OrderDetailPage shipment provider response visibility', () => {
       canSwitchVendors: true, defaultVendorId: 'sporjinal',
     });
     getAdminVendorShippingConfigMock.mockResolvedValue({
+      providerSelectionContract: 'explicit-v1',
       vendorId: 'other-vendor', preferredProvider: 'navlungo', shippingEnabled: true,
       warehouses: [{ id: 'other-warehouse', vendorId: 'other-vendor', name: 'Other vendor warehouse' }],
     });
@@ -5150,7 +5152,7 @@ describe('OrderDetailPage shipment provider response visibility', () => {
     expect(screen.queryByText('Other vendor warehouse')).not.toBeInTheDocument();
   });
 
-  it('normalizes saved Try OTO config to Kargonomi for active editing', async () => {
+  it('requires explicit selection instead of normalizing historical Try OTO to Kargonomi', async () => {
     setCurrentUser({
       email: 'admin@demo.com',
       name: 'Demo Admin',
@@ -5161,6 +5163,7 @@ describe('OrderDetailPage shipment provider response visibility', () => {
       defaultVendorId: 'sporjinal',
     });
     getAdminVendorShippingConfigMock.mockResolvedValueOnce({
+      providerSelectionContract: 'explicit-v1',
       vendorId: 'sporjinal',
       preferredProvider: 'try_oto',
       shippingEnabled: true,
@@ -5206,7 +5209,7 @@ describe('OrderDetailPage shipment provider response visibility', () => {
     renderOrderDetail();
 
     const providerSelect = await screen.findByLabelText('Provider', {}, { timeout: 10000 });
-    expect(providerSelect).toHaveValue('kargonomi');
+    expect(providerSelect).toHaveValue('');
     expect(within(providerSelect).getByRole('option', { name: 'Kargonomi' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Try OTO' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Try OTO pickup location code')).not.toBeInTheDocument();
@@ -5435,6 +5438,7 @@ describe('OrderDetailPage shipment provider response visibility', () => {
       }),
     );
     getAdminVendorShippingConfigMock.mockResolvedValueOnce({
+      providerSelectionContract: 'explicit-v1',
       vendorId: 'sporjinal',
       preferredProvider: 'kargonomi',
       shippingEnabled: true,
@@ -5524,6 +5528,7 @@ describe('OrderDetailPage shipment provider response visibility', () => {
       }),
     );
     getAdminVendorShippingConfigMock.mockResolvedValueOnce({
+      providerSelectionContract: 'explicit-v1',
       vendorId: 'sporjinal',
       preferredProvider: 'kargonomi',
       shippingEnabled: true,
@@ -5583,7 +5588,7 @@ describe('OrderDetailPage shipment provider response visibility', () => {
     expect(submitFulfillmentTrackingMock).not.toHaveBeenCalled();
   });
 
-  it('normalizes saved Navlungo config to Kargonomi for active editing', async () => {
+  it('requires explicit selection instead of normalizing historical Navlungo to Kargonomi', async () => {
     setCurrentUser({
       email: 'admin@demo.com',
       name: 'Demo Admin',
@@ -5594,6 +5599,7 @@ describe('OrderDetailPage shipment provider response visibility', () => {
       defaultVendorId: 'sporjinal',
     });
     getAdminVendorShippingConfigMock.mockResolvedValueOnce({
+      providerSelectionContract: 'explicit-v1',
       vendorId: 'sporjinal',
       preferredProvider: 'navlungo',
       shippingEnabled: true,
@@ -5619,7 +5625,7 @@ describe('OrderDetailPage shipment provider response visibility', () => {
     renderOrderDetail();
 
     const providerSelect = await screen.findByLabelText('Provider', {}, { timeout: 10000 });
-    expect(providerSelect).toHaveValue('kargonomi');
+    expect(providerSelect).toHaveValue('');
     expect(screen.queryByLabelText('Navlungo sender address ID')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Navlungo return recipient address ID')).not.toBeInTheDocument();
     expect(screen.queryByText('Full sender details for diagnostics')).not.toBeInTheDocument();
@@ -5885,6 +5891,7 @@ describe('OrderDetailPage shipment provider response visibility', () => {
   it('keeps shipment actions available for vendor orders when Try OTO is the saved provider', async () => {
     getOrderMock.mockResolvedValue(orderWithoutShipment);
     getAdminVendorShippingConfigMock.mockResolvedValueOnce({
+      providerSelectionContract: 'explicit-v1',
       vendorId: 'sporjinal',
       preferredProvider: 'try_oto',
       shippingEnabled: true,
@@ -5927,6 +5934,7 @@ describe('OrderDetailPage shipment provider response visibility', () => {
       defaultVendorId: 'sporjinal',
     });
     getAdminVendorShippingConfigMock.mockResolvedValueOnce({
+      providerSelectionContract: 'explicit-v1',
       vendorId: 'sporjinal',
       preferredProvider: 'try_oto',
       shippingEnabled: true,
