@@ -2522,7 +2522,7 @@ function VendorProfilePageForContext() {
                     </div>
                   ) : null}
                   <MetadataGroup title="Delivery configuration">
-                    <MetadataRow label="Provider" value={formatValue(formatShippingProviderName(shippingConfig.preferredProvider))} />
+                    <MetadataRow label="Provider" value={formatValue(shippingConfig.preferredProvider ? formatShippingProviderName(shippingConfig.preferredProvider) : 'Not configured')} />
                     <MetadataRow label="Shipping enabled" value={formatBoolean(shippingConfig.shippingEnabled)} />
                   </MetadataGroup>
                   <MetadataGroup title="Package and tax defaults">
@@ -4250,7 +4250,7 @@ function VendorProfilePageForContext() {
                 </div>
                 <MetadataGroup>
                   <MetadataRow label="Shipping enabled" value={formatBoolean(shippingConfig.shippingEnabled)} />
-                  <MetadataRow label="Provider" value={formatValue(formatShippingProviderName(shippingConfig.preferredProvider))} />
+                  <MetadataRow label="Provider" value={formatValue(shippingConfig.preferredProvider ? formatShippingProviderName(shippingConfig.preferredProvider) : 'Not configured')} />
                   <MetadataRow label="Default warehouse ID" value={formatValue(shippingConfig.defaultWarehouseId)} />
                   <MetadataRow
                     label="Return destination"

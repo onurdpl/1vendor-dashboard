@@ -109,8 +109,10 @@ function mapProvider(provider: ShippingProvider | string): ShippingProviderDto {
   return provider.trim().toLowerCase() as ShippingProviderDto;
 }
 
-function normalizeProvider(provider?: ShippingProviderDto): ShippingProvider {
-  const normalized = (provider ?? 'kargonomi').trim().toLowerCase();
+function normalizeProvider(provider?: ShippingProviderDto | null): ShippingProvider {
+  if (provider === undefined || provider === null) throw new Error('Shipping provider is not configured.');
+  if (typeof provider !== 'string') throw new Error('Unsupported shipping provider.');
+  const normalized = provider.trim().toLowerCase();
   if (normalized === 'hepsijet') {
     return ShippingProvider.HEPSIJET;
   }
@@ -196,10 +198,11 @@ function mapShippingConfig(config: StoredShippingConfig | null, vendorId: string
   if (!config) {
     return {
       vendorId,
+      providerSelectionContract: 'explicit-v1',
       shopifyLocationGid: null,
       outboundMethod: null,
       selectedIntegrationProvider: null,
-      preferredProvider: 'hepsijet',
+      preferredProvider: null,
       shippingEnabled: true,
       defaultDesi: '3.00',
       cargoIntegrationId: null,
@@ -214,10 +217,11 @@ function mapShippingConfig(config: StoredShippingConfig | null, vendorId: string
 
   return {
     vendorId: config.vendorId,
+    providerSelectionContract: 'explicit-v1',
     shopifyLocationGid: config.shopifyLocationGid ?? null,
     outboundMethod: config.outboundMethod ?? null,
     selectedIntegrationProvider: config.selectedIntegrationProvider ?? null,
-    preferredProvider: mapProvider(config.preferredProvider),
+    preferredProvider: config.preferredProvider == null ? null : mapProvider(config.preferredProvider),
     shippingEnabled: config.shippingEnabled,
     defaultDesi: toAmountString(toNumber(config.defaultDesi)),
     cargoIntegrationId: config.cargoIntegrationId,
@@ -1762,6 +1766,16 @@ export async function getVendorShippingConfig(vendorId: string): Promise<VendorS
   return mapShippingConfig(await getStoredShippingConfig(vendorId), vendorId);
 }
 
+export class ShippingConfigCompatibilityError extends Error {
+  constructor(
+    public readonly code: 'shipping_provider_selection_confirmation_required' | 'shipping_configuration_activation_pending',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ShippingConfigCompatibilityError';
+  }
+}
+
 export async function upsertVendorShippingConfig(
   vendorId: string,
   input: VendorShippingConfigUpdateDto,
@@ -1771,6 +1785,10 @@ export async function upsertVendorShippingConfig(
     source?: string;
   } = {},
 ): Promise<VendorShippingConfigDto> {
+  if (input.preferredProviderSelection !== undefined && input.preferredProviderSelection !== 'explicit') {
+    throw new Error('preferredProviderSelection must be explicit.');
+  }
+  if (input.preferredProvider === null) throw new Error('preferredProvider cannot be null; provider clearing is not supported.');
   if (input.preferredProvider !== undefined) {
     assertActiveShippingProvider(normalizeProvider(input.preferredProvider));
   }
@@ -1789,7 +1807,7 @@ export async function upsertVendorShippingConfig(
   }
   const existingConfig = await getStoredShippingConfig(vendorId);
   const beforeConfig = mapShippingConfig(existingConfig, vendorId);
-  const preferredProvider = normalizeProvider(input.preferredProvider ?? defaultConfig.preferredProvider);
+  const preferredProvider = input.preferredProvider === undefined ? null : normalizeProvider(input.preferredProvider);
   const defaultDesi = input.defaultDesi ?? Number(defaultConfig.defaultDesi);
   const shippingVatPercent = input.shippingVatPercent ?? Number(defaultConfig.shippingVatPercent);
   const providerMetadataForSave =
@@ -1820,19 +1838,18 @@ export async function upsertVendorShippingConfig(
       include: { warehouses: true },
     });
     // Omitted provider preserves the existing identity; it is not a new selection.
-    const warehouseDefaultProvider = normalizeProvider(
-      input.preferredProvider ?? mapProvider(currentSelection?.preferredProvider ?? preferredProvider),
-    );
+    const warehouseDefaultProvider = input.preferredProvider === undefined ? currentSelection?.preferredProvider ?? null : preferredProvider;
     const warehouseInputs = input.warehouses ?? (
       input.defaultWarehouseId
-        ? [{ warehouseId: input.defaultWarehouseId, isDefault: true, provider: mapProvider(warehouseDefaultProvider) }]
+        ? [{ warehouseId: input.defaultWarehouseId, isDefault: true, provider: warehouseDefaultProvider == null ? undefined : mapProvider(warehouseDefaultProvider) }]
         : []
     );
     const verifiedWarehouses = warehouseInputs.map((warehouseInput) => {
       if (!/^\d+$/.test(warehouseInput.warehouseId)) {
         throw new Error('warehouseId must be numeric.');
       }
-      const warehouseProvider = normalizeProvider(warehouseInput.provider ?? mapProvider(warehouseDefaultProvider));
+      const warehouseProvider = warehouseInput.provider === undefined ? warehouseDefaultProvider : normalizeProvider(warehouseInput.provider);
+      if (warehouseProvider == null) throw new Error('Warehouse provider is required when no provider is configured.');
       const existingWarehouse = (currentSelection?.warehouses ?? []).find(
         (warehouse) => warehouse.vendorId === vendorId && warehouse.provider === warehouseProvider &&
           warehouse.warehouseId === warehouseInput.warehouseId,
@@ -1858,7 +1875,21 @@ export async function upsertVendorShippingConfig(
         !/^gid:\/\/shopify\/Location\/[^\s/?#]+$/.test(effectiveLocationGid!)) {
       throw new Error('shopifyLocationGid must be a Shopify Location GID.');
     }
-    const savedConfig = await tx.vendorShippingConfig.upsert({
+    if (input.preferredProvider !== undefined && preferredProvider !== currentSelection?.preferredProvider &&
+        input.preferredProviderSelection !== 'explicit') {
+      throw new ShippingConfigCompatibilityError('shipping_provider_selection_confirmation_required',
+        'Reload shipping configuration and explicitly select the provider before saving.');
+    }
+    if (!currentSelection && preferredProvider === null) {
+      const [column] = await tx.$queryRaw<Array<{ is_nullable: string; column_default: string | null }>>`
+        SELECT is_nullable, column_default FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'VendorShippingConfig' AND column_name = 'preferredProvider'`;
+      if (!column || column.is_nullable !== 'YES' || column.column_default !== null) {
+        throw new ShippingConfigCompatibilityError('shipping_configuration_activation_pending',
+          'Unconfigured shipping setup is not active yet. Retry after the compatibility migration.');
+      }
+    }
+    const configWrite = {
       where: {
         vendorId,
       },
@@ -1893,7 +1924,10 @@ export async function upsertVendorShippingConfig(
             ? Prisma.JsonNull
             : (providerMetadataForSave as Prisma.InputJsonValue),
       },
-    });
+    };
+    const savedConfig = currentSelection
+      ? await tx.vendorShippingConfig.update({ where: configWrite.where, data: configWrite.update })
+      : await tx.vendorShippingConfig.create({ data: configWrite.create });
 
     for (const { warehouseInput, warehouseProvider, existingWarehouse } of verifiedWarehouses) {
       const incomingName = typeof warehouseInput.name === 'string' && warehouseInput.name.trim()
@@ -2263,7 +2297,7 @@ export async function getShippingProviderReadinessDiagnostics(
   }
 
   const config = mapShippingConfig(await getStoredShippingConfig(vendorId), vendorId);
-  const configProviderSelected = mapProvider(config.preferredProvider) === diagnostics.provider;
+  const configProviderSelected = config.preferredProvider === diagnostics.provider;
   if (diagnostics.provider === 'kargonomi') {
     const warehouseIdConfigured = Boolean(resolveKargonomiWarehouseId(config, env));
     const defaultDesiConfigured = Number(config.defaultDesi) > 0;

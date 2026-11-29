@@ -310,3 +310,41 @@ or, if rooted at `backend`:
 Start Command:
 npm run db:deploy && npm run start
 ```
+
+## I05-B staged provider compatibility — no physical activation
+
+I05-B prepares `VendorShippingConfig.preferredProvider` as nullable/no-default in the
+Prisma application model and generated client. Its physical PostgreSQL column remains
+`NOT NULL DEFAULT 'HEPSIJET'`. This intentional staged distinction is not a request to
+run `db push`, generate/apply a nullability migration, or change production data.
+Existing migrations and both physical bootstrap SQL snapshots remain unchanged.
+Both manifests are refreshed using the existing PostgreSQL-native refresh command;
+only their Prisma source checksum changes. Catalog and snapshot checks remain intact.
+
+The complete B writer avoids automatic providers, rejects explicit null clearing,
+preserves omissions and protects legacy automatic Kargonomi transitions with the
+scoped explicit-selection contract documented in API_CONTRACTS.md. It uses locked
+update/create rather than an upsert whose unused nullable create arm can violate
+old NOT NULL constraints. First-time unconfigured creation temporarily returns 409.
+The column metadata check uses the active connection schema; repository bootstrap
+and acceptance URLs explicitly use `schema=public`, which is verified before test DDL.
+Missing/unreadable activation evidence never selects a fallback provider.
+
+A later, separately authorized I05-C removes the physical default/NOT NULL and
+updates physical snapshots. Schema expansion itself is the first possible null-write
+boundary, including unknown external writers. No C migration is included in B.
+
+Both Render services auto-deploy on main; CI does not gate those deployments by
+itself. B must not be merged/deployed without owner release review: I04 processes
+still serving requests during overlap lack the new guard. No write freeze or
+stale-client risk acceptance has been established. The response capability protects
+fresh forms, not arbitrary downgrade after a prepared response is cached.
+
+Before C: exact B CI must pass, both B service SHAs/readiness must be verified,
+incompatible instances must be proven retired (live deployment status is insufficient),
+relevant runtime readers/writers must be identified, and an available policy-compatible
+B recovery artifact must be verified. B was tested against expanded disposable PG16/
+PG18 databases, including its unchanged migration tree; actual Render rollback remains
+unverified. I04 and reader-only legacy writers are not safe post-activation rollback
+targets. Never rewrite nulls into a provider, delete rows, restore NOT NULL by conversion,
+or assume forward-only recovery is accepted. No deployment is authorized by B delivery.

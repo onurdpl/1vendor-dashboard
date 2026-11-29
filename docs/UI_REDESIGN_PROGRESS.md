@@ -1484,3 +1484,100 @@ I05-I10/S01/S02 implementation, merge or deployment is authorized here.
 
 Original checkout branch/HEAD/status and all 29 captured modified/untracked file hashes
 were verified unchanged before committing; existing incident evidence was preserved.
+
+## P04 U6 I05-B — complete compatible application, physical activation pending
+
+Baseline: main `c235a02a1608b4f950473cf577a9603bcffe192f`, PR #100 merged;
+exact-baseline push run `46176883817` independently verified SUCCESS for both
+build-and-test and postgres-18-finance. Continued the eight-file unfinished worktree
+on `codex/p04-u6-i05b-compatibility`; no original user changes were overwritten.
+
+The incorrect new ApiError caller used an object instead of the established
+(message, kind, options) constructor. Corrected the caller; shared error infrastructure
+is unchanged. Missing config reads now expose null without creating a row; persisted
+null and historical concrete values retain their source/identity. Removed automatic
+application Hepsijet/Kargonomi selection. Prisma Client 6.19.3 is nullable; physical
+schema, enums, migrations, warehouse/execution providers and both SQL snapshots remain
+unchanged. Existing native refresh/check procedures changed only source hashes in the
+two manifests and verified strict PG16/PG18 catalogs.
+
+Configuration writes retain the Vendor lock and verified historical warehouse tuple
+checks, split update/create, reject explicit null, preserve omission and require
+preferredProviderSelection='explicit' for supported provider transitions. Both scoped
+409 contracts are documented in API_CONTRACTS.md. The schema-controlled new-null gate
+runs after existing validations, immediately before creation. Strict-schema first-time
+unconfigured/outbound saves wait for C; existing-row and explicit provider saves work.
+The same generated client/runtime passes against test-only expanded databases.
+
+The shared Admin editor has Not configured without preselection, explicit-selection
+state, capability checks on both save controls and the handler, keyed Vendor lifetime,
+and stale completion protection. Historical identities/metadata/warehouses remain;
+independent outbound config is available without diagnostics after legitimate loading.
+Vendor Profile null summaries are explicit. Order Detail production code is unchanged.
+Mock read/save/sync state aligns with expanded semantics and is not database proof.
+Manual Kargonomi returns remain independent of null preference/integration outbound;
+automatic approved-return creation still requires the existing Kargonomi preference.
+No return-policy, Finance, Shopify or frozen-snapshot writer changed.
+
+### New coverage and CI enforcement
+
+- New shared-editor component suite: 15 assertions, including both 409s, direct submit
+  capability check, historical preservation and delayed Vendor contexts.
+- New mock configuration suite: 14 assertions, including historical preservation.
+- New service/real login/JWT/cookie/CSRF/API PostgreSQL suite: 37 assertions per major.
+  Dedicated identity/proof/role/owner/cluster/version checks precede test-only DDL;
+  strict/expanded behavior, captured full legacy payload, atomicity, warehouses,
+  frozen allocation, historical shipment cost/label and migration deploy are exercised.
+- Both existing CI isolated runners register this suite and the existing I04 suite
+  on distinct task-owned template clones. Exact file/count/title/status checks require
+  37 and 10 PASS respectively with zero failed/skipped/pending/todo. Proof-checked cleanup
+  runs on success/failure. Job names, other suites, required checks and triggers remain.
+- Extended the existing shipping two-tab browser test with unconfigured/explicit/
+  independent outbound interactions, retaining the established 15-test inventory.
+
+### Local acceptance (new executions, not earlier prototype results)
+
+- Final frontend/return invocation: 783 PASS / 0 FAIL / 0 SKIP (Detail 642, Profile 83,
+  shared editor 15, Kargonomi returns 43). Profile's final scoped fixture cleanup was
+  separately rerun: 83 PASS. Do not add that overlapping run to 783.
+- Backend/list/mock invocation: 327 PASS / 0 FAIL / 0 SKIP (foundation then 107,
+  Orders 188, B1 authorization 12, lifecycle trigger 6, mock 14). After three additional
+  missing-provider/readiness cases, final foundation/session invocation: 123 PASS
+  (foundation 110, API session ownership 9, session transition 4). Foundation overlaps.
+- PostgreSQL 16.15 and 18.3: I05-B 37 PASS and I04 10 PASS on each; zero failures,
+  skips or pending. PG16 independent outbound 7 PASS and frozen snapshots 6 PASS on
+  separate expanded disposable databases. No shared template was expanded.
+- Prisma generation, backend typecheck/build, frontend tsc/Vite build, PG16/PG18 fresh
+  bootstrap and native catalog/manifest checks passed. Existing Vite chunk-size and
+  Prisma package-config deprecation warnings remain.
+- Isolated DB-backed backend smoke and local egress-guarded real-api dry-run passed.
+- Workflow YAML parses; all eight multiline shell blocks pass bash -n. Both dedicated
+  report validators accept genuine PG16/18 reports and reject injected skipped reports.
+- Final return suite after adding null-preference manual-create coverage: 44 PASS /
+  0 FAIL / 0 SKIP (supersedes its earlier 43; not added to the overlapping 783).
+- git diff --check passed. Final Chromium inventory: 15 PASS / 0 FAIL / 0 SKIP;
+  existing two-tab shipping test now includes the new configuration interactions.
+  A focused one-test browser prototype also passed before incorporation; it is not
+  added to the final 15. Exact-head CI and owner review remain pending delivery.
+
+Intermediate failures were retained and corrected: obsolete default/normalization
+expectations, missing capability and update mocks; over-strict draft identity remounts;
+new test environment/window conflict; Prisma instanceof diagnostic recursion; uppercase
+synthetic login email; Vite-transformed import.meta path in a child command; and browser
+label/option-state selectors. No assertion was deleted or weakened for an active
+workflow. Two historical editor tests now require explicit selection instead of
+expecting automatic Kargonomi. Foundation keeps its execution-denial test with null
+read output and uses update/data mocks matching locked persistence. The restricted
+page test explicitly supplies Kargonomi to exercise its existing warehouse controls.
+
+I05-C and T13 remain OPEN. No historical provider conversion, inferred snapshot
+backfill, merge, production migration, Render change or deployment. Rollout overlap,
+old-instance retirement, production metadata permissions and actual B artifact rollback
+remain separate release gates; see RENDER_PRODUCTION_MIGRATIONS.md.
+
+Changed files: backend shipping service/types/routes; Prisma application schema and
+two source manifests; frontend API contract, shared editor, Vendor Profile summary
+and mock runtime; foundation, I04 PostgreSQL, Order Detail, Vendor Profile and return
+regressions; new shared-editor, mock and I05-B PostgreSQL suites; existing operational
+browser test; focused ci.yml additions; API_CONTRACTS.md, RENDER_PRODUCTION_MIGRATIONS.md
+and this progress record. No physical migration or bootstrap SQL diff.

@@ -185,7 +185,32 @@ jobs:
             fi
             return "$outcome"
           }
+          cleanupShippingCompatibility() {
+            local outcome=$?
+            if [ "${createdShippingCompatibility:-0}" = 1 ]; then
+              local identity remaining
+              identity="$(PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d postgres -XAt -v ON_ERROR_STOP=1 -c "SELECT pg_get_userbyid(datdba) || '|' || (pg_control_system()).system_identifier::text || '|' || shobj_description(oid, 'pg_database') FROM pg_database WHERE datname='$db'")" || exit 1
+              if [ "$identity" != "postgres|$cluster|fin-auto-ci:$proof" ]; then
+                echo 'Shipping compatibility cleanup identity/proof mismatch; refusing deletion.'
+                exit 1
+              fi
+              PGPASSWORD=postgres dropdb -h 127.0.0.1 -U postgres "$db" || exit 1
+              remaining="$(PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d postgres -XAt -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_database WHERE datname='$db'")" || exit 1
+              [ "$remaining" = 0 ] || exit 1
+              echo 'Shipping compatibility cleanup verified: disposable database absent.'
+              createdShippingCompatibility=0
+            fi
+            return "$outcome"
+          }
           while read -r db gate file; do
+            createdShippingCompatibility=0
+            case "$db" in
+              vendor_dashboard_i04_pg16|vendor_dashboard_i04_pg18|vendor_dashboard_i05b_pg16|vendor_dashboard_i05b_pg18)
+                trap cleanupShippingCompatibility EXIT
+                trap 'exit 130' INT
+                trap 'exit 143' TERM
+                ;;
+            esac
             if [ "$db" = fix01_closure_validation ]; then
               createdReturnClosure=0
               trap cleanupReturnClosure EXIT
@@ -225,13 +250,16 @@ jobs:
             if [ "$db" = p5_06c1_failure_validation ]; then createdPayoutFailureHistory=1; fi
             if [ "$db" = p5_07a_support_reply_validation ]; then createdSupportReply=1; fi
             if [ "$db" = fix01_closure_validation ]; then createdReturnClosure=1; fi
+            case "$db" in
+              vendor_dashboard_i04_pg16|vendor_dashboard_i04_pg18|vendor_dashboard_i05b_pg16|vendor_dashboard_i05b_pg18) createdShippingCompatibility=1 ;;
+            esac
             url="postgresql://postgres:postgres@127.0.0.1:5432/$db?schema=public"
             report="$RUNNER_TEMP/$db-pg18-vitest.json"
             proof=""
             cluster=""
             a2Env=()
             case "$db" in
-              fin_auto_f03f04_ci_validation|fin_auto_f06_ci_validation|admin_password_reset_ci_validation|a2_vendor_directory_ci_validation|fin_paid_cancel_005b_validation|a2_admin_read_ci_validation|a2_finance_read_ci_validation|p5_05a_replay_validation|p5_06c1_failure_validation|p5_07a_support_reply_validation|fix01_closure_validation)
+              vendor_dashboard_i04_pg16|vendor_dashboard_i04_pg18|vendor_dashboard_i05b_pg16|vendor_dashboard_i05b_pg18|fin_auto_f03f04_ci_validation|fin_auto_f06_ci_validation|admin_password_reset_ci_validation|a2_vendor_directory_ci_validation|fin_paid_cancel_005b_validation|a2_admin_read_ci_validation|a2_finance_read_ci_validation|p5_05a_replay_validation|p5_06c1_failure_validation|p5_07a_support_reply_validation|fix01_closure_validation)
                 proof="$(openssl rand -hex 32)"
                 cluster="$(PGPASSWORD=postgres psql --host=127.0.0.1 --username=postgres --dbname=postgres --no-psqlrc --tuples-only --no-align --command='SELECT system_identifier FROM pg_control_system()')"
                 PGPASSWORD=postgres psql --host=127.0.0.1 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 \
@@ -254,6 +282,17 @@ jobs:
                   !r.testResults[0].name.endsWith(file) ||
                   r.numPassedTests < 1 || r.numPendingTests !== 0 ||
                   r.numFailedTests !== 0) process.exit(1);
+              if (["src/unconfigured-provider-compatibility.postgres.test.ts", "src/retired-provider-configuration.postgres.test.ts"].includes(file)) {
+                const assertions = r.testResults[0].assertionResults;
+                const required = file.includes("unconfigured-provider")
+                  ? ["reads missing configuration without creating a row", "rejects the complete captured legacy payload without partial writes", "creates and reads unconfigured state and preserves null on partial updates", "keeps the B migration tree deployable without reversing expanded schema"]
+                  : ["rejects new explicit TRY_OTO configuration without persistence", "preserves the actual I03 NAVLUNGO payload without conversion"];
+                if (!Array.isArray(assertions) || assertions.length !== (file.includes("unconfigured-provider") ? 37 : 10) ||
+                    assertions.length !== r.numTotalTests || r.numTotalTests !== r.numPassedTests || r.numTodoTests !== 0 ||
+                    !assertions.every((test) => test.status === "passed") ||
+                    !required.every((title) => assertions.some((test) => test.title === title && test.status === "passed"))) process.exit(1);
+                console.log(`Shipping compatibility verified: ${r.numPassedTests} PASS / 0 FAIL / 0 SKIPPED / 0 PENDING`);
+              }
               if (file === "src/vendor-directory.postgres.test.ts") {
                 const expected = [
                   "returns all 523 Vendors through bounded default pages with preserved DTO fields",
@@ -374,6 +413,10 @@ jobs:
                 console.log("Payout failure history verified: 13 PASS / 0 FAIL / 0 SKIPPED / 0 PENDING");
               }
             ' "$report" "$file"
+            if [ "$createdShippingCompatibility" = 1 ]; then
+              cleanupShippingCompatibility
+              trap - EXIT INT TERM
+            fi
             if [ "$db" = p5_07a_support_reply_validation ]; then
               cleanupSupportReply
               trap - EXIT
@@ -402,6 +445,8 @@ jobs:
               cleanupReturnClosure
             fi
           done <<'SUITES'
+          vendor_dashboard_i05b_pg18 I05B_TEST_DATABASE_ISOLATED src/unconfigured-provider-compatibility.postgres.test.ts
+          vendor_dashboard_i04_pg18 I04_TEST_DATABASE_ISOLATED src/retired-provider-configuration.postgres.test.ts
           p5_07a_support_reply_validation P5_07A_TEST_DATABASE_ISOLATED src/support-reply-atomicity.postgres.test.ts
           p5_06c1_failure_validation P5_06C1_TEST_DATABASE_ISOLATED src/payout-preparation-failure.postgres.test.ts
           settlement_utc_boundary_validation SETTLEMENT_UTC_BOUNDARY_TEST_DATABASE_ISOLATED src/settlement-schedule-utc-boundary.postgres.test.ts
@@ -541,7 +586,32 @@ jobs:
             fi
             return "$outcome"
           }
+          cleanupShippingCompatibility() {
+            local outcome=$?
+            if [ "${createdShippingCompatibility:-0}" = 1 ]; then
+              local identity remaining
+              identity="$(PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d postgres -XAt -v ON_ERROR_STOP=1 -c "SELECT pg_get_userbyid(datdba) || '|' || (pg_control_system()).system_identifier::text || '|' || shobj_description(oid, 'pg_database') FROM pg_database WHERE datname='$db'")" || exit 1
+              if [ "$identity" != "postgres|$cluster|fin-auto-ci:$proof" ]; then
+                echo 'Shipping compatibility cleanup identity/proof mismatch; refusing deletion.'
+                exit 1
+              fi
+              PGPASSWORD=postgres dropdb -h 127.0.0.1 -U postgres "$db" || exit 1
+              remaining="$(PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d postgres -XAt -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_database WHERE datname='$db'")" || exit 1
+              [ "$remaining" = 0 ] || exit 1
+              echo 'Shipping compatibility cleanup verified: disposable database absent.'
+              createdShippingCompatibility=0
+            fi
+            return "$outcome"
+          }
           while read -r db gate file; do
+            createdShippingCompatibility=0
+            case "$db" in
+              vendor_dashboard_i04_pg16|vendor_dashboard_i04_pg18|vendor_dashboard_i05b_pg16|vendor_dashboard_i05b_pg18)
+                trap cleanupShippingCompatibility EXIT
+                trap 'exit 130' INT
+                trap 'exit 143' TERM
+                ;;
+            esac
             if [ "$db" = p5_07a_support_reply_validation ]; then
               createdSupportReply=0
               trap cleanupSupportReply EXIT
@@ -558,6 +628,9 @@ jobs:
 
             if [ "$db" = p5_06c1_failure_validation ]; then createdPayoutFailureHistory=1; fi
             if [ "$db" = p5_07a_support_reply_validation ]; then createdSupportReply=1; fi
+            case "$db" in
+              vendor_dashboard_i04_pg16|vendor_dashboard_i04_pg18|vendor_dashboard_i05b_pg16|vendor_dashboard_i05b_pg18) createdShippingCompatibility=1 ;;
+            esac
             url="postgresql://postgres:postgres@127.0.0.1:5432/$db?schema=public"
             report="$RUNNER_TEMP/$db-vitest.json"
             c1Env=()
@@ -566,7 +639,7 @@ jobs:
             proof=""
             cluster=""
             case "$db" in
-              fin_auto_f03f04_ci_validation|fin_auto_f06_ci_validation|admin_password_reset_ci_validation|p5_06c1_failure_validation|p5_07a_support_reply_validation)
+              vendor_dashboard_i04_pg16|vendor_dashboard_i04_pg18|vendor_dashboard_i05b_pg16|vendor_dashboard_i05b_pg18|fin_auto_f03f04_ci_validation|fin_auto_f06_ci_validation|admin_password_reset_ci_validation|p5_06c1_failure_validation|p5_07a_support_reply_validation)
                 proof="$(openssl rand -hex 32)"
                 cluster="$(PGPASSWORD=postgres psql --host=127.0.0.1 --username=postgres --dbname=postgres --no-psqlrc --tuples-only --no-align --command='SELECT system_identifier FROM pg_control_system()')"
                 PGPASSWORD=postgres psql --host=127.0.0.1 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 \
@@ -588,6 +661,17 @@ jobs:
                   !r.testResults[0].name.endsWith(file) ||
                   r.numPassedTests < 1 || r.numPendingTests !== 0 ||
                   r.numFailedTests !== 0) process.exit(1);
+              if (["src/unconfigured-provider-compatibility.postgres.test.ts", "src/retired-provider-configuration.postgres.test.ts"].includes(file)) {
+                const assertions = r.testResults[0].assertionResults;
+                const required = file.includes("unconfigured-provider")
+                  ? ["reads missing configuration without creating a row", "rejects the complete captured legacy payload without partial writes", "creates and reads unconfigured state and preserves null on partial updates", "keeps the B migration tree deployable without reversing expanded schema"]
+                  : ["rejects new explicit TRY_OTO configuration without persistence", "preserves the actual I03 NAVLUNGO payload without conversion"];
+                if (!Array.isArray(assertions) || assertions.length !== (file.includes("unconfigured-provider") ? 37 : 10) ||
+                    assertions.length !== r.numTotalTests || r.numTotalTests !== r.numPassedTests || r.numTodoTests !== 0 ||
+                    !assertions.every((test) => test.status === "passed") ||
+                    !required.every((title) => assertions.some((test) => test.title === title && test.status === "passed"))) process.exit(1);
+                console.log(`Shipping compatibility verified: ${r.numPassedTests} PASS / 0 FAIL / 0 SKIPPED / 0 PENDING`);
+              }
               if (file === "src/support-reply-atomicity.postgres.test.ts") {
                 const assertions = r.testResults[0].assertionResults;
                 if (r.numTotalTests !== 9 || r.numPassedTests !== 9 || r.numFailedTests !== 0 ||
@@ -619,6 +703,10 @@ jobs:
                 console.log("Payout failure history verified: 13 PASS / 0 FAIL / 0 SKIPPED / 0 PENDING");
               }
             ' "$report" "$file"
+            if [ "$createdShippingCompatibility" = 1 ]; then
+              cleanupShippingCompatibility
+              trap - EXIT INT TERM
+            fi
             if [ "$db" = p5_07a_support_reply_validation ]; then
               cleanupSupportReply
               trap - EXIT
@@ -628,6 +716,8 @@ jobs:
               trap - EXIT
             fi
           done <<'SUITES'
+          vendor_dashboard_i05b_pg16 I05B_TEST_DATABASE_ISOLATED src/unconfigured-provider-compatibility.postgres.test.ts
+          vendor_dashboard_i04_pg16 I04_TEST_DATABASE_ISOLATED src/retired-provider-configuration.postgres.test.ts
           p5_07a_support_reply_validation P5_07A_TEST_DATABASE_ISOLATED src/support-reply-atomicity.postgres.test.ts
           p5_06c1_failure_validation P5_06C1_TEST_DATABASE_ISOLATED src/payout-preparation-failure.postgres.test.ts
           fin_bug_001_validation FIN_BUG_001_TEST_DATABASE_ISOLATED src/fin-bug-001-settlement-delay-parity.postgres.test.ts

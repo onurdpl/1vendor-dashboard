@@ -20,11 +20,22 @@ describeWithPostgres('I04 retired configuration on disposable PostgreSQL', () =>
     }
     process.env.DATABASE_URL = databaseUrl;
     ({ prisma: database } = await import('../backend/src/db/prisma.js'));
-    const [identity] = await database.$queryRaw<Array<{ name: string; user: string; version: number }>>`
-      SELECT current_database() AS name, current_user AS "user", current_setting('server_version_num')::integer AS version`;
+    const [identity] = await database.$queryRaw<Array<{ name: string; user: string; owner: string; version: number; cluster: string; comment: string | null }>>`
+      SELECT current_database() AS name, current_user AS "user", pg_get_userbyid(datdba) AS owner,
+        current_setting('server_version_num')::integer AS version,
+        (pg_control_system()).system_identifier::text AS cluster, shobj_description(oid, 'pg_database') AS comment
+      FROM pg_database WHERE datname = current_database()`;
     expect(identity.name).toBe(target.pathname.slice(1));
     expect(identity.user).toBe(decodeURIComponent(target.username));
     expect([16, 18]).toContain(Math.floor(identity.version / 10000));
+    expect(identity.owner).toBe(identity.user);
+    if (process.env.CI === 'true') {
+      expect(process.env.I04_TEST_DATABASE_ISOLATED).toBe('1');
+      expect(Math.floor(identity.version / 10000)).toBe(Number(process.env.FIN_AUTO_CI_PG_MAJOR));
+      expect(identity.cluster).toBe(process.env.FIN_AUTO_CI_CLUSTER_ID);
+      expect(process.env.FIN_AUTO_CI_DB_PROOF).toMatch(/^[a-f0-9]{64}$/);
+      expect(identity.comment).toBe(`fin-auto-ci:${process.env.FIN_AUTO_CI_DB_PROOF}`);
+    }
     ({ upsertVendorShippingConfig: save } = await import('../backend/src/modules/shipping/shipping-execution.service.js'));
   });
 

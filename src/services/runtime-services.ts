@@ -75,6 +75,7 @@ import type {
   VendorPasswordResetOperation,
   VendorPasswordResetResult,
   VendorStatusInput,
+  VendorShippingConfig,
   VendorShippingConfigUpdate,
   VendorIntegrationProviderManagement,
   VendorIntegrationProviderRevokeResult,
@@ -441,6 +442,8 @@ function buildMockSupportAnalytics(): SupportAnalytics {
     }),
   };
 }
+
+const mockShippingConfigs = new Map<string, VendorShippingConfig>();
 
 export const runtimeServices = {
   runtime: {
@@ -1520,34 +1523,13 @@ export const runtimeServices = {
         return realOrders.getVendorShippingConfig({ vendorId, signal: options.signal });
       }
 
-      return {
-        vendorId,
-        preferredProvider: 'kargonomi' as const,
-        shopifyLocationGid: null,
-        outboundMethod: null,
-        selectedIntegrationProvider: null,
-        shippingEnabled: true,
-        defaultDesi: '3.00',
-        cargoIntegrationId: null,
-        defaultWarehouseId: '112668',
-        shippingVatPercent: '18.00',
-        warehouses: [
-          {
-            id: `mock-warehouse-${vendorId}-112668`,
-            vendorId,
-            provider: 'kargonomi' as const,
-            warehouseId: '112668',
-            name: 'Default warehouse',
-            address: null,
-            isDefault: true,
-          },
-        ],
-        providerMetadata: {
-          kargonomiShippingProviderId: '-1',
-        },
-        source: 'configured' as const,
-        updatedAt: new Date().toISOString(),
-      };
+      return mockShippingConfigs.get(vendorId) ?? {
+        vendorId, providerSelectionContract: 'explicit-v1', preferredProvider: null,
+        shopifyLocationGid: null, outboundMethod: null, selectedIntegrationProvider: null,
+        shippingEnabled: true, defaultDesi: '3.00', cargoIntegrationId: null,
+        defaultWarehouseId: null, shippingVatPercent: '18.00', warehouses: [],
+        providerMetadata: null, source: 'default', updatedAt: null,
+      } satisfies VendorShippingConfig;
     },
     async adminVendorShippingConfig(vendorId: string, options: ReadRequestOptions = {}) {
       if (runtimeConfig.apiMode === 'real') {
@@ -1561,76 +1543,82 @@ export const runtimeServices = {
         return realOrders.updateVendorShippingConfig(vendorId, input);
       }
 
-      return {
-        vendorId,
-        preferredProvider: input.preferredProvider ?? 'kargonomi',
-        shopifyLocationGid: input.shopifyLocationGid?.trim() || null,
-        outboundMethod: input.outboundMethod ?? null,
-        selectedIntegrationProvider: input.selectedIntegrationProvider ?? null,
-        shippingEnabled: input.shippingEnabled ?? true,
-        defaultDesi: (input.defaultDesi ?? 3).toFixed(2),
-        cargoIntegrationId: input.cargoIntegrationId ?? null,
-        defaultWarehouseId: input.defaultWarehouseId ?? '112668',
-        shippingVatPercent: (input.shippingVatPercent ?? 18).toFixed(2),
-        warehouses: (input.warehouses ?? []).map((warehouse, index) => ({
-          id: `mock-warehouse-${vendorId}-${warehouse.warehouseId}-${index}`,
-          vendorId,
-          provider: warehouse.provider ?? input.preferredProvider ?? 'kargonomi',
-          warehouseId: warehouse.warehouseId,
-          name: warehouse.name ?? null,
-          address: warehouse.address ?? null,
-          isDefault: Boolean(warehouse.isDefault),
-        })),
-        providerMetadata: input.providerMetadata ?? {
-          kargonomiShippingProviderId: '-1',
-        },
-        source: 'configured' as const,
-        updatedAt: new Date().toISOString(),
+      const current = await runtimeServices.orders.vendorShippingConfig(vendorId);
+      const fail = (message: string, code?: string): never => {
+        throw new ApiError(message, 'server', { status: code ? 409 : 400, details: { message, ...(code ? { code } : {}) } });
       };
+      if (input.preferredProviderSelection !== undefined && input.preferredProviderSelection !== 'explicit') {
+        fail('preferredProviderSelection must be explicit.');
+      }
+      if (input.preferredProvider === null) fail('preferredProvider cannot be null; provider clearing is not supported.');
+      if (input.preferredProvider !== undefined && input.preferredProvider !== 'kargonomi') {
+        fail('Only the active Kargonomi provider may be selected.');
+      }
+      if (input.preferredProvider !== undefined && input.preferredProvider !== current.preferredProvider &&
+          input.preferredProviderSelection !== 'explicit') {
+        fail('Reload shipping configuration and explicitly select the provider before saving.',
+          'shipping_provider_selection_confirmation_required');
+      }
+      if (input.defaultDesi !== undefined && (!Number.isFinite(input.defaultDesi) || input.defaultDesi <= 0)) fail('defaultDesi must be greater than zero.');
+      if (input.shippingVatPercent !== undefined && (!Number.isFinite(input.shippingVatPercent) || input.shippingVatPercent < 0)) fail('shippingVatPercent must be zero or greater.');
+      const outboundMethod = input.outboundMethod === undefined ? current.outboundMethod : input.outboundMethod;
+      const selectedIntegrationProvider = outboundMethod === 'KARGONOMI' ? null :
+        input.selectedIntegrationProvider === undefined ? current.selectedIntegrationProvider : input.selectedIntegrationProvider;
+      const location = input.shopifyLocationGid === undefined ? current.shopifyLocationGid : input.shopifyLocationGid?.trim() || null;
+      if (location && !/^gid:\/\/shopify\/Location\/[^\s/?#]+$/.test(location)) fail('shopifyLocationGid must be a Shopify Location GID.');
+      if (outboundMethod === 'VENDOR_INTEGRATION' && selectedIntegrationProvider !== 'SOPYO') fail('Select an integration provider for outbound shipping.');
+      if (outboundMethod === 'VENDOR_INTEGRATION' && selectedIntegrationProvider === 'SOPYO' && !location) fail('Shopify Location GID is required for Sopyo outbound shipping.');
+      const preferredProvider = input.preferredProvider === undefined ? current.preferredProvider : input.preferredProvider;
+      const warehouses = [...current.warehouses];
+      for (const warehouse of input.warehouses ?? (input.defaultWarehouseId
+        ? [{ warehouseId: input.defaultWarehouseId, isDefault: true }] : [])) {
+        if (!/^\d+$/.test(warehouse.warehouseId)) fail('warehouseId must be numeric.');
+        const provider = warehouse.provider ?? preferredProvider;
+        if (!provider) fail('Warehouse provider is required when no provider is configured.');
+        const index = warehouses.findIndex(item => item.vendorId === vendorId && item.provider === provider && item.warehouseId === warehouse.warehouseId);
+        if (provider !== 'kargonomi' && index < 0) fail('Retired warehouse assignments are not supported.');
+        const previous = warehouses[index];
+        const saved = { ...previous, id: previous?.id ?? `mock-warehouse-${vendorId}-${provider}-${warehouse.warehouseId}`,
+          vendorId, provider: provider!, warehouseId: warehouse.warehouseId,
+          name: warehouse.name ?? previous?.name ?? null, address: warehouse.address ?? previous?.address ?? null,
+          isDefault: warehouse.isDefault ?? previous?.isDefault ?? false };
+        if (index < 0) warehouses.push(saved); else warehouses[index] = saved;
+      }
+      const saved: VendorShippingConfig = {
+        ...current, preferredProvider, providerSelectionContract: 'explicit-v1',
+        shopifyLocationGid: location, outboundMethod, selectedIntegrationProvider,
+        shippingEnabled: input.shippingEnabled ?? current.shippingEnabled,
+        defaultDesi: input.defaultDesi === undefined ? current.defaultDesi : input.defaultDesi.toFixed(2),
+        cargoIntegrationId: input.cargoIntegrationId === undefined ? current.cargoIntegrationId : input.cargoIntegrationId,
+        defaultWarehouseId: input.defaultWarehouseId === undefined ? current.defaultWarehouseId : input.defaultWarehouseId,
+        shippingVatPercent: input.shippingVatPercent === undefined ? current.shippingVatPercent : input.shippingVatPercent.toFixed(2),
+        providerMetadata: input.providerMetadata === undefined ? current.providerMetadata :
+          current.preferredProvider === 'navlungo' && current.providerMetadata && input.providerMetadata &&
+          typeof current.providerMetadata === 'object' && typeof input.providerMetadata === 'object' &&
+          !Array.isArray(current.providerMetadata) && !Array.isArray(input.providerMetadata)
+            ? { ...current.providerMetadata, ...input.providerMetadata } : input.providerMetadata,
+        warehouses, source: 'configured', updatedAt: new Date().toISOString(),
+      };
+      // Mock runtime represents the expanded state; physical-schema gating is tested against PostgreSQL.
+      mockShippingConfigs.set(vendorId, saved);
+      return saved;
     },
     async syncKargonomiWarehouseDetails(vendorId: string, warehouseId: string) {
       if (runtimeConfig.apiMode === 'real') {
         return realOrders.syncKargonomiWarehouseDetails(vendorId, warehouseId);
       }
 
-      const syncedConfig = {
-        vendorId,
-        preferredProvider: 'kargonomi' as const,
-        outboundMethod: null,
-        selectedIntegrationProvider: null,
-        shopifyLocationGid: null,
-        shippingEnabled: true,
-        defaultDesi: '3.00',
-        cargoIntegrationId: null,
-        defaultWarehouseId: warehouseId,
-        shippingVatPercent: '18.00',
-        warehouses: [
-          {
-            id: `mock-warehouse-${vendorId}-${warehouseId}`,
-            vendorId,
-            provider: 'kargonomi' as const,
-            warehouseId,
-            name: 'Mock Kargonomi warehouse',
-            address: 'Synced warehouse address',
-            isDefault: true,
-            syncStatus: {
-              contactNamePresent: true,
-              phonePresent: true,
-              addressPresent: true,
-              stateIdPresent: true,
-              cityIdPresent: true,
-              stateName: 'Istanbul',
-              cityName: 'Kadikoy',
-              syncedAt: new Date().toISOString(),
-              lookupStatus: 'resolved',
-              lookupError: null,
-            },
-          },
-        ],
-        providerMetadata: null,
-        source: 'configured' as const,
-        updatedAt: new Date().toISOString(),
+      const current = await runtimeServices.orders.vendorShippingConfig(vendorId);
+      const existing = current.warehouses.find(item => item.provider === 'kargonomi' && item.warehouseId === warehouseId);
+      if (!existing) throw new Error('Kargonomi warehouse is not configured for this vendor.');
+      const syncedConfig: VendorShippingConfig = { ...current,
+        warehouses: current.warehouses.map(item => item.id === existing.id ? { ...item,
+          address: 'Synced warehouse address', syncStatus: {
+            contactNamePresent: true, phonePresent: true, addressPresent: true, stateIdPresent: true, cityIdPresent: true,
+            stateName: 'Istanbul', cityName: 'Kartal', syncedAt: new Date().toISOString(), lookupStatus: 'resolved', lookupError: null,
+          } } : item), updatedAt: new Date().toISOString(),
       };
+      mockShippingConfigs.set(vendorId, syncedConfig);
 
       return {
         ok: true,

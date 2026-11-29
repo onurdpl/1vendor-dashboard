@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMutationAction } from '../hooks/useMutationAction';
 import { useQueryResource } from '../hooks/useQueryResource';
@@ -14,10 +14,11 @@ import {
   type VendorShippingConfigUpdate,
 } from '../features/orders/api';
 
-type ShippingConfigDraftProvider = ShippingProvider | 'navlungo';
+type ShippingConfigDraftProvider = ShippingProvider | '';
 
 type ShippingConfigDraft = {
   preferredProvider: ShippingConfigDraftProvider;
+  providerSelectionExplicit: boolean;
   shopifyLocationGid: string;
   outboundMethod: '' | 'KARGONOMI' | 'VENDOR_INTEGRATION';
   selectedIntegrationProvider: '' | 'SOPYO';
@@ -119,10 +120,11 @@ function readKargonomiReturnReceiverField(config: VendorShippingConfig | null | 
 }
 
 function buildShippingConfigDraft(config?: VendorShippingConfig | null): ShippingConfigDraft {
-  const preferredProvider: ShippingConfigDraftProvider = 'kargonomi';
+  const preferredProvider: ShippingConfigDraftProvider = config?.preferredProvider === 'kargonomi' ? 'kargonomi' : '';
 
   return {
     preferredProvider,
+    providerSelectionExplicit: false,
     shopifyLocationGid: config?.shopifyLocationGid ?? '',
     outboundMethod: config?.outboundMethod ?? '',
     selectedIntegrationProvider: config?.selectedIntegrationProvider ?? '',
@@ -166,9 +168,6 @@ function validateShippingConfigDraft(draft: ShippingConfigDraft) {
     errors.push('Select an integration provider for outbound shipping.');
   }
 
-  if (!draft.preferredProvider) {
-    errors.push('Provider is required.');
-  }
   if (draft.preferredProvider === 'kargonomi' && !/^\d+$/.test(draft.defaultWarehouseId.trim())) {
     errors.push('Kargonomi warehouse ID must be numeric.');
   }
@@ -209,10 +208,11 @@ function buildShippingConfigUpdate(
   const existingDefaultWarehouse = currentConfig?.warehouses.find((warehouse) => warehouse.isDefault)
     ?? currentConfig?.warehouses[0];
   const preserveRetiredProvider = currentConfig?.source === 'configured'
-    && ['try_oto', 'navlungo', 'hepsijet'].includes(currentConfig.preferredProvider);
+    && ['try_oto', 'navlungo', 'hepsijet'].includes(currentConfig.preferredProvider ?? '') && !draft.providerSelectionExplicit;
   const baseUpdate = {
-    // The existing optional update preserves stored provider identity without changing I05 defaults.
-    ...(preserveRetiredProvider ? {} : { preferredProvider: draft.preferredProvider }),
+    ...(draft.preferredProvider ? { preferredProvider: draft.preferredProvider } : {}),
+    ...(draft.providerSelectionExplicit && draft.preferredProvider && draft.preferredProvider !== currentConfig?.preferredProvider
+      ? { preferredProviderSelection: 'explicit' as const } : {}),
     shopifyLocationGid: draft.shopifyLocationGid.trim() || null,
     outboundMethod: draft.outboundMethod || null,
     selectedIntegrationProvider: draft.outboundMethod === 'VENDOR_INTEGRATION' ? draft.selectedIntegrationProvider || null : null,
@@ -220,6 +220,17 @@ function buildShippingConfigUpdate(
     defaultDesi: Number(draft.defaultDesi),
     shippingVatPercent: Number(currentConfig?.shippingVatPercent ?? 18),
   };
+
+  if (!draft.preferredProvider || preserveRetiredProvider) {
+    return {
+      ...baseUpdate,
+      cargoIntegrationId: currentConfig?.cargoIntegrationId ?? null,
+      defaultWarehouseId: currentConfig?.defaultWarehouseId ?? null,
+      providerMetadata: currentConfig?.providerMetadata,
+      warehouses: (currentConfig?.warehouses ?? []).map(({ warehouseId, provider, name, address, isDefault }) =>
+        ({ warehouseId, provider, name, address, isDefault })),
+    };
+  }
 
   if (draft.preferredProvider === 'kargonomi') {
     const selectedWarehouseId = draft.defaultWarehouseId.trim();
@@ -277,7 +288,7 @@ function buildShippingConfigUpdate(
           name: selectedWarehouse?.name ?? 'Default warehouse',
           address: selectedWarehouse?.address ?? null,
           isDefault: true,
-          provider: preserveRetiredProvider ? selectedWarehouse?.provider ?? currentConfig.preferredProvider : 'kargonomi',
+          provider: preserveRetiredProvider ? selectedWarehouse?.provider ?? currentConfig.preferredProvider ?? undefined : 'kargonomi',
         },
       ],
     };
@@ -303,7 +314,11 @@ function buildShippingConfigUpdate(
   };
 }
 
-export function VendorShippingConfigEditor({
+export function VendorShippingConfigEditor(props: VendorShippingConfigEditorProps) {
+  return <VendorShippingConfigEditorForVendor key={props.vendorId} {...props} />;
+}
+
+function VendorShippingConfigEditorForVendor({
   vendorId,
   vendorName,
   shippingConfig,
@@ -313,7 +328,13 @@ export function VendorShippingConfigEditor({
   renderContainer,
 }: VendorShippingConfigEditorProps) {
   const queryClient = useQueryClient();
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const [shippingConfigDraft, setShippingConfigDraft] = useState<ShippingConfigDraft>(() => buildShippingConfigDraft(null));
+  const [loadedConfiguration, setLoadedConfiguration] = useState<VendorShippingConfig | null>(null);
   const [shippingConfigDraftReady, setShippingConfigDraftReady] = useState(false);
   const [shippingConfigFeedback, setShippingConfigFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
 
@@ -322,23 +343,32 @@ export function VendorShippingConfigEditor({
   }, [vendorId]);
 
   useEffect(() => {
-    if (shippingConfig) {
+    if (shippingConfig?.vendorId === vendorId) {
       setShippingConfigDraft(buildShippingConfigDraft(shippingConfig));
       setShippingConfigDraftReady(true);
+      setLoadedConfiguration(shippingConfig);
     }
-  }, [shippingConfig]);
+  }, [shippingConfig, vendorId]);
 
-  const diagnosticsProvider = shippingConfigDraft.preferredProvider;
-  const { data: shippingProviderDiagnostics, refetch: refetchShippingProviderDiagnostics } = useQueryResource(
+  // Platform diagnostics are independent of the Vendor's selected provider.
+  const diagnosticsProvider = 'kargonomi' as const;
+  const configurationMatchesVendor = shippingConfig?.vendorId === vendorId;
+  const canSaveConfiguration = configurationMatchesVendor && shippingConfig?.providerSelectionContract === 'explicit-v1';
+  const { data: shippingProviderDiagnostics, isInitialLoading: diagnosticsLoading, refetch: refetchShippingProviderDiagnostics } = useQueryResource(
     queryKeys.admin.shipments.providerConfig(diagnosticsProvider, vendorId),
     ({ signal }) => getShippingProviderDiagnostics({ vendorId, provider: diagnosticsProvider, signal }),
     {
-      enabled: enabled && Boolean(vendorId) && shippingConfigDraftReady,
+      enabled: enabled && Boolean(vendorId) && configurationMatchesVendor && shippingConfigDraftReady,
     },
   );
 
   const { mutateAsync: updateShippingConfigMutation, isPending: isSavingShippingConfig } = useMutationAction(
-    async (payload: VendorShippingConfigUpdate) => updateVendorShippingConfig(vendorId, payload),
+    async (payload: VendorShippingConfigUpdate) => {
+      if (!active.current || !canSaveConfiguration) {
+        throw new Error('Shipping configuration update unavailable. Reload after the backend update.');
+      }
+      return updateVendorShippingConfig(vendorId, payload);
+    },
     {
       invalidateQueryKeys: [
         queryKeys.admin.shipments.vendorShippingConfig(vendorId),
@@ -346,6 +376,7 @@ export function VendorShippingConfigEditor({
         queryKeys.admin.shipments.providerConfig(diagnosticsProvider, vendorId),
       ],
       onSuccess: (savedConfig, submittedConfig) => {
+        if (!active.current || savedConfig.vendorId !== vendorId) return;
         queryClient.setQueryData(queryKeys.admin.shipments.vendorShippingConfig(vendorId), savedConfig);
         queryClient.setQueryData(queryKeys.vendorProfile.shippingConfig(vendorId), savedConfig);
         if (!submittedConfig.preferredProvider || savedConfig.preferredProvider === submittedConfig.preferredProvider) {
@@ -356,6 +387,7 @@ export function VendorShippingConfigEditor({
         void refetchShippingProviderDiagnostics();
       },
       onError: (error) => {
+        if (!active.current) return;
         const message = error instanceof Error ? error.message : 'Shipping provider configuration could not be saved.';
         setShippingConfigFeedback({ tone: 'error', message });
       },
@@ -371,6 +403,7 @@ export function VendorShippingConfigEditor({
         queryKeys.admin.shipments.providerConfig(diagnosticsProvider, vendorId),
       ],
       onSuccess: (result) => {
+        if (!active.current || result.vendorId !== vendorId || result.syncedConfig.vendorId !== vendorId) return;
         queryClient.setQueryData(queryKeys.admin.shipments.vendorShippingConfig(vendorId), result.syncedConfig);
         queryClient.setQueryData(queryKeys.vendorProfile.shippingConfig(vendorId), result.syncedConfig);
         setShippingConfigDraft(buildShippingConfigDraft(result.syncedConfig));
@@ -378,13 +411,14 @@ export function VendorShippingConfigEditor({
         onSynced?.(result.syncedConfig);
       },
       onError: (error) => {
+        if (!active.current) return;
         const message = error instanceof Error ? error.message : 'Kargonomi warehouse details could not be synced.';
         setShippingConfigFeedback({ tone: 'error', message });
       },
     },
   );
 
-  if (!enabled || !shippingProviderDiagnostics) {
+  if (!enabled || !configurationMatchesVendor || !shippingConfigDraftReady || loadedConfiguration?.vendorId !== vendorId || diagnosticsLoading) {
     return null;
   }
 
@@ -432,10 +466,12 @@ export function VendorShippingConfigEditor({
           setShippingConfigDraft((current) => ({
             ...current,
             preferredProvider,
+            providerSelectionExplicit: Boolean(preferredProvider),
           }));
           setShippingConfigDraftReady(true);
         }}
       >
+        <option value="" disabled={shippingConfig?.preferredProvider === 'kargonomi'}>Not configured</option>
         <option value="kargonomi">Kargonomi</option>
       </select>
     </label>
@@ -474,6 +510,10 @@ export function VendorShippingConfigEditor({
           Last updated: {shippingConfig?.updatedAt ? formatOptionalDate(shippingConfig.updatedAt) : 'not configured'}
         </span>
       </div>
+      {shippingConfig?.preferredProvider && shippingConfig.preferredProvider !== 'kargonomi' ? (
+        <p>Historical provider: {shippingConfig.preferredProvider}</p>
+      ) : null}
+      {!canSaveConfiguration ? <p role="status">Shipping configuration update unavailable. Reload after the backend update.</p> : null}
       <div className="shipping-config-editor-grid">
         <section className="shipping-config-section-card field-full" aria-label="Outbound shipping configuration">
           <div className="shipping-config-section-heading"><strong>Outbound Shipping</strong></div>
@@ -508,7 +548,7 @@ export function VendorShippingConfigEditor({
             }))} placeholder="gid://shopify/Location/..." />
             <small>Shopify Location assigned to this vendor for fulfillment routing.</small>
           </label>
-          <button type="button" className="button button-secondary" disabled={isSavingShippingConfig}
+          <button type="button" className="button button-secondary" disabled={isSavingShippingConfig || !canSaveConfiguration}
             onClick={() => {
               if (shippingConfigDraft.outboundMethod === 'VENDOR_INTEGRATION' && shippingConfigDraft.selectedIntegrationProvider !== 'SOPYO') {
                 setShippingConfigFeedback({ tone: 'error', message: 'Select an integration provider for outbound shipping.' });
@@ -738,11 +778,11 @@ export function VendorShippingConfigEditor({
                   <div className="shipping-config-section-grid">
                     <div className="shipping-config-readonly">
                       <span>Sandbox</span>
-                      <strong>{shippingProviderDiagnostics.sandboxModeEnabled ? 'enabled' : 'disabled'}</strong>
+                      <strong>{shippingProviderDiagnostics?.sandboxModeEnabled ? 'enabled' : 'disabled'}</strong>
                     </div>
                     <div className="shipping-config-readonly">
                       <span>Webhook ingest</span>
-                      <strong>{shippingProviderDiagnostics.webhookIngestEnabled ? 'enabled' : 'disabled'}</strong>
+                      <strong>{shippingProviderDiagnostics?.webhookIngestEnabled ? 'enabled' : 'disabled'}</strong>
                     </div>
                   </div>
                 </details>
@@ -756,11 +796,11 @@ export function VendorShippingConfigEditor({
           <>
             <div className="shipping-config-readonly">
               <span>Sandbox</span>
-              <strong>{shippingProviderDiagnostics.sandboxModeEnabled ? 'enabled' : 'disabled'}</strong>
+              <strong>{shippingProviderDiagnostics?.sandboxModeEnabled ? 'enabled' : 'disabled'}</strong>
             </div>
             <div className="shipping-config-readonly">
               <span>Webhook ingest</span>
-              <strong>{shippingProviderDiagnostics.webhookIngestEnabled ? 'enabled' : 'disabled'}</strong>
+              <strong>{shippingProviderDiagnostics?.webhookIngestEnabled ? 'enabled' : 'disabled'}</strong>
             </div>
           </>
         ) : null}
@@ -771,7 +811,7 @@ export function VendorShippingConfigEditor({
         </div>
       ) : null}
       <div className="shipping-config-actions">
-        <button type="submit" className="button button-secondary" disabled={isSavingShippingConfig}>
+        <button type="submit" className="button button-secondary" disabled={isSavingShippingConfig || !canSaveConfiguration}>
           {isSavingShippingConfig ? 'Saving...' : 'Save shipping config'}
         </button>
       </div>
@@ -785,5 +825,7 @@ export function VendorShippingConfigEditor({
     kargonomiBuyerCityId: readKargonomiBuyerCityId(shippingConfig),
   };
 
-  return renderContainer ? renderContainer({ form, diagnostics: shippingProviderDiagnostics, values }) : form;
+  return renderContainer && shippingProviderDiagnostics
+    ? renderContainer({ form, diagnostics: shippingProviderDiagnostics, values })
+    : form;
 }

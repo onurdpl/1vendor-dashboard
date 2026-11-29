@@ -181,6 +181,7 @@ vi.mock('../services/runtime-services', () => ({
 }));
 
 const shippingConfig: VendorShippingConfig = {
+  providerSelectionContract: 'explicit-v1',
   vendorId: 'demo-vendor-a',
   shopifyLocationGid: null,
   outboundMethod: null,
@@ -2361,7 +2362,7 @@ describe('VendorProfilePage', () => {
       canSwitchVendors: true,
       defaultVendorId: 'demo-vendor-a',
     });
-    getVendorShippingConfigMock.mockResolvedValue({ ...shippingConfig, vendorId: 'created-vendor' });
+    getVendorShippingConfigMock.mockResolvedValue({ ...shippingConfig, preferredProvider: 'kargonomi', vendorId: 'created-vendor' });
     getFinanceProfileMock.mockResolvedValue({ ...financeProfile, vendorId: 'created-vendor' });
     getVendorBillingProfileMock.mockResolvedValue({ ...billingProfile, vendorId: 'created-vendor' });
     getVendorStatusMock.mockResolvedValue({

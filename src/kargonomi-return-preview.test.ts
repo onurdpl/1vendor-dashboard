@@ -196,6 +196,25 @@ describe('Kargonomi return preview', () => {
     clearKargonomiLocationLookupCache();
   });
 
+  it('keeps manual return preview available with null preference and independent integration outbound', async () => {
+    prismaMock.returnRecord.findUnique.mockResolvedValue(baseReturnRecord());
+    prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(baseShippingConfig({ preferredProvider: null,
+      outboundMethod: 'VENDOR_INTEGRATION', selectedIntegrationProvider: 'SOPYO' }));
+    const preview = await previewKargonomiReturnShipmentForReturn('return-1', { role: 'vendor', vendorId: 'yalispor' },
+      kargonomiReturnSenderTaxInput);
+    expect(preview.ready).toBe(true);
+  });
+
+  it('keeps the automatic return preference gate closed for null preference', async () => {
+    prismaMock.returnRecord.findUnique.mockResolvedValue(baseReturnRecord());
+    prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(baseShippingConfig({ preferredProvider: null }));
+    const adapter = { provider: 'KARGONOMI', createShipment: vi.fn() };
+    const result = await autoCreateKargonomiReturnShipmentForApprovedReturn('return-1', {} as never,
+      { adapter } as never);
+    expect(result).toMatchObject({ attempted: false });
+    expect(adapter.createShipment).not.toHaveBeenCalled();
+  });
+
   it('marks preview not ready when customer phone is missing', async () => {
     prismaMock.returnRecord.findUnique.mockResolvedValueOnce(
       baseReturnRecord({
@@ -826,7 +845,7 @@ describe('Kargonomi return preview', () => {
     expect(adapterCreateShipment).not.toHaveBeenCalled();
   });
 
-  it('preserves generated Kargonomi return reference and persists successful shipment fields', async () => {
+  it.each(['KARGONOMI', null])('preserves generated Kargonomi return reference and successful shipment fields with preference %s', async preferredProvider => {
     const adapterCreateShipment = vi.fn().mockResolvedValue({
       providerShipmentId: '2654001',
       trackingNumber: 'KSUR2654001RET',
@@ -842,7 +861,7 @@ describe('Kargonomi return preview', () => {
       },
     });
     prismaMock.returnRecord.findUnique.mockResolvedValue(baseReturnRecord({ returnReferenceId: null }));
-    prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(baseShippingConfig());
+    prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(baseShippingConfig({ preferredProvider, outboundMethod: 'VENDOR_INTEGRATION', selectedIntegrationProvider: 'SOPYO' }));
     prismaMock.returnRecord.update.mockResolvedValue({});
     prismaMock.returnRecord.findFirst.mockResolvedValue(
       baseReturnRecord({

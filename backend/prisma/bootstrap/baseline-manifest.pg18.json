@@ -8,7 +8,7 @@
   },
   "schema": {
     "path": "../schema.prisma",
-    "sha256": "739d0d19e2a6809026cda0c99ca3fbd8ad9881164dc93a980615bb60c98dd4c8"
+    "sha256": "21566d34e622556b229253fe7e9d906148e1e1f4c456921d2e7fa1959bff3ba7"
   },
   "snapshot": {
     "path": "current-schema.pg18.sql",
