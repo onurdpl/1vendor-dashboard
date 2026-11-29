@@ -1150,3 +1150,23 @@ disposable schema proves that the same application then persists null without an
 runtime change. Mock runtime represents that expanded behavior, not physical activation.
 Warehouse/execution providers remain concrete. Return and outbound authority remain
 independent; no historical snapshot inference/backfill is introduced.
+
+### I05-C physical activation package
+
+The prepared migration `20261129120000_activate_nullable_shipping_provider` removes
+only the physical default and NOT NULL on `VendorShippingConfig.preferredProvider`.
+After authorized application of that migration, the unchanged I05-B API accepts a
+valid first provider-omitted configuration (including independent outbound setup)
+and persists null. Missing reads remain non-writing; existing-row omission preserves
+null or a concrete provider. Explicit null input/clearing stays HTTP 400; retired
+selection rejection, explicit-selection marker, response capability and both scoped
+409 contracts remain. The activation-pending guard still protects a strict recovery
+fixture or unavailable activation evidence; it is not removed after expansion.
+
+Warehouse and ShipmentExecution providers stay concrete. Historical providers,
+warehouse identities, frozen allocations, tracking/labels and financial evidence are
+unchanged. Manual Kargonomi return readiness remains independent of local preference;
+the existing automatic-return preference gate remains. No request/response shape or
+runtime code is changed by C. Local real-PG acceptance covers both majors and exact
+B recovery; browser acceptance uses the existing mock runtime. This package does
+not authorize a production migration, merge or deployment.

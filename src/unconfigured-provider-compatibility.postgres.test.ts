@@ -52,6 +52,12 @@ describe.skipIf(!enabled).sequential('I05-B application compatibility on disposa
     expect(process.env.FIN_AUTO_CI_DB_PROOF).toMatch(/^[a-f0-9]{64}$/);
     expect(identity.comment).toBe(`fin-auto-ci:${process.env.FIN_AUTO_CI_DB_PROOF}`);
     expect(await db.vendor.count()).toBe(0);
+    // I05-C templates are expanded. Reconstruct B's strict fixture only on this
+    // verified, empty suite clone, before inserting any synthetic configuration.
+    expect(await db.vendorShippingConfig.count()).toBe(0);
+    const column = await physical();
+    expect(column).toEqual({ is_nullable: 'YES', column_default: null });
+    await db.$executeRawUnsafe('ALTER TABLE "VendorShippingConfig" ALTER COLUMN "preferredProvider" SET DEFAULT \'HEPSIJET\'::"ShippingProvider", ALTER COLUMN "preferredProvider" SET NOT NULL');
     identityVerified = true;
     shipping = await import('../backend/src/modules/shipping/shipping-execution.service.js');
     const { default: Fastify } = await import('../backend/node_modules/fastify/fastify.js');
@@ -240,6 +246,8 @@ describe.skipIf(!enabled).sequential('I05-B application compatibility on disposa
       expect(await db.vendorAllocation.findUnique({ where: { id: allocation.id } })).toEqual(allocation);
       expect(await db.shipmentExecution.findUnique({ where: { id: shipment.id } })).toEqual(shipment);
     });
+    // Historical title retained for the mandatory 37-case CI inventory. Exact B
+    // recovery is separately exercised against an applied C migration.
     it('keeps the B migration tree deployable without reversing expanded schema', async () => {
       execFileSync(process.execPath, ['backend/node_modules/prisma/build/index.js', 'migrate', 'deploy', '--schema', 'backend/prisma/schema.prisma'],
         { cwd: process.cwd(), env: { ...process.env, DATABASE_URL: url }, stdio: 'pipe' });

@@ -12,13 +12,13 @@
   },
   "snapshot": {
     "path": "current-schema.sql",
-    "sha256": "af147dd9f717ec16a768683ac074e42f9c10e5192696d01f6ff123749cb16730"
+    "sha256": "d9bc2d4f279387e7c52abbf0059b081a88cf1fb03e0bb1ab4849c3520d1e6de2"
   },
   "catalog": {
-    "sha256": "51db4e8998928525d22cb84ddd8ad41a6c4ed3676c08d22003338bd43e8dd644"
+    "sha256": "515e7d2a5b9994383a0dc0e631823d7b0f0aed6922079fa96e47946368461d3a"
   },
-  "migrationCutoff": "20261120120000_add_return_closure_evidence",
-  "baselineMigrationFilesSha256": "80cdbc43653311c486ebdec687e0a46ab21edf28fdb39bcda2ddf24adb7bdac5",
+  "migrationCutoff": "20261129120000_activate_nullable_shipping_provider",
+  "baselineMigrationFilesSha256": "ae6941377a202574baf882e95b73eb5205b93fa7b1f28c1e1989059a7223c2d2",
   "baselineMigrations": [
     "20260511081144_init",
     "20260511081846_seed_identity_fields",
@@ -154,6 +154,7 @@
     "20261021150000_add_vendor_password_reset",
     "20261114120000_add_payout_preparation_failure_history",
     "20261115120000_add_payout_preparation_failure_resolution",
-    "20261120120000_add_return_closure_evidence"
+    "20261120120000_add_return_closure_evidence",
+    "20261129120000_activate_nullable_shipping_provider"
   ]
 }
