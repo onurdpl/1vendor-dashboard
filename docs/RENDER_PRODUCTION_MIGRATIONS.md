@@ -399,3 +399,82 @@ No production access/migration/deployment was performed here. Roll back applicat
 only to a verified null-capable artifact while leaving the DB expanded. Do not delete
 or convert nulls, restore NOT NULL, select a replacement provider, or roll back to I04.
 I05 production acceptance and T13 remain OPEN; CI/merge/release acceptance is separate.
+
+
+## I05-D — activated production schema and bounded closure (2026-11-29)
+
+This supersedes the earlier I05-B/C preparation-time pending release status, while
+retaining their validation history. I05/T13 implementation and production activation
+are accepted with the operational limitations below; formal main documentation
+closure awaits review and merge of this documentation-only closure PR.
+
+Verified repository identities: B implementation `1423724e48c8d87650b832cb870ee65b25536313`,
+[PR #101](https://github.com/onurdpl/1vendor-dashboard/pull/101), merged B
+`d38cac793f430e59ffd19b8abe42d788c134aa16`; C implementation
+`603505b87bb504250fb7f9d9045ce52aba3f72df`, [PR #102](https://github.com/onurdpl/1vendor-dashboard/pull/102),
+merged `2026-11-29T21:15:28Z` as `010be376beca471e1db5cd029086ba876d34c5b6`.
+[PR CI 46305580762](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46305580762)
+and [main push CI 46311126322](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46311126322)
+are SUCCESS for both build-and-test and postgres-18-finance at the exact respective
+SHAs. These GitHub identities/results were reverified for closure.
+
+### Production evidence
+
+Exact Render deployment records reverified in workspace `1vendor-dashboard`
+(`tea-d7vi40beo5us73eomqrg`):
+
+- Frontend `srv-d81h233bc2fs7390gvpg` / `dep-dc69bsmtlv9c73a62920`, live, finished
+  `2026-11-29T21:16:19.973331Z`.
+- Backend `srv-d81h5a8sfn5c73a7g2p0` / `dep-dc69bsmtlv9c73a627pg`, live, finished
+  `2026-11-29T21:17:01.982915Z`.
+- Both full deployed SHAs: `010be376beca471e1db5cd029086ba876d34c5b6`.
+
+The supplied prior authorized Render event evidence records successful backend build,
+pre-deploy and deploy, with pre-deploy completed `2026-11-29T21:16:45.273722Z`.
+Prior authorized read-only production database metadata supplied for closure records:
+
+| Property | Recorded evidence |
+| --- | --- |
+| Database / major / ID | vendor-dashboard-db / PG18 / dpg-d81holv7f7vs73dkrjsg-a |
+| Target | public."VendorShippingConfig"."preferredProvider" |
+| Before | is_nullable=NO; default='HEPSIJET'::"ShippingProvider" |
+| After | is_nullable=YES; column_default=NULL |
+| Migration | 20261129120000_activate_nullable_shipping_provider |
+| SHA-256 | b27baebaef56ae819336937ca3fea92d768d5299ea43f6a332f5bcaf0a0d094b |
+| started_at | 2026-11-29T21:16:38.226085Z |
+| finished_at | 2026-11-29T21:16:38.236131Z |
+| rolled_back_at / applied_steps_count | NULL / 1 |
+
+The committed migration bytes were independently hashed for closure and match the
+recorded production checksum. SQL remains exactly the two ALTER COLUMN clauses in
+[the C migration](../backend/prisma/migrations/20261129120000_activate_nullable_shipping_provider/migration.sql).
+No production query, migration or data write was executed in this task.
+
+The supplied metadata confirms ShipmentExecution.provider NOT NULL/no-default.
+Production warehouse nullability is UNKNOWN: the earlier `Warehouse` query does not
+verify `VendorShippingWarehouse` (the actual Prisma table mapping). Existing source
+and disposable PG16/18 tests preserve its concrete provider contract.
+
+### Accepted limitations and recovery
+
+The owner's closure instructions record explicit approval of production activation
+after disclosure of unresolved exact old-instance termination, deployed application
+DB-role/metadata visibility and Render recovery-artifact retention/selectability.
+Earlier deactivation, instance_count and connection observations provide supporting
+evidence but do not resolve those proofs. No new package is created for these limits.
+
+B frontend `dep-dc67ddlbedkc73fep030` and backend `dep-dc67ddlbedkc73feouqg` were
+reverified deactivated; this alone does not prove every old process terminated.
+Compatible recovery source remains exact B `d38cac793f430e59ffd19b8abe42d788c134aa16`.
+Its expanded-PG16/18 client/runtime and migration-deploy compatibility were locally
+validated; actual Render artifact selectability is UNKNOWN. No production rollback.
+Keep the database expanded during compatible application recovery. I04 and earlier
+incompatible applications are not safe recovery targets. Never convert nulls to a
+provider, delete null configurations or rewrite data to restore NOT NULL.
+
+No production configuration write was used to verify null creation. Local real-API,
+warehouse, return and financial compatibility results remain local evidence; the
+91-table preservation checks are synthetic, not production checksums. All accepted
+counts and completed stages are retained in the [I05-D progress entry](UI_REDESIGN_PROGRESS.md#p04-u6-i05-d--final-i05t13-closure-record-2026-11-29).
+I05/T13 closure does not close U6/P04, I06–I10, S01/S02 or Orders panel removal.
+This documentation package authorizes no new migration, rollback, merge or deployment.
