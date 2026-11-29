@@ -1643,3 +1643,106 @@ Draft delivery/CI and production acceptance are separate. No merge/deploy/produc
 SQL is authorized. Outstanding release gates: incompatible old-process termination,
 deployed application-role metadata visibility, and retained/selectable B recovery
 artifact. I05/T13 and U6 remain OPEN. No I06–I10 or S01/S02 work and no panel removal.
+
+
+## P04 U6 I05-D — final I05/T13 closure record (2026-11-29)
+
+**Closure scope:** I05 and T13 (retired provider cleanup, explicit unconfigured
+provider behavior and physical activation) are accepted as completed with the
+operational verification limitations below. This documentation-only closure becomes
+formally recorded on main only after this closure PR is reviewed and merged.
+Earlier I03/I04/B/C entries describe their delivery-time status; this entry supersedes
+their pending I05/T13 status only. U6 and P04 are not closed.
+
+### Completed stages and exact implementation/CI identities
+
+- I05-A: impact audit; A2: operational behavior audit; A3: strict/expanded database
+  compatibility experiments; A4: approved staged activation design. These completed
+  stages are recorded from the owner's accepted closure evidence; no new audit run.
+- I05-B application compatibility: implementation
+  `1423724e48c8d87650b832cb870ee65b25536313`, [PR #101](https://github.com/onurdpl/1vendor-dashboard/pull/101),
+  merged as `d38cac793f430e59ffd19b8abe42d788c134aa16`.
+- I05-C physical activation: implementation
+  `603505b87bb504250fb7f9d9045ce52aba3f72df`, [PR #102](https://github.com/onurdpl/1vendor-dashboard/pull/102),
+  merged at `2026-11-29T21:15:28Z` as verified main
+  `010be376beca471e1db5cd029086ba876d34c5b6`.
+- [Exact-C PR CI 46305580762](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46305580762)
+  and [exact-main push CI 46311126322](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46311126322):
+  both build-and-test and postgres-18-finance SUCCESS, independently reverified for
+  this documentation task. No completed local suite was rerun.
+
+Accepted C local evidence remains separate by invocation: regression 1,102 PASS;
+PG16/PG18 populated migration 3 PASS each; B compatibility 37 PASS each; I04
+compatibility 10 PASS each; independent outbound 7 PASS; frozen snapshots 6 PASS;
+exact-B return 50 PASS; exact-B API recovery 10 PASS per major; Chromium 15 PASS.
+Build/typecheck, bootstrap/native catalogs, manifests/history, backend smoke and
+local guarded real-api dry-run passed. Overlapping runs are not summed. Matching
+counts/SHA-256 fingerprints for 91 application tables prove synthetic disposable
+migration preservation, not a production data checksum comparison.
+
+### Production activation and evidence provenance
+
+Render workspace `1vendor-dashboard` (`tea-d7vi40beo5us73eomqrg`); the exact deployment
+identities/status/SHAs below were rechecked directly through Render for this task:
+
+| Service | Service ID | Deployment | Status / finished UTC |
+| --- | --- | --- | --- |
+| Frontend | srv-d81h233bc2fs7390gvpg | dep-dc69bsmtlv9c73a62920 | live / 2026-11-29T21:16:19.973331Z |
+| Backend | srv-d81h5a8sfn5c73a7g2p0 | dep-dc69bsmtlv9c73a627pg | live / 2026-11-29T21:17:01.982915Z |
+
+Both report full deployed SHA `010be376beca471e1db5cd029086ba876d34c5b6`.
+The supplied prior authorized Render observations additionally record successful
+backend build/pre-deploy/deploy events; pre-deploy completed at
+`2026-11-29T21:16:45.273722Z`. Those event observations were not re-audited here.
+
+Prior authorized read-only production metadata, supplied in the owner's I05-D
+instructions: `vendor-dashboard-db`, PG18, `dpg-d81holv7f7vs73dkrjsg-a`,
+`public."VendorShippingConfig"."preferredProvider"` changed from NOT NULL with
+`'HEPSIJET'::"ShippingProvider"` default to nullable with no default. Applied migration
+`20261129120000_activate_nullable_shipping_provider` started
+`2026-11-29T21:16:38.226085Z`, finished `2026-11-29T21:16:38.236131Z`, has
+`rolled_back_at=NULL`, `applied_steps_count=1`. Its checksum
+`b27baebaef56ae819336937ca3fea92d768d5299ea43f6a332f5bcaf0a0d094b`
+was recomputed from the committed SQL and matches that production record.
+No production database query or migration was executed during closure.
+
+The supplied production observation also confirms ShipmentExecution.provider remains
+NOT NULL/no-default. Warehouse production metadata is **UNKNOWN**: the earlier
+query used `Warehouse`; the actual unmapped Prisma model/table is
+`VendorShippingWarehouse`, whose concrete provider is covered by source and
+PG16/PG18 catalog/compatibility tests, not a new production observation.
+
+### Accepted limitations, recovery and behavior boundaries
+
+The owner explicitly approved the earlier merge/production activation after disclosure
+of three incomplete proofs: exact old-instance termination; exact deployed application
+DB-role identity/metadata visibility; Render recovery artifact retention/selectability.
+This approval record comes from the owner's I05-D instructions. Prior deactivation,
+instance_count=1, connection timing/role observations and local exact-B recovery are
+supporting evidence, not conclusive resolution. All three limitations remain recorded.
+Successful production migration/deployment does not establish those missing proofs.
+
+The B recovery source is `d38cac793f430e59ffd19b8abe42d788c134aa16`;
+frontend `dep-dc67ddlbedkc73fep030` and backend `dep-dc67ddlbedkc73feouqg` were
+reverified deactivated. Local exact-B compatibility against expanded PG16/18 is
+established; actual Render artifact selectability is UNKNOWN. No production rollback
+was exercised. Retain nullable schema; I04/earlier incompatible versions are not safe
+recovery targets. No null conversion, deletion or data-driven NOT NULL restoration.
+
+Locally validated behavior: no automatic Hepsijet/Kargonomi/substitute provider;
+missing config is unconfigured; valid provider-omitted creation persists null;
+omission preserves existing values; explicit null clearing is rejected; deliberate
+Kargonomi selection remains; retired new selections are rejected while historical
+identities remain. Concrete warehouse/execution provider requirements, labels/tracking,
+outbound/return independence, frozen allocations and Finance behavior are preserved.
+Production physical activation is verified by the supplied metadata. Production null
+creation, shipment, return and financial operations were not exercised for closure.
+
+### Remaining scope
+
+I01/T02, I02/T05, I03 and I04 retain their completed status; I05/T13 closure is limited
+to the approved scope above. T01, T03/T04, T06–T12 and T14/T15 remain OPEN.
+I06–I10 and S01/S02 remain open; next main implementation package is
+**I06 — Shipment Execution Identity**, not authorized by this closure. Orders panel
+removal and unrelated U1/U5 acceptance are not declared complete. No new business
+rules, application/test/migration/bootstrap/workflow changes or production writes.

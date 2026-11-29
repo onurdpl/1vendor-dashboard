@@ -19,6 +19,17 @@ At this specification's original evidence baseline, the system could not identif
 
 ## 3. Existing architecture constraints
 
+**I05-D compatibility update (2026-11-29):** the paragraph below records this
+specification's original baseline. I05-B/C (PR #101/#102; activated main
+`010be376beca471e1db5cd029086ba876d34c5b6`) supersede its missing-row HEPSIJET
+projection: missing configuration now reads unconfigured/null without creating a
+row, and the recorded production column is nullable with no default. There is no
+automatic replacement provider. Omission preserves existing preference; explicit
+null clearing remains rejected. This does not change the independent outbound pair,
+frozen allocations, manual-return readiness, automatic-return preference gate or
+Finance authority. See [the bounded I05/T13 closure and limitations](UI_REDESIGN_PROGRESS.md#p04-u6-i05-d--final-i05t13-closure-record-2026-11-29).
+FIN-BUG-003 and its separate delivery/finance scope are not closed by I05-D.
+
 `VendorShippingConfig` is one row per vendor, with mutable `preferredProvider`, `shippingEnabled`, desi, warehouse, VAT and provider metadata. `ShippingProvider` includes KARGONOMI and legacy/other shipping-execution values, but not VENDOR_INTEGRATION. A missing row is projected by `getVendorShippingConfig` as an effective HEPSIJET default; that projection is **not** an approved outbound method. Shipment preview chooses request `provider` before current `preferredProvider`; retry retains the execution provider but reloads operational config. Generic Vendor Integration shipment writeback neither reads this config nor arbitrates against `ShipmentExecution`.
 
 Admin provisioning creates `Vendor.status=inactive`; at this specification's evidence baseline, Admin status PUT could activate without shipping readiness. Phase 1 now gates inactive-to-active transition on explicit outbound selection and the approved Vendor Integration connection predicate. `Vendor.status` remains the operational activation field; there is no separate persisted “profile complete” or “ready for sale” transition. Normal `orders/create` requires a mapped vendor ID to exist, not active status or shipping config. Current-state repair checks an active finance profile but not this outbound selection. Allocation split and economic transfer have their own checks. Phase 1 does not reinterpret any of these as a new order-intake gate.

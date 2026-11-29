@@ -1140,10 +1140,10 @@ audit writes. The prepared editor requires the response capability in both save
 controls and the mutation handler. It never retries by selecting a provider or
 adding a marker automatically.
 
-I05-B deliberately retains physical `NOT NULL` and the database HEPSIJET default.
+At I05-B delivery, the physical column retained `NOT NULL` and the database HEPSIJET default.
 Application-owned writes do not use that default. Only a new provider-omitted row
 checks actual column nullability/default after input, warehouse and outbound
-validation. Until separately authorized I05-C, that write receives activation-pending
+validation. On that strict physical schema, the write receives activation-pending
 409, including the first independent outbound save needing such a row. Existing-row
 partial saves and explicit supported provider creation remain available. An expanded
 disposable schema proves that the same application then persists null without another
@@ -1170,3 +1170,22 @@ the existing automatic-return preference gate remains. No request/response shape
 runtime code is changed by C. Local real-PG acceptance covers both majors and exact
 B recovery; browser acceptance uses the existing mock runtime. This package does
 not authorize a production migration, merge or deployment.
+
+
+### I05-D activated contract status (2026-11-29)
+
+I05-C [PR #102](https://github.com/onurdpl/1vendor-dashboard/pull/102) is merged as
+`010be376beca471e1db5cd029086ba876d34c5b6`; supplied prior authorized production
+metadata confirms preferredProvider nullable/no-default and a completed C migration.
+Both Render deployment identities and exact-main CI were reverified for closure;
+see [production activation and recovery evidence](RENDER_PRODUCTION_MIGRATIONS.md#i05-d--activated-production-schema-and-bounded-closure-2026-11-29).
+The B strict-schema description above is historical compatibility behavior, not the
+current recorded production shape. Existing 409 contracts, activation evidence guard,
+response capability, explicit-selection marker and explicit-null rejection remain.
+
+Valid omitted-provider creation and preservation are locally real-PG/API validated;
+no live production configuration write was exercised. Source/disposable coverage
+preserves concrete warehouse/execution requirements, independent outbound/returns,
+historical identities, tracking/labels, frozen allocations and Finance. Independent
+production warehouse metadata remains UNKNOWN. I05/T13 closure covers the approved
+implementation/activation only; formal main closure awaits the closure PR merge.
