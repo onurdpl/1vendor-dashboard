@@ -3315,7 +3315,7 @@ CREATE TABLE public."VendorProfileAuditLog" (
 CREATE TABLE public."VendorShippingConfig" (
     id text NOT NULL,
     "vendorId" text NOT NULL,
-    "preferredProvider" public."ShippingProvider" DEFAULT 'HEPSIJET'::public."ShippingProvider" NOT NULL,
+    "preferredProvider" public."ShippingProvider",
     "shippingEnabled" boolean DEFAULT true NOT NULL,
     "defaultDesi" numeric(10,2) DEFAULT 3.00 NOT NULL,
     "cargoIntegrationId" text,

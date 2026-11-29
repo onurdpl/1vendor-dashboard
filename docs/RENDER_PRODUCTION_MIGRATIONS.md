@@ -348,3 +348,54 @@ PG18 databases, including its unchanged migration tree; actual Render rollback r
 unverified. I04 and reader-only legacy writers are not safe post-activation rollback
 targets. Never rewrite nulls into a provider, delete rows, restore NOT NULL by conversion,
 or assume forward-only recovery is accepted. No deployment is authorized by B delivery.
+
+## I05-C — prepared physical provider activation (not production authorization)
+
+Baseline: merged I05-B `d38cac793f430e59ffd19b8abe42d788c134aa16`;
+post-merge run `46298577319`, both required jobs successful. Migration
+`20261129120000_activate_nullable_shipping_provider/migration.sql` contains only:
+
+```sql
+ALTER TABLE "VendorShippingConfig"
+  ALTER COLUMN "preferredProvider" DROP DEFAULT,
+  ALTER COLUMN "preferredProvider" DROP NOT NULL;
+```
+
+The Prisma model/client and application runtime were prepared in B and are unchanged.
+Native PG16/PG18 refresh regenerated the two SQL snapshots and manifests. Each SQL
+snapshot changes one column definition; manifests add C to the 136-migration baseline
+and update generated snapshot/catalog/migration hashes. No enum, historical record,
+foreign key, index, outbound-pair constraint or other physical object changes.
+
+The focused disposable migration suite restores exact merged B artifacts using B's
+own bootstrap, verifies its native catalog/135-entry history, populates synthetic
+provider/warehouse/allocation/shipment/return/refund/cost/ledger records, and invokes
+actual candidate `prisma migrate deploy`. It compares counts and SHA-256 fingerprints
+for all 91 application tables, every non-target native catalog object and B's complete
+migration rows. PG18's named preferred-provider NOT NULL constraint is the sole extra
+native constraint removed. Fresh C bootstraps match migrated B catalogs and migration
+names/checksums/completion on both majors. No migration history is rewritten.
+
+B's 37-case suite retains both strict and expanded behavior: only its verified empty
+private clone is temporarily made strict before fixtures are inserted; its shared C
+template and populated null rows are never contracted. Both existing CI jobs retain
+37 B and 10 I04 exact-inventory checks, proof/cluster/version checks and guarded cleanup.
+They additionally require all 3 focused migration assertions on separate empty owned
+DBs; an immutable bounded Git fetch supplies exact B bootstrap artifacts. No new CI job.
+
+Local validation: PG16.15 and PG18.3 populated migration 3 PASS each; B 37 and I04 10
+PASS each; fresh/native catalog/history comparisons PASS. Exact merged B source with
+its freshly generated pinned 6.19.3 client passed 10 real authenticated API recovery
+checks on each actually migrated populated DB; B's unchanged migration deploy retained
+C and existing null rows. B return regressions: 50 PASS. These checks do not establish
+Render rollback artifact retention or selectability.
+
+**Release gate:** this package is preparation only. Both Render services auto-deploy
+main and backend pre-deploy runs `npm run db:deploy`; merging C would activate the
+production migration. Separate owner activation authorization is required, along
+with old incompatible process retirement proof, conclusive deployed application-role
+metadata visibility and an available selectable policy-compatible B recovery artifact.
+No production access/migration/deployment was performed here. Roll back application
+only to a verified null-capable artifact while leaving the DB expanded. Do not delete
+or convert nulls, restore NOT NULL, select a replacement provider, or roll back to I04.
+I05 production acceptance and T13 remain OPEN; CI/merge/release acceptance is separate.

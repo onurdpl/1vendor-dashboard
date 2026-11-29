@@ -1581,3 +1581,65 @@ and mock runtime; foundation, I04 PostgreSQL, Order Detail, Vendor Profile and r
 regressions; new shared-editor, mock and I05-B PostgreSQL suites; existing operational
 browser test; focused ci.yml additions; API_CONTRACTS.md, RENDER_PRODUCTION_MIGRATIONS.md
 and this progress record. No physical migration or bootstrap SQL diff.
+
+## P04 U6 I05-C — physical activation package prepared; production not activated
+
+Verified main: `d38cac793f430e59ffd19b8abe42d788c134aa16` (merged PR #101);
+exact-main push CI `46298577319`: build-and-test and postgres-18-finance SUCCESS.
+Isolated branch: `codex/p04-u6-i05c-database-activation`. Original user checkout and
+completed B worktree are preserved. No backend/frontend production runtime or Prisma
+model change: the same B runtime supports the expanded physical database.
+
+- Added only `20261129120000_activate_nullable_shipping_provider`: DROP DEFAULT and
+  DROP NOT NULL for VendorShippingConfig.preferredProvider. No data DML/conversion,
+  enum removal, backfill, unrelated DDL, policy, return/finance/Shopify change.
+- Established native refresh regenerated PG16/18 snapshots/manifests: one column-line
+  SQL difference each, 136 migrations; generated hashes were not edited manually.
+- New focused PG acceptance restores exact merged B physical artifacts/history,
+  populates four historical/supported provider identities, warehouses, frozen SOPYO
+  allocations, shipments, returns, refunds, costs and Finance ledger relationships,
+  then executes actual migrate deploy. All 91 table counts/checksums and non-target
+  catalog objects survive exactly. PG18's named target NOT NULL constraint is handled
+  explicitly. Fresh C and migrated B catalogs/migration bookkeeping match per major.
+- B suite retains 37 cases and old/new behavior. Its verified empty dedicated clone
+  is made strict before any config insertion; shared canonical templates are untouched.
+  Only new fixture setup and explanatory comments changed; no assertion was weakened.
+- Focused CI integration adds 3 migration assertions to each existing job using an
+  empty owned DB and exact immutable B Git artifacts. Existing B37/I0410 inventory,
+  authentication/proof/version guards and cleanup stay mandatory. No new job/triggers.
+
+### Executed local acceptance
+
+- Main mocked component/service invocation: 1,102 PASS / 0 FAIL / 0 SKIP / 0 PENDING
+  (Order Detail 642, Orders 188, Profile 83, editor 15, foundation 110, mock 14,
+  Kargonomi return 44, return lifecycle 6).
+- PG16.15: populated migration 3 PASS; B compatibility 37 PASS; I04 configuration
+  compatibility 10 PASS. PG18.3: same final 3 / 37 / 10 PASS. No skips/pending/todo.
+- PG16 independent outbound 7 PASS; allocation snapshots 6 PASS, on separate C clones.
+- Exact merged B archive/client recovery: 10 actual authenticated API checks PASS per
+  migrated populated major; unchanged B migrate-deploy retains C, null rows and all
+  records. Exact B return suites 50 PASS (overlap with main invocation, not additive).
+- Prisma generation, backend typecheck/build, frontend tsc/Vite build, native refresh,
+  fresh bootstrap, catalog/safeguard/manifest/history comparisons, isolated DB-backed
+  backend smoke, egress-guarded localhost real-api dry-run and diff checks PASS.
+- Existing Chromium inventory: 15 PASS, mock configuration/context acceptance only.
+- Both CI report validators accept genuine 3/37/10 reports and reject injected skips;
+  eight multiline shell blocks pass syntax checks. Existing chunk-size and Prisma
+  package-config deprecation warnings remain.
+
+Corrections retained in local evidence: initial PG18 migration run had 2 PASS / 1 FAIL
+because the test expected an unquoted mixed-case constraint field; corrected to the
+native quoted form, then all 3 passed on a new empty DB. Initial PG18 fresh bootstrap
+was started before manifest refresh completed; catalog verification correctly refused
+it. That task-owned DB was discarded and the final fresh bootstrap passed. No
+verification rule or application runtime was changed to hide either failure.
+
+Changed files: the migration; both bootstrap SQL snapshots; both manifests;
+src/unconfigured-provider-migration.postgres.test.ts;
+src/unconfigured-provider-compatibility.postgres.test.ts; .github/workflows/ci.yml;
+this document; API_CONTRACTS.md; RENDER_PRODUCTION_MIGRATIONS.md.
+
+Draft delivery/CI and production acceptance are separate. No merge/deploy/production
+SQL is authorized. Outstanding release gates: incompatible old-process termination,
+deployed application-role metadata visibility, and retained/selectable B recovery
+artifact. I05/T13 and U6 remain OPEN. No I06–I10 or S01/S02 work and no panel removal.
