@@ -444,6 +444,15 @@ function buildMockSupportAnalytics(): SupportAnalytics {
 }
 
 const mockShippingConfigs = new Map<string, VendorShippingConfig>();
+const mockShipmentAllocations = new Map<string, { allocationId: string; vendorId: string }>();
+
+function getMockShipmentAllocation(shipmentExecutionId: string, vendorId: string) {
+  const shipment = mockShipmentAllocations.get(shipmentExecutionId);
+  if (!shipment || shipment.vendorId !== vendorId) {
+    throw new ApiError('Shipment execution not found for the selected vendor.', 'server', { status: 404 });
+  }
+  return shipment.allocationId;
+}
 
 export const runtimeServices = {
   runtime: {
@@ -1322,8 +1331,14 @@ export const runtimeServices = {
       }
 
       const submittedAt = new Date().toISOString();
+      const id = `mock-shipment-kargonomi-${allocationId}`;
+      const previous = mockShipmentAllocations.get(id);
+      if (previous && previous.vendorId !== vendorId) {
+        throw new ApiError('Previous Vendor shipment execution requires external shipment absence verification.', 'server', { status: 409 });
+      }
+      mockShipmentAllocations.set(id, { allocationId, vendorId });
       return {
-        id: `mock-shipment-kargonomi-${allocationId}`,
+        id,
         allocationId,
         vendorId,
         sourceShopifyOrderId: null,
@@ -1354,7 +1369,7 @@ export const runtimeServices = {
       const submittedAt = new Date().toISOString();
       return {
         id: shipmentExecutionId,
-        allocationId: shipmentExecutionId.replace(/^mock-shipment-kargonomi-/, ''),
+        allocationId: getMockShipmentAllocation(shipmentExecutionId, getCurrentVendorId()),
         vendorId: getCurrentVendorId(),
         sourceShopifyOrderId: null,
         sourceShopifyOrderNumber: null,
@@ -1393,7 +1408,7 @@ export const runtimeServices = {
       const submittedAt = new Date().toISOString();
       return {
         id: shipmentExecutionId,
-        allocationId: shipmentExecutionId.replace(/^mock-shipment-kargonomi-/, ''),
+        allocationId: getMockShipmentAllocation(shipmentExecutionId, vendorId),
         vendorId,
         sourceShopifyOrderId: null,
         sourceShopifyOrderNumber: null,
@@ -1423,7 +1438,7 @@ export const runtimeServices = {
       const submittedAt = new Date().toISOString();
       return {
         id: shipmentExecutionId,
-        allocationId: shipmentExecutionId.replace(/^mock-shipment-kargonomi-/, ''),
+        allocationId: getMockShipmentAllocation(shipmentExecutionId, vendorId),
         vendorId,
         sourceShopifyOrderId: null,
         sourceShopifyOrderNumber: null,

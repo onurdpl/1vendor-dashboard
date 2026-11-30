@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   Prisma,
   ShipmentExecutionStatus,
@@ -1155,6 +1156,11 @@ function buildShipmentExecutionId(input: {
   provider: ShippingProvider;
 }) {
   return `shipment-${input.provider.toLowerCase()}-${input.allocationId}`;
+}
+
+// Reserved for the future Vendor-scoped constraint. D1 keeps creating legacy IDs.
+export function buildVendorScopedShipmentExecutionId() {
+  return `shipment-${randomUUID()}`;
 }
 
 function buildShippingCostId(input: {
@@ -3199,8 +3205,8 @@ async function buildShipmentRequestPreview(
   assertActiveShippingProvider(provider);
   if (!options.preserveExistingExecutionOperation && provider === ShippingProvider.KARGONOMI &&
       allocation.outboundMethodSnapshot === 'VENDOR_INTEGRATION' && allocation.outboundIntegrationProviderSnapshot?.trim()) {
-    const existingExecution = await prisma.shipmentExecution.findUnique({
-      where: { allocationId_provider: { allocationId: allocation.id, provider } },
+    const existingExecution = await prisma.shipmentExecution.findFirst({
+      where: { allocationId: allocation.id, vendorId: options.vendorId, provider },
     });
     if (!existingExecution) assertNewOutboundProviderAllowed(allocation, provider);
   }
@@ -3544,19 +3550,11 @@ export async function createShipmentExecution(
       vendorId: options.vendorId,
       sourceShopifyOrderId: allocation.order.sourceShopifyOrderId,
     });
-    const currentExecution = await tx.shipmentExecution.findUnique({
-      where: {
-        allocationId_provider: {
-          allocationId: allocation.id,
-          provider,
-        },
-      },
+    const currentExecution = await tx.shipmentExecution.findFirst({
+      where: { allocationId: allocation.id, vendorId: options.vendorId, provider },
       select: { id: true, vendorId: true },
     });
     if (currentExecution) {
-      if (currentExecution.vendorId !== options.vendorId) {
-        throw new PreviousVendorShipmentExecutionConflictError();
-      }
       return { created: false as const, executionId: currentExecution.id };
     }
     const previousVendorExecution = await tx.shipmentExecution.findFirst({

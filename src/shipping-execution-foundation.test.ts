@@ -67,6 +67,7 @@ vi.mock('../backend/src/modules/shopify/shopify-admin.service.js', () => ({
 
 const {
   createShipmentExecution,
+  buildVendorScopedShipmentExecutionId,
   getShippingProviderGateDiagnostics,
   getVendorShippingConfig,
   getShipmentExecutionById,
@@ -433,6 +434,7 @@ describe('shipping execution foundation', () => {
     prismaMock.vendorAllocation.findUnique.mockResolvedValue(buildAllocation());
     prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(null);
     prismaMock.shipmentExecution.findUnique.mockResolvedValue(null);
+    prismaMock.shipmentExecution.findFirst.mockResolvedValue(null);
     storedExecution = buildShipmentExecution();
     prismaMock.shipmentExecution.create.mockImplementation(async ({ data }) => {
       storedExecution = buildShipmentExecution({
@@ -485,6 +487,12 @@ describe('shipping execution foundation', () => {
     });
   });
 
+  it('reserves collision-resistant IDs for future Vendor-scoped creation without changing legacy IDs', () => {
+    const ids = new Set(Array.from({ length: 20 }, () => buildVendorScopedShipmentExecutionId()));
+    expect(ids.size).toBe(20);
+    expect([...ids].every((id) => /^shipment-[0-9a-f-]{36}$/.test(id))).toBe(true);
+  });
+
   describe('U6 frozen outbound restriction', () => {
     const frozen = { outboundMethodSnapshot: 'VENDOR_INTEGRATION', outboundIntegrationProviderSnapshot: 'SOPYO' };
     beforeEach(() => {
@@ -516,11 +524,23 @@ describe('shipping execution foundation', () => {
     it('reuses an existing Kargonomi execution despite frozen integration selection', async () => {
       prismaMock.vendorAllocation.findUnique.mockResolvedValue(buildAllocationWithShopifyFulfillmentData(frozen));
       const existing = buildShipmentExecution({ provider: 'KARGONOMI', providerShipmentId: 'kg-existing', labelUrl: 'https://example.test/label', shipmentStatus: 'CREATED' });
+      prismaMock.shipmentExecution.findFirst.mockResolvedValueOnce(existing).mockResolvedValueOnce(existing);
       prismaMock.shipmentExecution.findUnique.mockResolvedValue(existing);
       const adapter = buildAdapter();
       const result = await createShipmentExecution({ allocationId: 'alloc-1', provider: 'kargonomi' }, { env, vendorId: 'sporjinal', adapter });
       expect(result.providerShipmentId).toBe('kg-existing');
       expect(adapter.createShipment).not.toHaveBeenCalled();
+    });
+    it('does not treat a previous Vendor execution as current frozen-allocation reuse', async () => {
+      prismaMock.vendorAllocation.findUnique.mockResolvedValue(buildAllocationWithShopifyFulfillmentData(frozen));
+      prismaMock.shipmentExecution.findFirst.mockResolvedValueOnce(null);
+      await expect(previewShipmentExecution({ allocationId: 'alloc-1', provider: 'kargonomi' }, {
+        vendorId: 'sporjinal', env,
+      })).rejects.toThrow('Vendor Integration');
+      expect(prismaMock.shipmentExecution.findFirst).toHaveBeenCalledWith({
+        where: { allocationId: 'alloc-1', vendorId: 'sporjinal', provider: 'KARGONOMI' },
+      });
+      expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
     });
     it.each(['admin', 'vendor'])('rejects direct create route override for %s', async (role) => {
       const handlers = new Map<string, (request: unknown, reply: unknown) => Promise<unknown>>();
@@ -2840,9 +2860,8 @@ describe('shipping execution foundation', () => {
       trackingNumber: 'TRK-EXISTING',
       shipmentStatus: 'CREATED',
     });
-    prismaMock.shipmentExecution.findUnique
-      .mockResolvedValueOnce(existing)
-      .mockResolvedValueOnce(existing);
+    prismaMock.shipmentExecution.findFirst.mockResolvedValueOnce({ id: existing.id, vendorId: existing.vendorId });
+    prismaMock.shipmentExecution.findUnique.mockResolvedValueOnce(existing);
     prismaMock.shipmentShippingCost.findFirst.mockResolvedValueOnce({
       id: 'shipcost-existing',
     });
@@ -2865,6 +2884,10 @@ describe('shipping execution foundation', () => {
       trackingNumber: 'TRK-EXISTING',
       shippingCostLinked: true,
     });
+    expect(prismaMock.shipmentExecution.findFirst).toHaveBeenCalledWith({
+      where: { allocationId: 'alloc-1', vendorId: 'sporjinal', provider: 'KARGONOMI' },
+      select: { id: true, vendorId: true },
+    });
     expect(adapter.createShipment).not.toHaveBeenCalled();
     expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
   });
@@ -2879,7 +2902,7 @@ describe('shipping execution foundation', () => {
       id: 'shipment-kargonomi-alloc-1', provider: 'KARGONOMI', vendorId: 'previous-vendor',
       shipmentStatus: 'FAILED', ...evidence,
     });
-    prismaMock.shipmentExecution.findUnique.mockResolvedValueOnce(historical);
+    prismaMock.shipmentExecution.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: historical.id });
     const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
     prepareActiveKargonomiFixture();
 
@@ -2896,8 +2919,8 @@ describe('shipping execution foundation', () => {
   });
 
   it('does not return null when a same-Vendor reused execution disappears before the response read', async () => {
-    prismaMock.shipmentExecution.findUnique.mockResolvedValueOnce({ id: 'shipment-kargonomi-alloc-1', vendorId: 'sporjinal' })
-      .mockResolvedValueOnce(null);
+    prismaMock.shipmentExecution.findFirst.mockResolvedValueOnce({ id: 'shipment-kargonomi-alloc-1', vendorId: 'sporjinal' });
+    prismaMock.shipmentExecution.findUnique.mockResolvedValueOnce(null);
     prepareActiveKargonomiFixture();
     const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
 
@@ -2909,7 +2932,7 @@ describe('shipping execution foundation', () => {
   });
 
   it('rejects a foreign execution from a different provider before creating a new Kargonomi claim', async () => {
-    prismaMock.shipmentExecution.findFirst.mockResolvedValueOnce({ id: 'historical-other-provider' });
+    prismaMock.shipmentExecution.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'historical-other-provider' });
     prepareActiveKargonomiFixture();
     const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
 
@@ -2926,7 +2949,7 @@ describe('shipping execution foundation', () => {
 
   it('returns an explicit conflict for a previous Vendor execution through the create route', async () => {
     prepareActiveKargonomiFixture();
-    prismaMock.shipmentExecution.findUnique.mockResolvedValueOnce(buildShipmentExecution({
+    prismaMock.shipmentExecution.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(buildShipmentExecution({
       id: 'shipment-kargonomi-alloc-1', provider: 'KARGONOMI', vendorId: 'previous-vendor',
       shipmentStatus: 'FAILED',
     }));

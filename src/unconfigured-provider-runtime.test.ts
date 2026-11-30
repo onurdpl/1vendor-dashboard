@@ -45,3 +45,20 @@ describe('I05-B mock configuration contract (expanded state)', () => {
     expect((await orders.vendorShippingConfig(b)).preferredProvider).toBeNull();
   });
 });
+
+describe('I06-D1 mock shipment identity', () => {
+  it('uses a stored execution association and rejects an unknown ID', async () => {
+    const created = await orders.createShipmentExecution(id());
+    const retried = await orders.retryShipmentExecution(created.id);
+    expect(retried.allocationId).toBe(created.allocationId);
+    expect((await orders.retryFailedShipmentExecution(created.id, created.vendorId)).allocationId).toBe(created.allocationId);
+    expect((await orders.refreshShipmentProviderData(created.id, created.vendorId)).allocationId).toBe(created.allocationId);
+    await expect(orders.retryShipmentExecution('unrecognized-execution-id')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('does not reassign a mock execution to a different Vendor', async () => {
+    const allocationId = id();
+    await orders.createShipmentExecution(allocationId, 'vendor-a');
+    await expect(orders.createShipmentExecution(allocationId, 'vendor-b')).rejects.toMatchObject({ status: 409 });
+  });
+});
