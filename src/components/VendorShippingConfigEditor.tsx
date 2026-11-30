@@ -344,7 +344,10 @@ function VendorShippingConfigEditorForVendor({
 
   useEffect(() => {
     if (shippingConfig?.vendorId === vendorId) {
-      setShippingConfigDraft(buildShippingConfigDraft(shippingConfig));
+      setShippingConfigDraft((current) => current.providerSelectionExplicit
+        && current.preferredProvider !== shippingConfig.preferredProvider
+        ? current
+        : buildShippingConfigDraft(shippingConfig));
       setShippingConfigDraftReady(true);
       setLoadedConfiguration(shippingConfig);
     }
@@ -380,7 +383,10 @@ function VendorShippingConfigEditorForVendor({
         queryClient.setQueryData(queryKeys.admin.shipments.vendorShippingConfig(vendorId), savedConfig);
         queryClient.setQueryData(queryKeys.vendorProfile.shippingConfig(vendorId), savedConfig);
         if (!submittedConfig.preferredProvider || savedConfig.preferredProvider === submittedConfig.preferredProvider) {
-          setShippingConfigDraft(buildShippingConfigDraft(savedConfig));
+          setShippingConfigDraft((current) => current.providerSelectionExplicit
+            && current.preferredProvider !== savedConfig.preferredProvider
+            ? current
+            : buildShippingConfigDraft(savedConfig));
         }
         setShippingConfigFeedback({ tone: 'success', message: 'Shipping provider configuration saved.' });
         onSaved?.(savedConfig);
