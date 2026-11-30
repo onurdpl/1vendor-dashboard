@@ -45,6 +45,35 @@ describe('I05-B shared configuration workflow', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save shipping config' }));
     await waitFor(() => expect(mocks.save).toHaveBeenCalledWith('vendor-a', expect.objectContaining({ preferredProvider: 'kargonomi', preferredProviderSelection: 'explicit' })));
   });
+  it('keeps an unsaved explicit provider selection when the same Vendor configuration refreshes', async () => {
+    const view = mount();
+    await userEvent.selectOptions(await screen.findByLabelText('Provider'), 'kargonomi');
+    expect(screen.getByLabelText('Warehouse ID')).toBeInTheDocument();
+
+    view.switch({ ...config(), defaultDesi: '4.00' }, 'vendor-a');
+
+    expect(await screen.findByLabelText('Provider')).toHaveValue('kargonomi');
+    expect(screen.getByLabelText('Warehouse ID')).toBeInTheDocument();
+  });
+  it('keeps an explicit provider edit made while an outbound selection save is pending', async () => {
+    const pendingSave = deferred<VendorShippingConfig>();
+    mocks.save.mockReturnValueOnce(pendingSave.promise);
+    mount();
+    await userEvent.selectOptions(await screen.findByLabelText('Outbound method'), 'VENDOR_INTEGRATION');
+    await userEvent.selectOptions(screen.getByLabelText('Integration Provider'), 'SOPYO');
+    await userEvent.type(screen.getByRole('textbox', { name: /Shopify Location GID/ }), 'gid://shopify/Location/101');
+    await userEvent.click(screen.getByRole('button', { name: 'Save outbound selection' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+    expect(mocks.save.mock.calls[0][1]).not.toHaveProperty('preferredProvider');
+
+    await userEvent.selectOptions(screen.getByLabelText('Provider'), 'kargonomi');
+    expect(screen.getByLabelText('Warehouse ID')).toBeInTheDocument();
+    await act(async () => pendingSave.resolve({ ...config(), outboundMethod: 'VENDOR_INTEGRATION',
+      selectedIntegrationProvider: 'SOPYO', shopifyLocationGid: 'gid://shopify/Location/101' }));
+
+    expect(screen.getByLabelText('Provider')).toHaveValue('kargonomi');
+    expect(screen.getByLabelText('Warehouse ID')).toBeInTheDocument();
+  });
   it('preserves configured Kargonomi without a new marker or clearing option', async () => {
     mount(config('kargonomi')); const provider = await screen.findByLabelText('Provider');
     expect(provider).toHaveValue('kargonomi'); expect(screen.getAllByRole('option', { name: 'Not configured' }).some(x => x.hasAttribute('disabled'))).toBe(true);

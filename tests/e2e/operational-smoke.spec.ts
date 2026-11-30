@@ -268,11 +268,31 @@ test.describe('operational browser smoke', () => {
   await editor.getByRole('combobox', { name: 'Outbound method', exact: true }).selectOption('VENDOR_INTEGRATION');
   await editor.getByRole('combobox', { name: 'Integration Provider', exact: true }).selectOption('SOPYO');
   await editor.getByRole('textbox', { name: /Shopify Location GID/ }).fill('gid://shopify/Location/101');
+  await page.addScriptTag({ type: 'module', content: `
+    import { runtimeServices } from '/src/services/runtime-services.ts';
+    const originalUpdate = runtimeServices.orders.updateVendorShippingConfig;
+    window.__outboundSelectionSaveCalled = false;
+    runtimeServices.orders.updateVendorShippingConfig = (id, input) => {
+      if (!window.__outboundSelectionSaveCalled && input.outboundMethod === 'VENDOR_INTEGRATION') {
+        return new Promise((resolve, reject) => {
+          window.__outboundSelectionSaveCalled = true;
+          window.__releaseOutboundSelectionSave = () => originalUpdate(id, input).then(resolve, reject);
+        });
+      }
+      return originalUpdate(id, input);
+    };
+  ` });
   await editor.getByRole('button', { name: 'Save outbound selection' }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__outboundSelectionSaveCalled)).toBe(true);
   await expect(editor.getByRole('combobox', { name: 'Provider', exact: true })).toHaveValue('');
   await editor.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('kargonomi');
+  await expect(editor.getByLabel('Warehouse ID', { exact: true })).toBeVisible();
+  await page.evaluate(() => (window as any).__releaseOutboundSelectionSave());
+  await expect(editor.getByRole('button', { name: 'Save outbound selection' })).toBeEnabled();
+  await expect(editor.getByRole('combobox', { name: 'Provider', exact: true })).toHaveValue('kargonomi');
   await editor.getByLabel('Warehouse ID', { exact: true }).fill('112668');
   await editor.getByRole('button', { name: 'Save shipping config', exact: true }).click();
+  await expect(editor.getByRole('button', { name: 'Save shipping config', exact: true })).toBeEnabled();
   await expect(editor.getByText('Shipping provider configuration saved.')).toBeVisible();
   await expect(editor.getByRole('combobox', { name: 'Provider', exact: true })).toHaveValue('kargonomi');
   await expect(editor.getByRole('combobox', { name: 'Provider', exact: true }).getByRole('option', { name: 'Not configured' })).toHaveJSProperty('disabled', true);
