@@ -27,8 +27,12 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch immutable I05-B migration fixture
-        run: git fetch --no-tags --depth=1 origin d38cac793f430e59ffd19b8abe42d788c134aa16
+      - name: Fetch immutable I05-B and I05-C migration fixtures
+        run: |
+          git fetch --no-tags --depth=1 origin d38cac793f430e59ffd19b8abe42d788c134aa16
+          git fetch --no-tags --depth=1 origin 603505b87bb504250fb7f9d9045ce52aba3f72df
+          test "$(git rev-parse 'd38cac793f430e59ffd19b8abe42d788c134aa16^{commit}')" = d38cac793f430e59ffd19b8abe42d788c134aa16
+          test "$(git rev-parse '603505b87bb504250fb7f9d9045ce52aba3f72df^{commit}')" = 603505b87bb504250fb7f9d9045ce52aba3f72df
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -519,8 +523,12 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Fetch immutable I05-B migration fixture
-        run: git fetch --no-tags --depth=1 origin d38cac793f430e59ffd19b8abe42d788c134aa16
+      - name: Fetch immutable I05-B and I05-C migration fixtures
+        run: |
+          git fetch --no-tags --depth=1 origin d38cac793f430e59ffd19b8abe42d788c134aa16
+          git fetch --no-tags --depth=1 origin 603505b87bb504250fb7f9d9045ce52aba3f72df
+          test "$(git rev-parse 'd38cac793f430e59ffd19b8abe42d788c134aa16^{commit}')" = d38cac793f430e59ffd19b8abe42d788c134aa16
+          test "$(git rev-parse '603505b87bb504250fb7f9d9045ce52aba3f72df^{commit}')" = 603505b87bb504250fb7f9d9045ce52aba3f72df
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
