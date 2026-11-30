@@ -1189,3 +1189,15 @@ preserves concrete warehouse/execution requirements, independent outbound/return
 historical identities, tracking/labels, frozen allocations and Finance. Independent
 production warehouse metadata remains UNKNOWN. I05/T13 closure covers the approved
 implementation/activation only; formal main closure awaits the closure PR merge.
+
+### I06-C previous-Vendor shipment execution conflict
+
+`POST /shipments/create` returns HTTP 409 with a `message` when the allocation
+has an execution owned by a previous Vendor, including another provider. The
+response does not disclose the previous Vendor or its shipment details. No new
+shipment creation request or execution claim is made. This protects the existing
+`UNIQUE(allocationId, provider)` identity until authoritative external shipment
+absence and a compatible replacement identity are established. Same-Vendor
+execution reuse retains the existing successful response shape. Order Detail's
+`shipmentExecution` field represents the currently assigned Vendor's latest
+execution; authorized historical access by explicit execution ID is unchanged.

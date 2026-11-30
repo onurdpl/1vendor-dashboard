@@ -1787,3 +1787,40 @@ does not prove that Kargonomi created no shipment. Provider lookup, idempotency 
 interrupted-request recovery remain UNKNOWN pending verified provider guidance.
 I06/T06 and the Orders panel removal remain open. No schema, Finance, Returns,
 Shopify or provider integration behavior changed.
+
+## P04 U6 I06-C — reassigned shipment execution safety and Detail projection
+
+Baseline: `origin/main` `16df47d6584a9e772565b5ed8895543a470e695e`;
+PR #105 is merged and post-merge run 46389953357 passed `build-and-test` and
+`postgres-18-finance`.
+
+**F3:** Standard Order Detail now selects the latest execution only within the
+currently assigned Vendor, matching the existing Admin Detail scope. The Orders
+right panel uses the same Detail response. This removes the previous Vendor's
+execution from the replacement Vendor's operational projection without deleting
+the historical row or changing explicit-ID historical access.
+
+**Partial F2:** Under the existing allocation/order lock, create rejects an
+execution owned by a previous Vendor on the allocation, including a different
+provider, with HTTP 409. It cannot return a nullable foreign execution as a
+successful result. Same-Vendor
+reuse and concurrent same-Vendor duplicate protection remain intact. The existing
+`UNIQUE(allocationId, provider)` constraint and persisted execution IDs remain
+unchanged. No independent replacement-Vendor execution is enabled by this stage.
+
+The existing response snapshot records a provider-call claim before the external
+call. A local FAILED status, absent top-level provider ID, or claim timestamp
+cannot prove that no external shipment exists; a Kargonomi `shipmentId` may also
+exist only in the response snapshot. Provider business-reference absence lookup,
+create idempotency and interrupted-call outcome remain UNKNOWN. Until authoritative
+absence evidence and deployment compatibility for a revised uniqueness contract
+are established, F2 remains open. No provider, Shopify, Finance, Returns, schema,
+migration or Render behavior changes were made.
+
+Validation: test-first mock regressions demonstrated both the foreign null reuse
+and unscoped Detail projection. Focused frontend/backend mock suites and builds
+passed. A task-owned synthetic PostgreSQL test ran the supported reject plus
+economic-transfer path, verified historical ID/owner preservation, current-Vendor
+Admin/standard Detail consistency, safe foreign-create rejection and one-claim
+same-Vendor concurrency on PostgreSQL 16 and 18. The exact local and CI counts
+are recorded in the I06-C delivery report. I06/T06 and panel removal remain open.

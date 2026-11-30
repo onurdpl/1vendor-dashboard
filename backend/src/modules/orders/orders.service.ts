@@ -4114,6 +4114,7 @@ export async function getVendorOrderById(
         },
       },
       shipmentExecutions: {
+        where: { vendorId },
         orderBy: {
           createdAt: 'desc',
         },

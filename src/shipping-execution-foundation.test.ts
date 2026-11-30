@@ -2869,6 +2869,83 @@ describe('shipping execution foundation', () => {
     expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['claim marker only', { responseSnapshot: { providerCallClaimedAt: '2026-06-01T10:00:00Z' } }],
+    ['snapshot-only provider draft', { responseSnapshot: { shipmentId: 'synthetic-draft' } }],
+    ['top-level provider identity', { providerShipmentId: 'synthetic-provider-id' }],
+    ['top-level tracking', { trackingNumber: 'synthetic-tracking' }],
+  ])('rejects foreign historical execution reuse with %s without returning null or calling the provider', async (_evidence, evidence) => {
+    const historical = buildShipmentExecution({
+      id: 'shipment-kargonomi-alloc-1', provider: 'KARGONOMI', vendorId: 'previous-vendor',
+      shipmentStatus: 'FAILED', ...evidence,
+    });
+    prismaMock.shipmentExecution.findUnique.mockResolvedValueOnce(historical);
+    const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
+    prepareActiveKargonomiFixture();
+
+    await expect(createShipmentExecution({ allocationId: 'alloc-1' }, {
+      env, vendorId: 'sporjinal', adapter,
+    })).rejects.toThrow('Previous Vendor shipment execution requires external shipment absence verification.');
+
+    expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+    expect(adapter.createShipment).not.toHaveBeenCalled();
+    expect(prismaMock.shipmentShippingCost.upsert).not.toHaveBeenCalled();
+    expect(prismaMock.vendorAllocation.update).not.toHaveBeenCalled();
+    expect(prismaMock.fulfillment.upsert).not.toHaveBeenCalled();
+    expect(shopifyAdminMock.createFulfillmentTracking).not.toHaveBeenCalled();
+  });
+
+  it('does not return null when a same-Vendor reused execution disappears before the response read', async () => {
+    prismaMock.shipmentExecution.findUnique.mockResolvedValueOnce({ id: 'shipment-kargonomi-alloc-1', vendorId: 'sporjinal' })
+      .mockResolvedValueOnce(null);
+    prepareActiveKargonomiFixture();
+    const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
+
+    await expect(createShipmentExecution({ allocationId: 'alloc-1' }, {
+      env, vendorId: 'sporjinal', adapter,
+    })).rejects.toThrow('Shipment execution is no longer available for the selected vendor.');
+    expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+    expect(adapter.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('rejects a foreign execution from a different provider before creating a new Kargonomi claim', async () => {
+    prismaMock.shipmentExecution.findFirst.mockResolvedValueOnce({ id: 'historical-other-provider' });
+    prepareActiveKargonomiFixture();
+    const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
+
+    await expect(createShipmentExecution({ allocationId: 'alloc-1' }, {
+      env, vendorId: 'sporjinal', adapter,
+    })).rejects.toThrow('Previous Vendor shipment execution requires external shipment absence verification.');
+
+    expect(prismaMock.shipmentExecution.findFirst).toHaveBeenCalledWith({
+      where: { allocationId: 'alloc-1', vendorId: { not: 'sporjinal' } }, select: { id: true },
+    });
+    expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+    expect(adapter.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('returns an explicit conflict for a previous Vendor execution through the create route', async () => {
+    prepareActiveKargonomiFixture();
+    prismaMock.shipmentExecution.findUnique.mockResolvedValueOnce(buildShipmentExecution({
+      id: 'shipment-kargonomi-alloc-1', provider: 'KARGONOMI', vendorId: 'previous-vendor',
+      shipmentStatus: 'FAILED',
+    }));
+    const app = { get: vi.fn(), put: vi.fn(), post: vi.fn() };
+    registerShippingExecutionRoutes(app as never, env);
+    const handler = app.post.mock.calls.find(([path]) => path === '/shipments/create')?.at(-1);
+    const reply = { code: vi.fn(), send: vi.fn() };
+    reply.code.mockReturnValue(reply);
+
+    await handler({ body: { allocationId: 'alloc-1' }, vendorContext: { vendorId: 'sporjinal' },
+      headers: {}, protocol: 'https', hostname: 'example.test' }, reply);
+
+    expect(reply.code).toHaveBeenCalledWith(409);
+    expect(reply.send).toHaveBeenCalledWith({
+      message: 'Previous Vendor shipment execution requires external shipment absence verification.',
+    });
+    expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+  });
+
   it('rejects an obsolete Vendor after preview and before the allocation reload', async () => {
     prepareActiveKargonomiFixture();
     const readAllocation = prismaMock.vendorAllocation.findUnique.getMockImplementation();
