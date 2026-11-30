@@ -1201,3 +1201,18 @@ absence and a compatible replacement identity are established. Same-Vendor
 execution reuse retains the existing successful response shape. Order Detail's
 `shipmentExecution` field represents the currently assigned Vendor's latest
 execution; authorized historical access by explicit execution ID is unchanged.
+
+### I06-D2 narrow replacement-Vendor shipment creation
+
+After a completed economic transfer, `POST /shipments/create` may create a new
+current-Vendor Kargonomi execution only when the sole previous-Vendor execution
+is FAILED and its persisted first-create adapter snapshot proves payload
+validation failed before any provider API request. The snapshot must identify
+the `forward`/`destination_resolution` stage, explicit
+`providerApiCallAttempted: false`, and no draft call, retry, refresh, provider
+shipment ID, tracking or label evidence. Other previous-Vendor outcomes retain
+the existing HTTP 409 message without disclosing historical Vendor details.
+Current-Vendor reuse and the create response shape are unchanged. New
+replacement executions receive a new UUID-based ID; existing IDs are not
+rewritten. This contract does not accept Admin attestation or a generic FAILED
+status as proof of external absence.

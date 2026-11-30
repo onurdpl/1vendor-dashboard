@@ -478,3 +478,28 @@ warehouse, return and financial compatibility results remain local evidence; the
 counts and completed stages are retained in the [I05-D progress entry](UI_REDESIGN_PROGRESS.md#p04-u6-i05-d--final-i05t13-closure-record-2026-11-29).
 I05/T13 closure does not close U6/P04, I06–I10, S01/S02 or Orders panel removal.
 This documentation package authorizes no new migration, rollback, merge or deployment.
+
+## I06-D2 ShipmentExecution identity migration preparation
+
+Migration `20261130180000_vendor_scoped_shipment_execution_identity` replaces
+`ShipmentExecution_allocationId_provider_key` with
+`ShipmentExecution_allocationId_vendorId_provider_key` in one SQL transaction.
+It changes no row, execution ID, historical Vendor, foreign key or financial
+record. The Prisma model and both maintained PostgreSQL bootstrap snapshots
+represent the new index. Disposable PG16.15/PG18.3 tests applied the migration
+to the previous baseline and verified the exact SQL against populated execution,
+delivered-observation and shipping-cost evidence. Both majors permit distinct
+Vendors' rows for one allocation/provider while rejecting a duplicate within
+one Vendor.
+
+Render's configured pre-deploy migration runs before the D2 backend becomes
+active. The merged D1 runtime was tested with both index layouts and still
+blocks independent replacement creation. D2 replacement creation requires the
+new index; the old index rejects that insert. Production activation is not
+authorized by this preparation. Before merge/deployment, verify the live D1
+deployment and current production index, review CI and establish the old-process
+termination evidence. After two Vendor rows share an allocation/provider,
+restoring the old index would fail unless those records were reconciled under a
+separately approved recovery plan. D1 application recovery can read the new
+schema but does not retain the new replacement-creation capability. No automatic
+database rollback or historical data rewrite is provided.

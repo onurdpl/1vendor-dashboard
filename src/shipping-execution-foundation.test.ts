@@ -435,6 +435,7 @@ describe('shipping execution foundation', () => {
     prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(null);
     prismaMock.shipmentExecution.findUnique.mockResolvedValue(null);
     prismaMock.shipmentExecution.findFirst.mockResolvedValue(null);
+    prismaMock.shipmentExecution.findMany.mockResolvedValue([]);
     storedExecution = buildShipmentExecution();
     prismaMock.shipmentExecution.create.mockImplementation(async ({ data }) => {
       storedExecution = buildShipmentExecution({
@@ -2902,7 +2903,7 @@ describe('shipping execution foundation', () => {
       id: 'shipment-kargonomi-alloc-1', provider: 'KARGONOMI', vendorId: 'previous-vendor',
       shipmentStatus: 'FAILED', ...evidence,
     });
-    prismaMock.shipmentExecution.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: historical.id });
+    prismaMock.shipmentExecution.findMany.mockResolvedValueOnce([historical]);
     const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
     prepareActiveKargonomiFixture();
 
@@ -2932,7 +2933,9 @@ describe('shipping execution foundation', () => {
   });
 
   it('rejects a foreign execution from a different provider before creating a new Kargonomi claim', async () => {
-    prismaMock.shipmentExecution.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'historical-other-provider' });
+    prismaMock.shipmentExecution.findMany.mockResolvedValueOnce([buildShipmentExecution({
+      id: 'historical-other-provider', provider: 'TRY_OTO', vendorId: 'previous-vendor',
+    })]);
     prepareActiveKargonomiFixture();
     const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
 
@@ -2940,8 +2943,8 @@ describe('shipping execution foundation', () => {
       env, vendorId: 'sporjinal', adapter,
     })).rejects.toThrow('Previous Vendor shipment execution requires external shipment absence verification.');
 
-    expect(prismaMock.shipmentExecution.findFirst).toHaveBeenCalledWith({
-      where: { allocationId: 'alloc-1', vendorId: { not: 'sporjinal' } }, select: { id: true },
+    expect(prismaMock.shipmentExecution.findMany).toHaveBeenCalledWith({
+      where: { allocationId: 'alloc-1', vendorId: { not: 'sporjinal' } },
     });
     expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
     expect(adapter.createShipment).not.toHaveBeenCalled();
@@ -2949,10 +2952,10 @@ describe('shipping execution foundation', () => {
 
   it('returns an explicit conflict for a previous Vendor execution through the create route', async () => {
     prepareActiveKargonomiFixture();
-    prismaMock.shipmentExecution.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(buildShipmentExecution({
+    prismaMock.shipmentExecution.findMany.mockResolvedValueOnce([buildShipmentExecution({
       id: 'shipment-kargonomi-alloc-1', provider: 'KARGONOMI', vendorId: 'previous-vendor',
       shipmentStatus: 'FAILED',
-    }));
+    })]);
     const app = { get: vi.fn(), put: vi.fn(), post: vi.fn() };
     registerShippingExecutionRoutes(app as never, env);
     const handler = app.post.mock.calls.find(([path]) => path === '/shipments/create')?.at(-1);

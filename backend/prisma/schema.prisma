@@ -2385,7 +2385,7 @@ model ShipmentExecution {
   deliveredObservations      AllocationDeliveredObservation[]
   vendor                     Vendor                  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
 
-  @@unique([allocationId, provider])
+  @@unique([allocationId, vendorId, provider])
   @@index([sourceShopifyOrderId])
   @@index([vendorId, shipmentStatus])
   @@index([provider, shipmentStatus])
