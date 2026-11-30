@@ -1201,6 +1201,8 @@ absence and a compatible replacement identity are established. Same-Vendor
 execution reuse retains the existing successful response shape. Order Detail's
 `shipmentExecution` field represents the currently assigned Vendor's latest
 execution; authorized historical access by explicit execution ID is unchanged.
+This describes the I06-C baseline; the narrow I06-D2 exception below is active
+in the merged production version. All other previous-Vendor outcomes remain 409.
 
 ### I06-D2 narrow replacement-Vendor shipment creation
 
