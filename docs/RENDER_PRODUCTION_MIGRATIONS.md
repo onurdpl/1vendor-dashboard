@@ -503,3 +503,51 @@ restoring the old index would fail unless those records were reconciled under a
 separately approved recovery plan. D1 application recovery can read the new
 schema but does not retain the new replacement-creation capability. No automatic
 database rollback or historical data rewrite is provided.
+
+## I06-E — production identity activation evidence and recovery boundary (2026-11-30)
+
+The preceding I06-D2 preparation text records the pre-merge gate at that time.
+PR #108 subsequently merged as `d581550a1e2b8bb542cda8f3bf95a8b12ef9ea47`.
+Its final [PR CI](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46496685674)
+and [merge-commit CI](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46507473094)
+each completed both mandatory jobs successfully.
+
+Owner-supplied direct Render evidence from workspace `1vendor-dashboard`
+(`tea-d7vi40beo5us73eomqrg`) records backend service
+`srv-d81h5a8sfn5c73a7g2p0` deployment `dep-dc6trde8bjmc739ci2f0` LIVE,
+finished `2026-11-30T20:35:13.672398Z`, and frontend service
+`srv-d81h233bc2fs7390gvpg` deployment `dep-dc6trdm8bjmc739ci3m0` LIVE,
+finished `2026-11-30T20:34:35.453207Z`. Both deploy the exact merge SHA.
+Prior D1 backend/frontend deployments are recorded DEACTIVATED. Backend
+pre-deploy completed successfully at `2026-11-30T20:34:56.456809Z`; deploy
+event `evt-dc6ts09hjioc73asgdlg` succeeded. These Render records were supplied
+for closure; this documentation task did not independently query Render.
+
+Owner-supplied authorized read-only production metadata for PostgreSQL 18
+instance `dpg-d81holv7f7vs73dkrjsg-a` records the present unique index:
+
+```sql
+CREATE UNIQUE INDEX "ShipmentExecution_allocationId_vendorId_provider_key"
+ON public."ShipmentExecution"
+USING btree ("allocationId", "vendorId", provider)
+```
+
+The former `ShipmentExecution_allocationId_provider_key` index is reported
+absent. The ledger records migration
+`20261130180000_vendor_scoped_shipment_execution_identity` with one applied
+step, started `2026-11-30T20:34:52.299039Z`, finished
+`2026-11-30T20:34:52.328341Z`, and `rolled_back_at=NULL`. Its reported checksum
+`3a0d05e17dbbeb118d88799837b10bfd3ae207b436b93470955ec42d17396925`
+matches an independent SHA-256 hash of the exact committed
+[migration SQL](../backend/prisma/migrations/20261130180000_vendor_scoped_shipment_execution_identity/migration.sql).
+No production row-by-row preservation audit was performed in this closure.
+
+The owner accepted activation while independent termination of every pre-D1
+backend process remained UNKNOWN. Earlier DEACTIVATED/LIVE deployment states,
+one instance across 13 measurements and six observed database connections
+established after D1 are supporting evidence, not process-termination proof.
+After two Vendors have execution rows for one allocation/provider, the old
+unique index cannot be recreated directly. D1 application recovery can read
+the expanded schema but will not permit new independent replacement creation;
+actual Render recovery-artifact selectability remains UNKNOWN. No rollback,
+historical row rewrite, production query or migration was executed for I06-E.

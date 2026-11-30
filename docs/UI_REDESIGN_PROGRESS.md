@@ -1918,3 +1918,89 @@ physical index would require resolving duplicate keys without deleting
 historical evidence and is not automatic. Production index metadata, old-process
 termination and CI acceptance require separate verification before merge or
 activation. I06/T06 and panel removal remain open.
+
+## P04 U6 I06-E — formal shipment execution identity closure record (2026-11-30)
+
+**Implementation and production activation:** complete for the approved I06/T06
+scope. **Formal documentation closure:** pending this Draft PR's CI and merge.
+On merge, classification:
+`I06_T06_CLOSED_WITH_DOCUMENTED_OPERATIONAL_LIMITATIONS`. U6/P04 remain open.
+
+I06-A audited execution identity and connected flows. I06-B established immutable
+initiating-Vendor identity and locked allocation ownership (PR #104); the
+connected Shipping Configuration CI correction was PR #105. I06-C preserved
+previous-Vendor conflict protection and current-Vendor Detail projection (PR
+#106). I06-D1 prepared runtime compatibility with Vendor-scoped physical
+identity (PR #107). I06-D2 activated the narrow replacement path and migration
+(PR #108). D2A isolated the historical I05-C migration comparison from later
+migrations; D2B fetched both immutable historical commits in shallow CI. The
+I06-D1 merge SHA is `8a4f3c0ae32403d96d863ab03b21ce4f466c1b2d` and its
+[post-merge CI](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46457575992)
+passed both mandatory jobs. PR #108 CI runs
+[46472484136](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46472484136)
+and [46494496617](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46494496617)
+failed in the historical boundary and artifact-fetch stages respectively;
+the final PR-head run
+[46496685674](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46496685674)
+and merge-commit run
+[46507473094](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46507473094)
+both completed with `build-and-test` and `postgres-18-finance` SUCCESS. The
+merged main SHA is `d581550a1e2b8bb542cda8f3bf95a8b12ef9ea47`.
+
+The approved workflow remains Vendor rejection followed by Admin economic
+transfer; a failed shipment attempt does not itself reassign the allocation.
+Under the existing locked creation flow, a new Vendor may create an independent
+Kargonomi execution only when exactly one previous-Vendor execution exists, its
+status is FAILED, the persisted first-create snapshot identifies the
+`forward`/`destination_resolution` payload-validation stage and explicitly has
+`providerApiCallAttempted: false`, `providerCallClaimKind: create`,
+`createShipmentDraftCalled: false` and `createShipmentCalled: false`. There must
+be no persisted shipment, provider ID, draft, tracking, label, retry or refresh
+evidence. Completed economic-transfer history must link that previous Vendor
+to the currently assigned Vendor. Current ownership, actionability, cancellation
+holds and frozen Vendor Integration guards still apply. The previous Vendor's
+row is retained; the new row receives an independent UUID-based execution ID.
+All uncertain external outcomes retain HTTP 409. Missing fields or FAILED
+alone do not prove external absence. No Admin attestation or override was added.
+
+Migration `20261130180000_vendor_scoped_shipment_execution_identity` changed
+`UNIQUE(allocationId, provider)` to
+`UNIQUE(allocationId, vendorId, provider)`. Existing IDs, ownership and
+allocation/financial references are not rewritten; same-Vendor duplicates
+remain prohibited and explicit-ID operations remain scoped. Disposable PG16.15
+and PG18.3 tests verified safe activation 11/11 and populated migration 1/1
+per major. D2A's targeted run passed 75/75 per major, including D1 strict/new
+schema compatibility 3/3 plus 3/3, I06-B 1/1, I06-C 2/2 and cancellation
+holds 4/4. D2B's I05-C regression passed 3/3 per major. These are overlapping
+local synthetic/provider-stub runs, not a unique combined test count or live
+Kargonomi end-to-end execution.
+
+Owner-supplied direct Render evidence for workspace `1vendor-dashboard`
+(`tea-d7vi40beo5us73eomqrg`) records backend
+`dep-dc6trde8bjmc739ci2f0` and frontend `dep-dc6trdm8bjmc739ci3m0`
+LIVE at the exact merge SHA, with prior D1 deployments DEACTIVATED. Backend
+pre-deploy completed successfully at `2026-11-30T20:34:56.456809Z`; deploy
+event `evt-dc6ts09hjioc73asgdlg` succeeded. Owner-supplied authorized
+read-only production PG18 metadata records the new unique index and absence
+of the old index, with migration-ledger checksum
+`3a0d05e17dbbeb118d88799837b10bfd3ae207b436b93470955ec42d17396925`,
+finished at `2026-11-30T20:34:52.328341Z`, no rollback. The committed SQL's
+SHA-256 was independently checked and matches. No row-by-row production
+preservation check or live Yalıspor-to-Sporjinal provider operation was made
+for this closure. See [production migration evidence and recovery boundary](RENDER_PRODUCTION_MIGRATIONS.md#i06-e--production-identity-activation-evidence-and-recovery-boundary-2026-11-30).
+
+The owner accepted activation with independent termination of every pre-D1
+backend process still UNKNOWN. Supporting observations were prior deployment
+DEACTIVATED, D1 LIVE, one instance across 13 measurements and six observed DB
+connections established after D1 deployment; these do not prove process
+termination. External shipments remain uncertain after an interrupted request,
+so HTTP 409 stays. Once two Vendors have rows for one allocation/provider, the
+old unique index cannot be restored directly. D1 application recovery can
+read the expanded schema but loses independent replacement creation; actual
+Render recovery-artifact selectability is UNKNOWN. No rollback or historical
+record rewrite was performed. No new development package is created for these
+accepted limitations.
+
+I06/T06 closure does not close U6, P04, I07–I10, S01/S02, remaining U1/U5
+acceptance, U7–U10, Orders panel removal or FIN-BUG-003. This documentation
+change performs no production operation.
