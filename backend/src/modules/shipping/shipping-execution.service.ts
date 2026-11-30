@@ -3501,6 +3501,33 @@ function buildProviderCallClaimSnapshot(snapshot: unknown, claimKind: 'create' |
   };
 }
 
+function hasVerifiedPreProviderKargonomiFailure(execution: ShipmentExecution) {
+  if (execution.provider !== ShippingProvider.KARGONOMI ||
+      execution.shipmentStatus !== ShipmentExecutionStatus.FAILED ||
+      hasPersistedShipmentEvidence(execution)) return false;
+
+  const snapshot = readSnapshot(execution);
+  // The Kargonomi adapter sets this combination only when its first create
+  // attempt fails payload validation before createShipmentDraft is called.
+  // A later retry can overwrite providerApiCallAttempted, so reject retry history.
+  return snapshot.provider === 'kargonomi' &&
+    snapshot.flow === 'forward' &&
+    snapshot.providerCallClaimKind === 'create' &&
+    snapshot.providerApiCallAttempted === false &&
+    snapshot.lastProviderStage === 'destination_resolution' &&
+    snapshot.createShipmentDraftCalled === false &&
+    snapshot.createShipmentCalled === false &&
+    !snapshot.retryEndpointUsed &&
+    !snapshot.providerDataRefreshAttempted &&
+    !snapshot.createShipmentDraft &&
+    !snapshot.shipmentId &&
+    !snapshot.providerShipmentId &&
+    !snapshot.trackingNumber &&
+    !snapshot.trackingUrl &&
+    !snapshot.labelUrl &&
+    !readTimeline(snapshot).some((event) => /retry/i.test(event.label));
+}
+
 export async function createShipmentExecution(
   input: CreateShipmentExecutionDto,
   options: {
@@ -3541,7 +3568,7 @@ export async function createShipmentExecution(
 
   const desi = resolvePersistedShipmentDesi(preview);
   const requestSnapshot = preview.payload;
-  const executionId = buildShipmentExecutionId({ allocationId: allocation.id, provider });
+  let executionId = buildShipmentExecutionId({ allocationId: allocation.id, provider });
   const providerCallClaimSnapshot = buildProviderCallClaimSnapshot(null, 'create');
 
   const claim = await prisma.$transaction(async (tx) => {
@@ -3557,11 +3584,26 @@ export async function createShipmentExecution(
     if (currentExecution) {
       return { created: false as const, executionId: currentExecution.id };
     }
-    const previousVendorExecution = await tx.shipmentExecution.findFirst({
+    const previousVendorExecutions = await tx.shipmentExecution.findMany({
       where: { allocationId: allocation.id, vendorId: { not: options.vendorId } },
-      select: { id: true },
     });
-    if (previousVendorExecution) throw new PreviousVendorShipmentExecutionConflictError();
+    if (previousVendorExecutions.length > 0) {
+      if (previousVendorExecutions.length !== 1 ||
+          !hasVerifiedPreProviderKargonomiFailure(previousVendorExecutions[0])) {
+        throw new PreviousVendorShipmentExecutionConflictError();
+      }
+      const transfer = await tx.allocationAssignmentHistory.findFirst({
+        where: {
+          vendorAllocationId: allocation.id,
+          action: { in: ['economic_transfer_completed', 'economic_transfer_retry_completed'] },
+          fromVendorId: previousVendorExecutions[0].vendorId,
+          toVendorId: options.vendorId,
+        },
+        select: { id: true },
+      });
+      if (!transfer) throw new PreviousVendorShipmentExecutionConflictError();
+      executionId = buildVendorScopedShipmentExecutionId();
+    }
     const frozenAllocation = await tx.vendorAllocation.findUnique({
       where: { id: allocation.id },
       select: { outboundMethodSnapshot: true, outboundIntegrationProviderSnapshot: true },

@@ -1865,3 +1865,56 @@ provider call can carry `providerApiCallAttempted: false`; a generic FAILED
 status or missing top-level provider ID cannot prove external absence. I06/T06
 and Orders panel removal remain open. No Kargonomi adapter, Shopify, Finance,
 Returns, migration, constraint or Render configuration changed.
+
+## P04 U6 I06-D2 — safe Vendor-scoped shipment execution activation
+
+Baseline: `origin/main` `8a4f3c0ae32403d96d863ab03b21ce4f466c1b2d`;
+PR #107 merged, and post-merge run 46457575992 passed `build-and-test` and
+`postgres-18-finance`. The owner supplied Render observations that the D1
+frontend/backend deployments at that SHA are LIVE and their predecessors are
+DEACTIVATED. Termination of every pre-D1 backend process remains UNKNOWN and is
+a production activation gate; no Render or production database operation was
+performed in D2 development.
+
+The targeted migration replaces only the ShipmentExecution unique index:
+`(allocationId, provider)` becomes `(allocationId, vendorId, provider)`.
+Existing rows, IDs, ownership, labels, tracking, delivered-observation links
+and shipping-cost records are preserved. A new execution after a verified
+previous-Vendor failure receives the D1-prepared UUID ID; ordinary first
+creation keeps the established ID format. No assignment-generation policy is
+added.
+
+Under the existing order/allocation lock, independent replacement creation is
+allowed only with one previous-Vendor Kargonomi FAILED execution, no persisted
+shipment/tracking/label evidence, and the Kargonomi adapter's first-create
+`forward`/`destination_resolution` snapshot explicitly recording
+`providerApiCallAttempted: false`, `createShipmentDraftCalled: false`, and
+`createShipmentCalled: false`. Retry, refresh and provider draft evidence must
+be absent. An existing completed economic-transfer history entry must link the
+previous Vendor to the currently assigned Vendor. All other historical
+executions keep the existing HTTP 409 conflict. Current-Vendor reuse, active
+allocation/ownership checks, cancellation holds and frozen Vendor Integration
+restrictions remain in place. This proves the application's recorded attempt
+did not send a provider request; it is not a general Kargonomi absence lookup.
+
+On disposable PostgreSQL 16.15 and 18.3, the exact migration applied and the
+populated migration test passed 1/1 per major. The real reject → economic
+transfer → replacement-create scenario and ten other identity/negative cases
+passed 11/11 per major using synthetic orders and provider stubs. D1 runtime
+compatibility passed 3/3 on both strict and migrated schemas per major;
+I06-B 1/1, I06-C 2/2 and cancellation holds 4/4 passed per major on migrated
+schemas. Focused shipping tests passed 121/121; connected mocked regressions
+passed 193/193. CI now requires the D2 operational and migration suites on
+both PostgreSQL majors. Backend typecheck/build, frontend build and CI status
+are recorded in the D2 delivery result.
+
+Render's pre-deploy migration can put the new index in place while D1 runs;
+D1 has no old unique-selector dependency and retains its 409 protection. D2
+cannot create a replacement on the old physical index (unique violation), so
+the migration must precede D2 activation. Once D2 has created two same-provider
+Vendor rows, rollback to D1 may read/reuse current-Vendor rows but cannot
+provide the newly approved replacement creation behavior. Rollback of the
+physical index would require resolving duplicate keys without deleting
+historical evidence and is not automatic. Production index metadata, old-process
+termination and CI acceptance require separate verification before merge or
+activation. I06/T06 and panel removal remain open.

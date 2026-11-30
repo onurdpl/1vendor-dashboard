@@ -5617,10 +5617,10 @@ CREATE INDEX "SettlementScheduleJobRun_status_startedAt_idx" ON public."Settleme
 
 
 --
--- Name: ShipmentExecution_allocationId_provider_key; Type: INDEX; Schema: public; Owner: -
+-- Name: ShipmentExecution_allocationId_vendorId_provider_key; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX "ShipmentExecution_allocationId_provider_key" ON public."ShipmentExecution" USING btree ("allocationId", provider);
+CREATE UNIQUE INDEX "ShipmentExecution_allocationId_vendorId_provider_key" ON public."ShipmentExecution" USING btree ("allocationId", "vendorId", provider);
 
 
 --

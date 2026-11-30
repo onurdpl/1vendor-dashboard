@@ -289,6 +289,12 @@ jobs:
                   !r.testResults[0].name.endsWith(file) ||
                   r.numPassedTests < 1 || r.numPendingTests !== 0 ||
                   r.numFailedTests !== 0) process.exit(1);
+              if (["src/shipment-vendor-scoped-activation.postgres.test.ts", "src/shipment-identity-migration.postgres.test.ts"].includes(file)) {
+                const expectedCount = file.includes("migration") ? 1 : 11;
+                if (r.numTotalTests !== expectedCount || r.numPassedTests !== expectedCount ||
+                    r.numFailedTests !== 0 || r.numPendingTests !== 0 || r.numTodoTests !== 0 ||
+                    !r.testResults[0].assertionResults.every((test) => test.status === "passed")) process.exit(1);
+              }
               if (file === "src/unconfigured-provider-migration.postgres.test.ts") {
                 const assertions = r.testResults[0].assertionResults;
                 const expected = [
@@ -465,6 +471,8 @@ jobs:
               cleanupReturnClosure
             fi
           done <<'SUITES'
+          sporgym_i06d2_validation I06D2_TEST_DATABASE_ISOLATED src/shipment-vendor-scoped-activation.postgres.test.ts
+          sporgym_i06d2_migration_validation I06D2_MIGRATION_TEST_DATABASE_ISOLATED src/shipment-identity-migration.postgres.test.ts
           vendor_dashboard_i05c_pg18 I05C_TEST_DATABASE_ISOLATED src/unconfigured-provider-migration.postgres.test.ts
           vendor_dashboard_i05b_pg18 I05B_TEST_DATABASE_ISOLATED src/unconfigured-provider-compatibility.postgres.test.ts
           vendor_dashboard_i04_pg18 I04_TEST_DATABASE_ISOLATED src/retired-provider-configuration.postgres.test.ts
@@ -686,6 +694,12 @@ jobs:
                   !r.testResults[0].name.endsWith(file) ||
                   r.numPassedTests < 1 || r.numPendingTests !== 0 ||
                   r.numFailedTests !== 0) process.exit(1);
+              if (["src/shipment-vendor-scoped-activation.postgres.test.ts", "src/shipment-identity-migration.postgres.test.ts"].includes(file)) {
+                const expectedCount = file.includes("migration") ? 1 : 11;
+                if (r.numTotalTests !== expectedCount || r.numPassedTests !== expectedCount ||
+                    r.numFailedTests !== 0 || r.numPendingTests !== 0 || r.numTodoTests !== 0 ||
+                    !r.testResults[0].assertionResults.every((test) => test.status === "passed")) process.exit(1);
+              }
               if (file === "src/unconfigured-provider-migration.postgres.test.ts") {
                 const assertions = r.testResults[0].assertionResults;
                 const expected = [
@@ -754,6 +768,8 @@ jobs:
               trap - EXIT
             fi
           done <<'SUITES'
+          sporgym_i06d2_validation I06D2_TEST_DATABASE_ISOLATED src/shipment-vendor-scoped-activation.postgres.test.ts
+          sporgym_i06d2_migration_validation I06D2_MIGRATION_TEST_DATABASE_ISOLATED src/shipment-identity-migration.postgres.test.ts
           vendor_dashboard_i05c_pg16 I05C_TEST_DATABASE_ISOLATED src/unconfigured-provider-migration.postgres.test.ts
           vendor_dashboard_i05b_pg16 I05B_TEST_DATABASE_ISOLATED src/unconfigured-provider-compatibility.postgres.test.ts
           vendor_dashboard_i04_pg16 I04_TEST_DATABASE_ISOLATED src/retired-provider-configuration.postgres.test.ts
