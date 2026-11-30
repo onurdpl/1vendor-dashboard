@@ -9,13 +9,16 @@ import { catalogFingerprint } from '../backend/scripts/bootstrap-catalog.mjs';
 
 const url = process.env.TEST_DATABASE_URL?.trim();
 const baseline = 'd38cac793f430e59ffd19b8abe42d788c134aa16';
+const activation = '603505b87bb504250fb7f9d9045ce52aba3f72df';
 const migration = '20261129120000_activate_nullable_shipping_provider';
+const laterMigration = '20261130180000_vendor_scoped_shipment_execution_identity';
 const root = process.cwd();
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 describe.skipIf(!url).sequential('I05-C populated B migration on disposable PostgreSQL', () => {
   let db: PrismaClient;
   let archivedB: string;
+  let archivedC: string;
   let major: number;
   let manifest: { catalog: { sha256: string }; baselineMigrations: string[] };
   let original: Record<string, { count: number; sha256: string }>;
@@ -79,6 +82,13 @@ describe.skipIf(!url).sequential('I05-C populated B migration on disposable Post
     const archive = execFileSync('git', ['archive', baseline, 'backend/prisma', 'backend/scripts'], { cwd: root, maxBuffer: 16 * 1024 * 1024 });
     execFileSync('tar', ['-xf', '-', '-C', archivedB], { input: archive });
     symlinkSync(path.join(root, 'backend/node_modules'), path.join(archivedB, 'backend/node_modules'), 'dir');
+    // Freeze the migration tree at the merged C boundary. Later migrations
+    // are verified separately against the current bootstrap manifest.
+    expect(execFileSync('git', ['rev-parse', `${activation}^{commit}`], { cwd: root, encoding: 'utf8' }).trim()).toBe(activation);
+    archivedC = mkdtempSync(path.join(tmpdir(), 'sporgym-i05c-activation-'));
+    const activationArchive = execFileSync('git', ['archive', activation, 'backend/prisma'], { cwd: root, maxBuffer: 16 * 1024 * 1024 });
+    execFileSync('tar', ['-xf', '-', '-C', archivedC], { input: activationArchive });
+    symlinkSync(path.join(root, 'backend/node_modules'), path.join(archivedC, 'backend/node_modules'), 'dir');
     const suffix = major === 16 ? '' : '.pg18';
     manifest = JSON.parse(readFileSync(path.join(archivedB, `backend/prisma/bootstrap/baseline-manifest${suffix}.json`), 'utf8'));
     run(path.join(archivedB, 'backend/scripts/bootstrap-fresh-database.mjs'));
@@ -117,12 +127,17 @@ describe.skipIf(!url).sequential('I05-C populated B migration on disposable Post
     original = await records();
   }, 180_000);
 
-  afterAll(async () => { await db?.$disconnect(); if (archivedB) rmSync(archivedB, { recursive: true, force: true }); });
+  afterAll(async () => {
+    await db?.$disconnect();
+    if (archivedB) rmSync(archivedB, { recursive: true, force: true });
+    if (archivedC) rmSync(archivedC, { recursive: true, force: true });
+  });
 
   it('migrates populated exact B artifacts while preserving all records and non-target catalog objects', async () => {
     const sql = readFileSync(path.join(root, `backend/prisma/migrations/${migration}/migration.sql`), 'utf8');
     expect(sql.trim()).toBe('ALTER TABLE "VendorShippingConfig"\n  ALTER COLUMN "preferredProvider" DROP DEFAULT,\n  ALTER COLUMN "preferredProvider" DROP NOT NULL;');
-    run(path.join(root, 'backend/node_modules/prisma/build/index.js'), ['migrate', 'deploy', '--schema', 'backend/prisma/schema.prisma']);
+    run(path.join(root, 'backend/node_modules/prisma/build/index.js'),
+      ['migrate', 'deploy', '--schema', path.join(archivedC, 'backend/prisma/schema.prisma')], archivedC);
     expect(await records()).toEqual(original);
     expect(await physical()).toEqual({ is_nullable: 'YES', column_default: null });
     const after = await catalogFingerprint(db);
@@ -140,8 +155,10 @@ describe.skipIf(!url).sequential('I05-C populated B migration on disposable Post
     // Compare parsed definitions to avoid jsonb's key-order formatting, never objects/fields.
     const semantic = (items: any[]) => items.map(item => ({ ...item, definition: JSON.parse(item.definition) }));
     expect(semantic(after.inventory)).toEqual(semantic(expected));
-    const currentManifest = JSON.parse(readFileSync(path.join(root, `backend/prisma/bootstrap/baseline-manifest${major === 16 ? '' : '.pg18'}.json`), 'utf8'));
-    expect(after.sha256).toBe(currentManifest.catalog.sha256);
+    const activationManifest = JSON.parse(readFileSync(path.join(archivedC, `backend/prisma/bootstrap/baseline-manifest${major === 16 ? '' : '.pg18'}.json`), 'utf8'));
+    expect(activationManifest.migrationCutoff).toBe(migration);
+    expect(activationManifest.baselineMigrations).toEqual([...manifest.baselineMigrations, migration]);
+    expect(after.sha256).toBe(activationManifest.catalog.sha256);
     expect(await db.$queryRaw`SELECT * FROM "_prisma_migrations" WHERE migration_name <> ${migration} ORDER BY migration_name`).toEqual(oldLedger);
     const [applied] = await db.$queryRaw<Array<{ checksum: string; finished_at: Date; rolled_back_at: Date | null }>>`
       SELECT checksum, finished_at, rolled_back_at FROM "_prisma_migrations" WHERE migration_name = ${migration}`;
@@ -167,5 +184,20 @@ describe.skipIf(!url).sequential('I05-C populated B migration on disposable Post
     expect(await records()).toEqual(before); expect(await catalogFingerprint(db)).toEqual(catalog);
     expect(await db.$queryRaw`SELECT * FROM "_prisma_migrations" ORDER BY migration_name`).toEqual(ledger);
     expect(await physical()).toEqual({ is_nullable: 'YES', column_default: null });
+
+    // Apply subsequent migrations only after the C-only catalog has been
+    // checked. The complete current chain must match its own pinned manifest.
+    run(path.join(root, 'backend/node_modules/prisma/build/index.js'),
+      ['migrate', 'deploy', '--schema', 'backend/prisma/schema.prisma']);
+    expect(await records()).toEqual(before);
+    expect(await physical()).toEqual({ is_nullable: 'YES', column_default: null });
+    const currentManifest = JSON.parse(readFileSync(path.join(root, `backend/prisma/bootstrap/baseline-manifest${major === 16 ? '' : '.pg18'}.json`), 'utf8'));
+    expect(currentManifest.baselineMigrations).toEqual([...manifest.baselineMigrations, migration, laterMigration]);
+    expect((await catalogFingerprint(db)).sha256).toBe(currentManifest.catalog.sha256);
+    const currentLedger = await db.$queryRaw<Array<{ migration_name: string; checksum: string }>>`
+      SELECT migration_name, checksum FROM "_prisma_migrations" ORDER BY migration_name`;
+    expect(currentLedger.map(row => row.migration_name)).toEqual(currentManifest.baselineMigrations);
+    const laterSql = readFileSync(path.join(root, `backend/prisma/migrations/${laterMigration}/migration.sql`), 'utf8');
+    expect(currentLedger.find(row => row.migration_name === laterMigration)?.checksum).toBe(hash(laterSql));
   }, 30_000);
 });
