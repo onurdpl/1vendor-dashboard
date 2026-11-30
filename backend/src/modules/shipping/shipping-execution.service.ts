@@ -1776,6 +1776,13 @@ export class ShippingConfigCompatibilityError extends Error {
   }
 }
 
+export class PreviousVendorShipmentExecutionConflictError extends Error {
+  constructor() {
+    super('Previous Vendor shipment execution requires external shipment absence verification.');
+    this.name = 'PreviousVendorShipmentExecutionConflictError';
+  }
+}
+
 export async function upsertVendorShippingConfig(
   vendorId: string,
   input: VendorShippingConfigUpdateDto,
@@ -3544,11 +3551,19 @@ export async function createShipmentExecution(
           provider,
         },
       },
-      select: { id: true },
+      select: { id: true, vendorId: true },
     });
     if (currentExecution) {
+      if (currentExecution.vendorId !== options.vendorId) {
+        throw new PreviousVendorShipmentExecutionConflictError();
+      }
       return { created: false as const, executionId: currentExecution.id };
     }
+    const previousVendorExecution = await tx.shipmentExecution.findFirst({
+      where: { allocationId: allocation.id, vendorId: { not: options.vendorId } },
+      select: { id: true },
+    });
+    if (previousVendorExecution) throw new PreviousVendorShipmentExecutionConflictError();
     const frozenAllocation = await tx.vendorAllocation.findUnique({
       where: { id: allocation.id },
       select: { outboundMethodSnapshot: true, outboundIntegrationProviderSnapshot: true },
@@ -3584,7 +3599,9 @@ export async function createShipmentExecution(
   });
 
   if (!claim.created) {
-    return getShipmentExecutionById(claim.executionId, options.vendorId) as Promise<ShipmentExecutionDto>;
+    const existing = await getShipmentExecutionById(claim.executionId, options.vendorId);
+    if (!existing) throw new Error('Shipment execution is no longer available for the selected vendor.');
+    return existing;
   }
 
   try {

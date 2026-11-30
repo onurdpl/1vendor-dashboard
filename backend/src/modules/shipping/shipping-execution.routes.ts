@@ -6,6 +6,7 @@ import { createAuthService } from '../auth/auth.service.js';
 import { requireVendorAccess } from '../vendor-access/vendor-access.middleware.js';
 import { requireUnrestrictedVendorMutation } from '../vendor-access/restricted-vendor.js';
 import {
+  PreviousVendorShipmentExecutionConflictError,
   ShippingConfigCompatibilityError,
   createShipmentExecution,
   getShipmentExecutionById,
@@ -157,6 +158,9 @@ export function registerShippingExecutionRoutes(app: FastifyInstance, env: AppEn
       } catch (error) {
         const guardReply = replyWithOperationalGuardError(reply, error);
         if (guardReply) return guardReply;
+        if (error instanceof PreviousVendorShipmentExecutionConflictError) {
+          return reply.code(409).send({ message: error.message });
+        }
         if (error instanceof CustomerCancellationShipmentHoldError) {
           return reply.code(error.statusCode).send({ code: error.code, message: error.message });
         }

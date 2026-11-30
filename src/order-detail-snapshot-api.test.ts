@@ -4,6 +4,9 @@ const prismaMock = vi.hoisted(() => ({
   vendorAllocation: {
     findFirst: vi.fn(),
   },
+  shipmentExecution: {
+    findFirst: vi.fn(),
+  },
   webhookEvent: {
     findMany: vi.fn(),
   },
@@ -16,7 +19,7 @@ vi.mock('../backend/src/db/prisma.js', () => ({
   prisma: prismaMock,
 }));
 
-const { getVendorOrderById } = await import('../backend/src/modules/orders/orders.service.js');
+const { getVendorOrderById, getVendorOrderByIdForUser } = await import('../backend/src/modules/orders/orders.service.js');
 
 function buildAllocation(overrides: Record<string, unknown> = {}) {
   return {
@@ -187,6 +190,46 @@ describe('order detail snapshot API mapping', () => {
         }),
       }),
     );
+  });
+
+  it('scopes current operational execution to the assigned Vendor for standard and Admin Detail', async () => {
+    const historical = { id: 'old-execution', allocationId: 'alloc-sporjinal-1001', vendorId: 'previous-vendor',
+      provider: 'KARGONOMI', shipmentStatus: 'FAILED', createdAt: new Date('2026-06-01T10:00:00Z'),
+      updatedAt: new Date('2026-06-01T10:00:00Z'), responseSnapshot: null };
+    prismaMock.vendorAllocation.findFirst.mockImplementation(async ({ include }) => buildAllocation({
+      shipmentExecutions: include.shipmentExecutions.where?.vendorId === 'sporjinal' ? [] : [historical],
+    }));
+    prismaMock.shipmentExecution.findFirst.mockResolvedValue(null);
+
+    const standard = await getVendorOrderById('sporjinal', 'alloc-sporjinal-1001');
+    const admin = await getVendorOrderByIdForUser('sporjinal', 'alloc-sporjinal-1001', {
+      includeShipmentProviderResponseSummary: true,
+    });
+
+    expect(standard?.shipmentExecution).toBeNull();
+    expect(admin?.shipmentExecution).toBeNull();
+    expect(prismaMock.vendorAllocation.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      include: expect.objectContaining({ shipmentExecutions: expect.objectContaining({ where: { vendorId: 'sporjinal' } }) }),
+    }));
+    expect(prismaMock.shipmentExecution.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { allocationId: 'alloc-sporjinal-1001', vendorId: 'sporjinal' },
+    }));
+  });
+
+  it('keeps the current Vendor execution identity consistent in standard and Admin Detail', async () => {
+    const current = { id: 'current-execution', allocationId: 'alloc-sporjinal-1001', vendorId: 'sporjinal',
+      provider: 'KARGONOMI', shipmentStatus: 'CREATED', createdAt: new Date('2026-06-02T10:00:00Z'),
+      updatedAt: new Date('2026-06-02T10:00:00Z'), responseSnapshot: null };
+    prismaMock.vendorAllocation.findFirst.mockResolvedValue(buildAllocation({ shipmentExecutions: [current] }));
+    prismaMock.shipmentExecution.findFirst.mockResolvedValue(current);
+
+    const standard = await getVendorOrderById('sporjinal', 'alloc-sporjinal-1001');
+    const admin = await getVendorOrderByIdForUser('sporjinal', 'alloc-sporjinal-1001', {
+      includeShipmentProviderResponseSummary: true,
+    });
+
+    expect(standard?.shipmentExecution?.id).toBe('current-execution');
+    expect(admin?.shipmentExecution?.id).toBe('current-execution');
   });
 
   it('keeps terminal detail accessible with unchanged raw lifecycle fields', async () => {
