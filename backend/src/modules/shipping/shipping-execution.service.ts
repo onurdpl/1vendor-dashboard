@@ -3519,25 +3519,12 @@ export async function createShipmentExecution(
     },
   });
 
-  if (!allocation) {
+  if (!allocation || allocation.assignedVendorId !== options.vendorId) {
     throw new Error('Allocation could not be found for the selected vendor.');
   }
 
   const provider = normalizeProvider(preview.provider);
   const providerDto = preview.provider;
-
-  const existing = await prisma.shipmentExecution.findUnique({
-    where: {
-      allocationId_provider: {
-        allocationId: allocation.id,
-        provider,
-      },
-    },
-  });
-  if (existing) {
-
-    return getShipmentExecutionById(existing.id, options.vendorId) as Promise<ShipmentExecutionDto>;
-  }
 
   const desi = resolvePersistedShipmentDesi(preview);
   const requestSnapshot = preview.payload;
@@ -3547,7 +3534,7 @@ export async function createShipmentExecution(
   const claim = await prisma.$transaction(async (tx) => {
     await assertShipmentProviderCallMayBegin(tx, {
       allocationId: allocation.id,
-      vendorId: allocation.assignedVendorId,
+      vendorId: options.vendorId,
       sourceShopifyOrderId: allocation.order.sourceShopifyOrderId,
     });
     const currentExecution = await tx.shipmentExecution.findUnique({
@@ -3588,7 +3575,7 @@ export async function createShipmentExecution(
         },
         vendor: {
           connect: {
-            id: allocation.assignedVendorId,
+            id: options.vendorId,
           },
         },
       },
@@ -3604,7 +3591,7 @@ export async function createShipmentExecution(
     const adapter = options.adapter ?? createShippingProviderAdapter(options.env, providerDto);
     const result = await adapter.createShipment({
       allocationId: allocation.id,
-      vendorId: allocation.assignedVendorId,
+      vendorId: options.vendorId,
       provider: providerDto,
       requestSnapshot,
     });

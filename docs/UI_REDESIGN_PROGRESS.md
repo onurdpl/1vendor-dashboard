@@ -1746,3 +1746,44 @@ I06–I10 and S01/S02 remain open; next main implementation package is
 **I06 — Shipment Execution Identity**, not authorized by this closure. Orders panel
 removal and unrelated U1/U5 acceptance are not declared complete. No new business
 rules, application/test/migration/bootstrap/workflow changes or production writes.
+
+## P04 U6 I06-B — initiating Vendor ownership correction
+
+Baseline: `origin/main` `9dc1a4193b0b80f4ca4ffbe20f521b415bee80ed`;
+PR #103 was merged and its exact-head post-merge run 46322187240 passed
+`build-and-test` and `postgres-18-finance`.
+
+**F1:** shipment preview checked the initiating Vendor, but a later allocation
+reload could observe a replacement Vendor. The new-create claim previously passed
+that reloaded owner to the locked guard and to the persisted claim/provider call.
+Create now rejects a changed owner immediately after reload, retains the initiating
+Vendor inside the existing locked claim check, and resolves existing execution
+reuse only after that check. The claim and provider call use the same initiating
+Vendor. The order lock and provider call boundary remain unchanged.
+
+Validation: `src/shipping-execution-foundation.test.ts` includes both ownership
+change windows, no-claim/no-provider/no-cost/no-tracking assertions and same-Vendor
+identity/reuse regression coverage. A synthetic allocation ownership change was
+barrier-controlled against the actual locked claim on task-owned disposable
+PostgreSQL 16 and 18; one test passed on each version. This exercises the lock and
+claim path, not the complete economic-transfer workflow. The selected mock-suite
+invocation reported 170 passed and 9 skipped (the two database suites had no
+`TEST_DATABASE_URL` in that invocation); the final focused foundation run passed
+112 tests. Relevant mock suites,
+four existing real-PostgreSQL cancellation/shipment-hold tests on PostgreSQL 18,
+backend typecheck and build passed after generating a task-owned Prisma client.
+The initial typecheck/build failures used a stale Prisma client inherited from the
+unrelated original checkout; they cleared without source changes after task-owned
+client generation. Fresh-database migration replay failed at
+`20260513191500_add_operational_signals` because `PayoutBatch` was absent; the
+disposable databases were initialized from the current schema for this race test.
+
+**Remaining I06:** F2/F3 identity and Detail projection were investigated only.
+The owner approves preserving previous Vendor executions and allowing an independent
+replacement-Vendor execution only after external shipment absence is safely
+established. Composite uniqueness and new execution IDs are technical candidates,
+not implemented decisions. A local FAILED status or absent top-level tracking/label
+does not prove that Kargonomi created no shipment. Provider lookup, idempotency and
+interrupted-request recovery remain UNKNOWN pending verified provider guidance.
+I06/T06 and the Orders panel removal remain open. No schema, Finance, Returns,
+Shopify or provider integration behavior changed.

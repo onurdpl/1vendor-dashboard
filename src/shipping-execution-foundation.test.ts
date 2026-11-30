@@ -898,10 +898,14 @@ describe('shipping execution foundation', () => {
 
     expect(prismaMock.shipmentExecution.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ shipmentStatus: 'PENDING' }),
+        data: expect.objectContaining({
+          shipmentStatus: 'PENDING',
+          vendor: { connect: { id: 'sporjinal' } },
+        }),
       }),
     );
     expect(adapter.createShipment).toHaveBeenCalledTimes(1);
+    expect(adapter.createShipment).toHaveBeenCalledWith(expect.objectContaining({ vendorId: 'sporjinal' }));
     expect(prismaMock.shipmentExecution.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -2830,6 +2834,8 @@ describe('shipping execution foundation', () => {
 
   it('returns the existing shipment execution without creating a duplicate', async () => {
     const existing = buildShipmentExecution({
+      id: 'shipment-kargonomi-alloc-1',
+      provider: 'KARGONOMI',
       providerShipmentId: 'hpj-existing',
       trackingNumber: 'TRK-EXISTING',
       shipmentStatus: 'CREATED',
@@ -2855,12 +2861,60 @@ describe('shipping execution foundation', () => {
     );
 
     expect(result).toMatchObject({
-      id: 'shipment-hepsijet-alloc-1',
+      id: 'shipment-kargonomi-alloc-1',
       trackingNumber: 'TRK-EXISTING',
       shippingCostLinked: true,
     });
     expect(adapter.createShipment).not.toHaveBeenCalled();
     expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects an obsolete Vendor after preview and before the allocation reload', async () => {
+    prepareActiveKargonomiFixture();
+    const readAllocation = prismaMock.vendorAllocation.findUnique.getMockImplementation();
+    let reads = 0;
+    prismaMock.vendorAllocation.findUnique.mockImplementation(async (...args) => {
+      const allocation = await readAllocation?.(...args);
+      reads += 1;
+      return reads >= 4 ? { ...allocation, assignedVendorId: 'replacement-vendor' } : allocation;
+    });
+    const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
+
+    await expect(createShipmentExecution(
+      { allocationId: 'alloc-1' },
+      { env, vendorId: 'sporjinal', adapter },
+    )).rejects.toThrow('Allocation could not be found for the selected vendor.');
+
+    expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+    expect(adapter.createShipment).not.toHaveBeenCalled();
+    expect(prismaMock.shipmentShippingCost.upsert).not.toHaveBeenCalled();
+    expect(prismaMock.vendorAllocation.update).not.toHaveBeenCalled();
+    expect(prismaMock.fulfillment.upsert).not.toHaveBeenCalled();
+    expect(shopifyAdminMock.createFulfillmentTracking).not.toHaveBeenCalled();
+  });
+
+  it('rejects an obsolete Vendor at the locked claim after an unchanged reload', async () => {
+    prepareActiveKargonomiFixture();
+    const readAllocation = prismaMock.vendorAllocation.findUnique.getMockImplementation();
+    let reads = 0;
+    prismaMock.vendorAllocation.findUnique.mockImplementation(async (...args) => {
+      const allocation = await readAllocation?.(...args);
+      reads += 1;
+      return reads >= 7 ? { ...allocation, assignedVendorId: 'replacement-vendor' } : allocation;
+    });
+    const adapter = buildAdapter({ provider: 'KARGONOMI' as const });
+
+    await expect(createShipmentExecution(
+      { allocationId: 'alloc-1' },
+      { env, vendorId: 'sporjinal', adapter },
+    )).rejects.toThrow('Allocation is no longer available for shipment execution.');
+
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+    expect(adapter.createShipment).not.toHaveBeenCalled();
+    expect(prismaMock.shipmentShippingCost.upsert).not.toHaveBeenCalled();
+    expect(prismaMock.vendorAllocation.update).not.toHaveBeenCalled();
+    expect(shopifyAdminMock.createFulfillmentTracking).not.toHaveBeenCalled();
   });
 
   it('lifts nested Navlungo 422 validation diagnostics into the shipment DTO summary', async () => {
