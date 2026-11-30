@@ -1824,3 +1824,44 @@ economic-transfer path, verified historical ID/owner preservation, current-Vendo
 Admin/standard Detail consistency, safe foreign-create rejection and one-claim
 same-Vendor concurrency on PostgreSQL 16 and 18. The exact local and CI counts
 are recorded in the I06-C delivery report. I06/T06 and panel removal remain open.
+
+## P04 U6 I06-D1 — execution identity compatibility preparation
+
+Baseline: `origin/main` `3a0cb2f53bcba00e529596c4911b0e17d9fefc60`;
+PR #106 is merged and post-merge run 46433813756 passed `build-and-test` and
+`postgres-18-finance`. The existing `UNIQUE(allocationId, provider)` remains
+physical and no production migration is included.
+
+The preview and create paths no longer query through Prisma's
+`allocationId_provider` unique selector. They select a current operational
+execution by allocation, current Vendor and provider; create still checks for
+any previous-Vendor execution under the existing lock and returns HTTP 409
+before a new claim or provider call. Same-Vendor reuse continues by the
+persisted execution ID. Historical IDs and references, rejection and economic
+transfer, current-Vendor Detail projection, and frozen outbound rules remain
+unchanged. A UUID-based ID builder is reserved for a later Vendor-scoped
+activation; D1 still creates the established deterministic ID. The mock
+runtime retains an execution-to-allocation association instead of parsing
+every arbitrary execution ID, and does not transfer one mock execution between
+Vendors.
+
+Task-owned PostgreSQL 16.15 and 18.3 databases each passed three focused
+identity tests on the current strict schema and three on a separate disposable
+copy with experimental `UNIQUE(allocationId, vendorId, provider)`. The future
+copy contained synthetic previous- and current-Vendor executions for the same
+allocation/provider: Detail and same-Vendor reuse selected the current row,
+while explicit-ID historical reads stayed scoped. The existing I06-B and I06-C
+disposable suites passed on both PostgreSQL majors (one and two tests per
+major); cancellation-hold cases passed four per major. Focused mocked tests:
+137 shipping/mock runtime plus 173 connected regression tests passed. Backend
+typecheck/build and frontend build passed after generating a task-local Prisma
+client. No production database, provider or Shopify request was made.
+
+D1 does not enable independent replacement-Vendor creation. D2 still requires
+authoritative external-shipment absence policy/evidence, rollout compatibility
+verification for old processes, the physical Vendor-scoped uniqueness change,
+and explicit activation. A Kargonomi payload-validation failure before the
+provider call can carry `providerApiCallAttempted: false`; a generic FAILED
+status or missing top-level provider ID cannot prove external absence. I06/T06
+and Orders panel removal remain open. No Kargonomi adapter, Shopify, Finance,
+Returns, migration, constraint or Render configuration changed.
