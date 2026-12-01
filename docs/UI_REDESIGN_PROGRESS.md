@@ -2172,8 +2172,8 @@ overlapping coverage, not one deduplicated test count. No production query,
 provider call, migration or deployment was performed.
 
 PR #111's I07C closure and Settlement Cancellation test recovery are merged
-into main. I08's reconciled head requires its own CI and review; I08 is not
-formally closed.
+into main. I08's reconciled-head CI and merge acceptance are recorded in the
+combined formal closure section below.
 
 ## P04-U6-I09B — Direct Orders Smart Label actions (local implementation)
 
@@ -2214,8 +2214,130 @@ are written to Playwright's per-test `test-results/` output paths; the existing
 CI artifact upload retains its separate sanitized finance-browser evidence,
 not these I09 screenshots. The local mock browser inventory is 24/24 passing
 with zero failures, retries or skips after I09's nine tests were included.
-I09 remains pending exact-head CI and deployment acceptance. I10 still owns
+I09's subsequent exact-head CI and deployment acceptance are recorded in the
+combined formal closure section below. I10 still owns
 full panel-free parity, remaining U1/U5 acceptance, U7 navigation, U8 Back and
 filter/page restoration, U9 unavailable/denied/error/stale-response boundaries,
 and the Orders right-panel removal. No deployment or production operation was
-performed.
+performed during this local implementation.
+
+## P04-U6-I08/I09 — Combined Formal Closure (2026-12-01)
+
+**Proposed repository classifications:**
+`I08_CLOSED_WITH_DOCUMENTED_OPERATIONAL_LIMITATIONS` and
+`I09_CLOSED_WITH_DOCUMENTED_OPERATIONAL_LIMITATIONS`. These become formal
+repository closures only after this documentation PR passes CI, is reviewed
+and merges. This section does not close U6, P04 or the Orders right panel.
+
+**I08 acceptance.** [PR #112](https://github.com/onurdpl/1vendor-dashboard/pull/112)
+implemented final-returned-page-only shipment evidence with one bounded
+parameterized SQL statement, allocation-wide execution presence, the latest
+current-Vendor execution projection, stored-label presence and the existing
+I07 assessment. The optional `shipmentActionEvidence` reaches the real mapper
+and mock runtime; omission by an older backend remains **not loaded**, distinct
+from confirmed absence, presence or no visible current-Vendor execution. List
+rows include neither previous-Vendor execution identity nor label content.
+The exact-label helper requires fresh authorized Detail data and matching
+allocation, Vendor, execution and session. Read evidence alone does not grant
+create permission. No provider policy or migration was added.
+
+The original I08 head `1073227a1657d9f896031656b62d69121eb75488` passed
+both required jobs in [CI 46646565348](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46646565348).
+I08-B-R1 merged I07-C main into the branch; only the I07 closure documentation
+and Settlement Cancellation test recovery came from that integration, with no
+I08 application, contract, database-test or CI logic change. Reconciled head
+`81fe894259e95cce36eb26609ea8389af4e27544` passed both jobs in
+[CI 46665886493](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46665886493).
+The two-parent merge `1e6aef344ddece9c33b9059acee0460f40552765`
+has parents `83c30b8ded5cd0fa6b1f3655a6306eb6db42ccd0` and
+`81fe894259e95cce36eb26609ea8389af4e27544`; both jobs passed in
+[post-merge CI 46676794268](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46676794268).
+Disposable PostgreSQL 16/18 fixtures measured 7 base plus 1 evidence SQL
+statement for both one and 101 returned allocations, and 14 base plus 1
+evidence statement for a filtered scan beyond 250 allocations. The 101-row
+JSON grew from 77,551 to 103,678 bytes (+26,127). These are fixture
+measurements, not production latency or occurrence evidence. The earlier
+I08 section records separate, overlapping local test runs; they are not
+summed into a unique total.
+
+**I09 acceptance.** [PR #113](https://github.com/onurdpl/1vendor-dashboard/pull/113)
+added vertically stacked equal-width Actions controls: direct **Create Label**,
+direct **Open Label**, explicit **Complete Details** after recognized missing
+fields, and neutral **Open detail**. The primary uses `#ef8320` with white text;
+the outlined shipment action has a `#ef8320` border and `#a64b00` text. The
+owner chose the exact primary orange despite its measured 2.65:1 white-text
+contrast, below the usual 4.5:1 small-text target. The shared frontend
+presentation helper consumes only I07's approved, complete A/B/C assessment
+and I08's loaded evidence. Direct create uses the existing API and scoped
+cache invalidation. Direct open re-reads authorized Detail and validates exact
+allocation, Vendor, execution and session identity. Row-specific pending and
+feedback, repeated-click protection and interrupted-context checks prevent an
+old operation from automatically opening a label after a switch. Correction
+requires explicit Detail navigation and user submission. Older-backend
+omission does not manufacture an action. Existing panel and Detail
+create/retry/refresh remain; no direct list retry or new backend contract was
+introduced.
+
+Original head `7ae9581362c921becaea9879a2f05687f98c34c1` failed
+[CI 46696130688](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46696130688)
+at an ambiguous B2 test selector: Vendor B appeared in the Orders header and
+right-panel heading. R1 head `db1840905749512eba0dc63b178d500dac36d5bb`
+scoped the assertion to the header and actual Vendor A/B table rows while
+preserving exact create/retry identity, no-stale-label and stale-feedback
+checks. The original failure did not reproduce locally; four independent
+corrected targeted runs, the 26-case B2 group, six I09 row-action cases and
+the 196-case Orders suite passed. [R1 CI 46713212378](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46713212378)
+passed its main test step (5,248 passed, zero failed, 804 skipped), then
+failed four browser tests at a machine-specific screenshot path. R2 head
+`78258b979a9be8fc5725564374d69af068123700` moved all seven screenshots
+to Playwright `testInfo.outputPath(...)` and updated the exact mock-browser
+inventory gate from 15 to 24 while retaining zero failure, flaky and skip
+requirements. Locally the four interrupted tests completed, nine connected
+I09/label tests passed, the full mock suite passed 24/24, and a parallel repeat
+passed 14/14. Docker was unavailable locally. R1/R2 changed no application
+source. Retry artifact isolation was not empirically exercised.
+
+The final I09 head passed both required jobs in
+[CI 46719016541](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46719016541).
+The two-parent merge `a5a1d8bf8a18d2d578e68ed09f3f8cbd854cb498`
+has parents `1e6aef344ddece9c33b9059acee0460f40552765` and
+`78258b979a9be8fc5725564374d69af068123700`; both jobs passed in
+[post-merge CI 46726304798](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46726304798).
+Both final Docker logs report 24 mock browser passes with zero failures,
+flaky results or skips, followed by six separate finance browser passes and
+six database post-checks with disposable database cleanup. These finance
+smokes are not live production shipment or Shopify operations. The I09
+screenshots are generated in portable per-test Playwright output folders;
+the existing sanitized finance CI artifact upload does not retain them.
+
+**Render and operational boundary.** Render workspace `1vendor-dashboard`
+shows backend service `srv-d81h5a8sfn5c73a7g2p0` deployment
+`dep-dc7e8scs728c73bnmd1g` LIVE at I08 merge
+`1e6aef344ddece9c33b9059acee0460f40552765`, finished
+2026-12-01T15:16:24.935676Z. Frontend service
+`srv-d81h233bc2fs7390gvpg` deployment `dep-dc7humtg1s2s73b8kpeg`
+is LIVE at I09 merge `a5a1d8bf8a18d2d578e68ed09f3f8cbd854cb498`,
+finished 2026-12-01T19:27:02.569818Z. Its preceding I08 frontend deploy
+`dep-dc7e8scs728c73bnmcu0` finished 2026-12-01T15:15:36.185905Z and is
+now deactivated. The backend Render root is `backend`; the I09 merge changed
+no backend application file. The deployed backend provides I08 evidence and
+the I09 frontend consumes it without a new backend contract. Render deployment
+identity does not prove a live provider operation. No production shipment
+creation or label opening was performed for this acceptance. Headless Chromium
+opened a PDF popup for data-label content, but its viewer content was not
+verified. Browser-blocked null-return popup behavior remains unverified.
+
+**I10 handoff and open work.** Panel removal still requires complete
+panel-free information/action parity, remaining U1 authorization and U5
+reassignment acceptance, U7 legacy order-target navigation, U8 Back and
+list-state restoration, U9 loading/denied/unavailable/error/stale-response
+boundaries, U10 full-width responsive layout, preservation of direct I09
+actions and authorized Detail create/retry/refresh, cleanup of panel-only
+state/requests, required click-time authorized Detail retrieval, connected
+regressions and final panel-removal acceptance. The I07 narrow A/B/C policy,
+I06 previous-Vendor identity rules, legacy null snapshots, unapproved tracking
+combinations, historical retired-provider evidence, explicit provider
+selection and post-claim external timing limits remain in force. S01/T14
+Shopify existing-fulfillment tracking questions, S02/T15 tracking freshness
+questions and FIN-BUG-003 remain open. I10-A is a separate read-only audit;
+this closure does not begin it or authorize panel deletion.
