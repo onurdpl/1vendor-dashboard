@@ -1,5 +1,27 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openShipmentLabel } from './shipmentLabelOpening';
+import { getMatchingOrderListShipmentLabel, openShipmentLabel } from './shipmentLabelOpening';
+import type { OrderDetail } from './api/contracts';
+
+describe('I08 Orders-list fresh label identity', () => {
+  const expected = { allocationId: 'allocation-a', vendorId: 'vendor-a', executionId: 'execution-a' };
+  const current = { allocationId: 'allocation-a', vendorId: 'vendor-a', sameSession: true };
+  const detail = {
+    id: 'allocation-a', assignedVendorId: 'vendor-a',
+    shipmentExecution: { id: 'execution-a', vendorId: 'vendor-a', labelUrl: 'https://labels.example/a.pdf' },
+  } as OrderDetail;
+
+  it('accepts only the exact authorized allocation, Vendor, execution and live session', () => {
+    expect(getMatchingOrderListShipmentLabel(expected, current, detail)).toBe('https://labels.example/a.pdf');
+    expect(getMatchingOrderListShipmentLabel(expected, { ...current, sameSession: false }, detail)).toBeNull();
+    expect(getMatchingOrderListShipmentLabel(expected, { ...current, vendorId: 'vendor-b' }, detail)).toBeNull();
+    expect(getMatchingOrderListShipmentLabel(expected, { ...current, allocationId: 'allocation-b' }, detail)).toBeNull();
+    expect(getMatchingOrderListShipmentLabel(expected, current, { ...detail, assignedVendorId: 'vendor-b' })).toBeNull();
+    expect(getMatchingOrderListShipmentLabel(expected, current, { ...detail, id: 'allocation-b' })).toBeNull();
+    expect(getMatchingOrderListShipmentLabel(expected, current, { ...detail, shipmentExecution: { ...detail.shipmentExecution!, id: 'execution-b' } })).toBeNull();
+    expect(getMatchingOrderListShipmentLabel(expected, current, { ...detail, shipmentExecution: { ...detail.shipmentExecution!, vendorId: 'vendor-b' } })).toBeNull();
+    expect(getMatchingOrderListShipmentLabel(expected, current, { ...detail, shipmentExecution: { ...detail.shipmentExecution!, labelUrl: null } })).toBeNull();
+  });
+});
 
 describe('I02 shipment label opening outcomes', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });

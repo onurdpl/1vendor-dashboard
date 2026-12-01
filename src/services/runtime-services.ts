@@ -63,6 +63,7 @@ import type {
   SupportTicketContextSummary,
   SupportTicketStatus,
   ShipmentCustomerOverrides,
+  ShipmentExecution,
   ShippingProvider,
   VendorDirectoryResponse,
   VendorDirectoryStatusFilter,
@@ -444,7 +445,28 @@ function buildMockSupportAnalytics(): SupportAnalytics {
 }
 
 const mockShippingConfigs = new Map<string, VendorShippingConfig>();
-const mockShipmentAllocations = new Map<string, { allocationId: string; vendorId: string }>();
+const mockShipmentAllocations = new Map<string, {
+  allocationId: string; vendorId: string; provider: ShippingProvider;
+  shipmentStatus: 'created'; hasLabel: boolean; execution?: ShipmentExecution;
+}>();
+
+function buildMockOrderListShipmentEvidence(order: OrderSummary): NonNullable<OrderSummary['shipmentActionEvidence']> {
+  const known = [...mockShipmentAllocations].filter(([, execution]) => execution.allocationId === order.id);
+  const current = known.find(([, execution]) => execution.vendorId === order.assignedVendorId);
+  const allocationExecutionEvidence = known.length > 0 ? 'present' as const : 'not_loaded' as const;
+  return {
+    allocationExecutionEvidence,
+    currentVendorExecution: current ? { id: current[0], provider: current[1].provider,
+      shipmentStatus: current[1].shipmentStatus, hasLabel: current[1].hasLabel } : null,
+    newOutboundEligibility: order.outboundMethodSnapshot === 'KARGONOMI' && known.length === 0 ? {
+      assessment: 'not_evaluated', reasonCode: 'EXECUTION_EVIDENCE_NOT_LOADED',
+      coverage: 'approved_frozen_kargonomi_no_execution', evidence: 'not_loaded',
+    } : {
+      assessment: 'not_evaluated', reasonCode: 'OUTSIDE_APPROVED_POLICY',
+      coverage: 'outside_approved_policy', evidence: 'complete',
+    },
+  };
+}
 
 function getMockShipmentAllocation(shipmentExecutionId: string, vendorId: string) {
   const shipment = mockShipmentAllocations.get(shipmentExecutionId);
@@ -1105,7 +1127,11 @@ export const runtimeServices = {
             ).slice(
               options.offset ?? 0,
               (options.offset ?? 0) + (options.limit ?? 100),
-            ),
+            ).map((order) => ({
+              ...order,
+              // Known mock executions prove presence; fixtures cannot prove allocation-wide absence.
+              shipmentActionEvidence: buildMockOrderListShipmentEvidence(order),
+            })),
           ),
     workflowSummary: (vendorId = getCurrentVendorId(), options: ReadRequestOptions = {}) =>
       runtimeConfig.apiMode === 'real'
@@ -1124,17 +1150,9 @@ export const runtimeServices = {
       // Keep that evidence unevaluated instead of granting a synthetic create decision.
       return {
         ...order,
-        newOutboundEligibility: order.outboundMethodSnapshot === 'KARGONOMI' ? {
-          assessment: 'not_evaluated' as const,
-          reasonCode: 'EXECUTION_EVIDENCE_NOT_LOADED' as const,
-          coverage: 'approved_frozen_kargonomi_no_execution' as const,
-          evidence: 'not_loaded' as const,
-        } : {
-          assessment: 'not_evaluated' as const,
-          reasonCode: 'OUTSIDE_APPROVED_POLICY' as const,
-          coverage: 'outside_approved_policy' as const,
-          evidence: 'complete' as const,
-        },
+        shipmentExecution: [...mockShipmentAllocations.values()].find((known) =>
+          known.allocationId === order.id && known.vendorId === vendorId)?.execution ?? order.shipmentExecution ?? null,
+        newOutboundEligibility: buildMockOrderListShipmentEvidence(order).newOutboundEligibility,
       };
     },
     async adminBreakdown(shopifyOrderId: string, options: ReadRequestOptions = {}) {
@@ -1351,8 +1369,7 @@ export const runtimeServices = {
       if (previous && previous.vendorId !== vendorId) {
         throw new ApiError('Previous Vendor shipment execution requires external shipment absence verification.', 'server', { status: 409 });
       }
-      mockShipmentAllocations.set(id, { allocationId, vendorId });
-      return {
+      const execution: ShipmentExecution = {
         id,
         allocationId,
         vendorId,
@@ -1375,6 +1392,8 @@ export const runtimeServices = {
         createdAt: submittedAt,
         updatedAt: submittedAt,
       };
+      mockShipmentAllocations.set(id, { allocationId, vendorId, provider: 'kargonomi', shipmentStatus: 'created', hasLabel: false, execution });
+      return execution;
     },
     async retryShipmentExecution(shipmentExecutionId: string) {
       if (runtimeConfig.apiMode === 'real') {
@@ -1382,7 +1401,7 @@ export const runtimeServices = {
       }
 
       const submittedAt = new Date().toISOString();
-      return {
+      const execution: ShipmentExecution = {
         id: shipmentExecutionId,
         allocationId: getMockShipmentAllocation(shipmentExecutionId, getCurrentVendorId()),
         vendorId: getCurrentVendorId(),
@@ -1405,6 +1424,9 @@ export const runtimeServices = {
         createdAt: submittedAt,
         updatedAt: submittedAt,
       };
+      const known = mockShipmentAllocations.get(shipmentExecutionId);
+      if (known) mockShipmentAllocations.set(shipmentExecutionId, { ...known, hasLabel: false, execution });
+      return execution;
     },
     async retryFailedShipmentExecution(
       shipmentExecutionId: string,
@@ -1421,7 +1443,7 @@ export const runtimeServices = {
       }
 
       const submittedAt = new Date().toISOString();
-      return {
+      const execution: ShipmentExecution = {
         id: shipmentExecutionId,
         allocationId: getMockShipmentAllocation(shipmentExecutionId, vendorId),
         vendorId,
@@ -1444,6 +1466,9 @@ export const runtimeServices = {
         createdAt: submittedAt,
         updatedAt: submittedAt,
       };
+      const known = mockShipmentAllocations.get(shipmentExecutionId);
+      if (known && known.vendorId === vendorId) mockShipmentAllocations.set(shipmentExecutionId, { ...known, hasLabel: false, execution });
+      return execution;
     },
     async refreshShipmentProviderData(shipmentExecutionId: string, vendorId = getCurrentVendorId()) {
       if (runtimeConfig.apiMode === 'real') {
@@ -1451,7 +1476,8 @@ export const runtimeServices = {
       }
 
       const submittedAt = new Date().toISOString();
-      return {
+      const known = mockShipmentAllocations.get(shipmentExecutionId);
+      const execution: ShipmentExecution = {
         id: shipmentExecutionId,
         allocationId: getMockShipmentAllocation(shipmentExecutionId, vendorId),
         vendorId,
@@ -1476,6 +1502,8 @@ export const runtimeServices = {
         createdAt: submittedAt,
         updatedAt: submittedAt,
       };
+      if (known && known.vendorId === vendorId) mockShipmentAllocations.set(shipmentExecutionId, { ...known, hasLabel: true, execution });
+      return execution;
     },
     async shippingProviderDiagnostics(
       vendorId = getCurrentVendorId(),

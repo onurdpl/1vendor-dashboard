@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const prismaMock = vi.hoisted(() => ({
+  $queryRaw: vi.fn(),
   vendorAllocation: {
     findMany: vi.fn(),
     count: vi.fn(),
@@ -81,8 +82,59 @@ function installWorkflowAwareFixture(rows: Array<ReturnType<typeof buildAllocati
 
 describe('vendor orders list visibility', () => {
   beforeEach(() => {
+    prismaMock.$queryRaw.mockReset();
+    prismaMock.$queryRaw.mockResolvedValue([]);
     prismaMock.vendorAllocation.findMany.mockReset();
     prismaMock.vendorAllocation.count.mockReset();
+  });
+
+  it('I08 enriches only the returned page and preserves current-Vendor identity', async () => {
+    prismaMock.vendorAllocation.findMany.mockResolvedValue([
+      buildAllocation({ id: 'alloc-current', outboundMethodSnapshot: 'KARGONOMI', carrier: null, trackingNumber: null, fulfillment: null }),
+      buildAllocation({ id: 'alloc-previous', outboundMethodSnapshot: 'KARGONOMI', carrier: null, trackingNumber: null, fulfillment: null }),
+      buildAllocation({ id: 'alloc-absent', outboundMethodSnapshot: 'KARGONOMI', carrier: null, trackingNumber: null, fulfillment: null }),
+    ]);
+    prismaMock.$queryRaw.mockResolvedValue([
+      { allocationId: 'alloc-current', executionId: 'current-execution', provider: 'kargonomi', shipmentStatus: 'created', hasLabel: true },
+      { allocationId: 'alloc-previous', executionId: null, provider: null, shipmentStatus: null, hasLabel: null },
+    ]);
+    const orders = await listVendorOrders('sporjinal');
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(orders.map((order) => order.id)).toEqual(['alloc-current', 'alloc-previous', 'alloc-absent']);
+    expect(orders[0].shipmentActionEvidence).toMatchObject({
+      allocationExecutionEvidence: 'present',
+      currentVendorExecution: { id: 'current-execution', provider: 'kargonomi', shipmentStatus: 'created', hasLabel: true },
+      newOutboundEligibility: { assessment: 'not_evaluated', reasonCode: 'OUTSIDE_APPROVED_POLICY' },
+    });
+    expect(orders[1].shipmentActionEvidence).toMatchObject({ allocationExecutionEvidence: 'present', currentVendorExecution: null });
+    expect(orders[2].shipmentActionEvidence).toMatchObject({
+      allocationExecutionEvidence: 'absent', currentVendorExecution: null,
+      newOutboundEligibility: { assessment: 'available', reasonCode: 'NO_TRACKING_EVIDENCE' },
+    });
+    expect(JSON.stringify(orders)).not.toContain('previous-execution');
+  });
+
+  it('I08 skips execution enrichment for an empty returned page', async () => {
+    prismaMock.vendorAllocation.findMany.mockResolvedValue([]);
+    expect(await listVendorOrders('sporjinal')).toEqual([]);
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['A: no tracking', 'KARGONOMI', null, null, null, 'available', 'NO_TRACKING_EVIDENCE'],
+    ['B: carrier and number', 'KARGONOMI', 'Carrier', 'NUMBER', null, 'unavailable', 'TRACKING_PAIR_PRESENT'],
+    ['B: carrier and number with URL', 'KARGONOMI', 'Carrier', 'NUMBER', 'https://track.example/a', 'unavailable', 'TRACKING_PAIR_PRESENT'],
+    ['C: carrier only', 'KARGONOMI', 'Carrier', null, null, 'available', 'CARRIER_ONLY'],
+    ['legacy snapshot', null, null, null, null, 'not_evaluated', 'OUTSIDE_APPROVED_POLICY'],
+    ['integration snapshot', 'VENDOR_INTEGRATION', null, null, null, 'not_evaluated', 'OUTSIDE_APPROVED_POLICY'],
+    ['URL only', 'KARGONOMI', null, null, 'https://track.example/a', 'not_evaluated', 'OUTSIDE_APPROVED_POLICY'],
+  ] as const)('I08 reuses I07 assessment for %s', async (_name, method, carrier, number, url, assessment, reasonCode) => {
+    prismaMock.vendorAllocation.findMany.mockResolvedValue([buildAllocation({
+      id: 'alloc-policy', outboundMethodSnapshot: method, carrier, trackingNumber: number,
+      fulfillment: url ? { trackingUrl: url, fulfilledAt: null, shipmentCreatedAt: null, shipmentUpdatedAt: null } : null,
+    })]);
+    expect((await listVendorOrders('sporjinal'))[0].shipmentActionEvidence?.newOutboundEligibility)
+      .toMatchObject({ assessment, reasonCode });
   });
 
   it('U6 selects and returns persisted frozen outbound fields', async () => {

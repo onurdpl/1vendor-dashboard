@@ -42,6 +42,23 @@ describe('real orders service authorization', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('I08 preserves explicit list execution evidence and treats older responses as unloaded', async () => {
+    const base = { id: 'alloc-1', assignedVendorId: 'sporjinal', originalVendorId: 'sporjinal',
+      sourceShopifyOrderId: '1', sourceShopifyOrderNumber: '#1', allocationStatus: 'ACTIVE',
+      operationalActionability: { actionable: true, reason: null }, fulfillmentStatus: 'Pending',
+      shippingStatus: 'Awaiting Shipment', totalAmount: '0', createdAt: '2026-12-01T00:00:00Z' };
+    const present = { newOutboundEligibility: { assessment: 'not_evaluated', reasonCode: 'OUTSIDE_APPROVED_POLICY',
+      coverage: 'outside_approved_policy', evidence: 'complete' }, allocationExecutionEvidence: 'present',
+      currentVendorExecution: { id: 'execution-1', provider: 'kargonomi', shipmentStatus: 'created', hasLabel: true } };
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([{ ...base, shipmentActionEvidence: present }, base]), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    }));
+    const rows = await listOrders({ vendorId: 'sporjinal' });
+    expect(rows[0].shipmentActionEvidence).toEqual(present);
+    expect(rows[1].shipmentActionEvidence).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('sends bearer auth and selected vendor headers for admin vendor-scoped orders', async () => {
     await listOrders({ vendorId: 'sporjinal' });
 

@@ -1,3 +1,19 @@
+import type { OrderDetail } from './api/contracts';
+
+/** Validate a fresh authorized Detail response before an Orders-list label action. */
+export function getMatchingOrderListShipmentLabel(
+  expected: { allocationId: string; vendorId: string; executionId: string },
+  current: { allocationId: string; vendorId: string; sameSession: boolean },
+  detail: OrderDetail,
+): string | null {
+  if (!current.sameSession || current.allocationId !== expected.allocationId ||
+    current.vendorId !== expected.vendorId || detail.id !== expected.allocationId ||
+    detail.assignedVendorId !== expected.vendorId ||
+    detail.shipmentExecution?.id !== expected.executionId ||
+    detail.shipmentExecution.vendorId !== expected.vendorId) return null;
+  return detail.shipmentExecution.labelUrl?.trim() || null;
+}
+
 export type ShipmentLabelOpenResult =
   | { opened: true; source: 'url' | 'object_url' }
   | { opened: false; error: string };

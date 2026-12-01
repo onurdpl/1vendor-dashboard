@@ -1220,6 +1220,37 @@ missing field from an older backend is unevaluated, never proof of absence.
 Preview and a fresh new-create claim independently enforce B; current-Vendor
 execution reuse, explicit label access, retry, and refresh are unaffected.
 
+### I08B Orders-list shipment action evidence
+
+Each returned `GET /orders` row adds optional `shipmentActionEvidence`:
+
+```ts
+{
+  newOutboundEligibility: NewOutboundEligibility;
+  allocationExecutionEvidence: 'absent' | 'present' | 'not_loaded';
+  currentVendorExecution: null | {
+    id: string; provider: string; shipmentStatus: string; hasLabel: boolean;
+  };
+}
+```
+
+`allocationExecutionEvidence` covers all local executions for that allocation,
+including historical Vendors. `currentVendorExecution` is only the latest
+execution for the currently assigned Vendor, by the existing Detail `createdAt`
+ordering. Its `hasLabel` means a nonempty stored `labelUrl` exists; it does not
+guarantee that the browser can open the label. Another Vendor's execution ID,
+provider, status and label are never included. `newOutboundEligibility` uses the
+I07 evaluator and is not an authorization or complete create decision. If the
+enclosing field is omitted by an older backend, clients must treat execution
+evidence as **not loaded**, never confirmed absence or creation permission.
+
+For a future Orders-list existing-label action, the authorized `GET /orders/:id`
+supplies the stored label on click. The client must compare allocation, assigned
+Vendor, exact execution ID and current session context before invoking the
+existing label opener. A changed identity or missing label must not select an
+alternative execution or create/retry a shipment. I08B adds no new label route
+or list action.
+
 ### I06-D2 narrow replacement-Vendor shipment creation
 
 After a completed economic transfer, `POST /shipments/create` may create a new

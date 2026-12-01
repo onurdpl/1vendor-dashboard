@@ -719,6 +719,11 @@ export type OperationalActionability = {
 };
 
 export type OrderSummary = {
+  shipmentActionEvidence?: {
+    newOutboundEligibility: NewOutboundEligibility;
+    allocationExecutionEvidence: 'absent' | 'present' | 'not_loaded';
+    currentVendorExecution: null | Pick<ShipmentExecution, 'id' | 'provider' | 'shipmentStatus'> & { hasLabel: boolean };
+  };
   outboundMethodSnapshot?: string | null;
   outboundIntegrationProviderSnapshot?: string | null;
   originalVendorId: VendorId;
