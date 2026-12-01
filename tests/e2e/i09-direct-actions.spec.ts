@@ -51,7 +51,7 @@ async function installListFixture(page: Page, mode: 'create' | 'open' | 'missing
 }
 
 test.describe('I09 direct Orders actions with isolated browser fixtures', () => {
-  test('creates directly, retains panel, and shows equal stacked actions', async ({ page }, testInfo) => {
+  test('creates directly in the panel-free list and shows equal stacked actions', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1680, height: 1000 });
     await loginVendor(page);
     await installListFixture(page, 'create');
@@ -59,12 +59,12 @@ test.describe('I09 direct Orders actions with isolated browser fixtures', () => 
     await expect(create).toBeVisible();
     const actions = create.locator('..');
     await expect(actions.getByRole('link', { name: 'Open detail' })).toBeVisible();
-    await expect(page.locator('.op-side-panel')).toBeVisible();
+    await expect(page.locator('.orders-control-center .op-side-panel')).toHaveCount(0);
     const first = await create.boundingBox();
     const second = await actions.getByRole('link', { name: 'Open detail' }).boundingBox();
     expect(first?.width).toBe(second?.width);
     expect((first?.y ?? 0) < (second?.y ?? 0)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath('create-and-panel.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('create-panel-free.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await create.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('narrow-create.png'), fullPage: true });
@@ -176,6 +176,10 @@ test.describe('I09 direct Orders actions with isolated browser fixtures', () => 
         (window as any).__i09DetailSubmissions.push({ allocationId, vendorId, overrides: options?.customerOverrides });
         return { id: 'browser-created-2001', allocationId, vendorId, provider: 'kargonomi', shipmentStatus: 'created', labelUrl: null };
       };
+      // The old panel primed this Detail cache. A panel-free route needs its own
+      // authorized mock Detail read while the fixture enables the real-only form.
+      const detail = await services.orders.detail('ORD-B-2001', 'demo-vendor-b');
+      services.orders.detail = async () => detail;
       config.apiMode = 'real';
     });
     await complete.click();

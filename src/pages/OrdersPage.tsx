@@ -1,23 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { ActionFeedback } from '../components/ActionFeedback';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   EmptyStatePanel,
   FilterBar,
   OperationalActionGroup,
   SectionErrorRetry,
-  SectionSkeleton,
   TableSkeletonRows,
   OperationalTable,
   OperationalTableRow,
   OperationalToolbar,
   SearchInput,
-  SideDetailPanel,
   StatusBadge,
-  TimelineBlock,
-  WorkflowActionGuidance,
 } from '../components/OperationalPrimitives';
-import { ProductImagePreview } from '../components/ProductImagePreview';
 import { queryKeys } from '../lib/api/queryKeys';
 import type { ShipmentCustomerField, VendorOrdersListFilters } from '../lib/api/contracts';
 import { useQueryResource } from '../hooks/useQueryResource';
@@ -26,39 +20,27 @@ import {
   getOrder,
   getVendorOrdersWorkflowSummary,
   listOrders,
-  retryFailedShipmentExecution,
   type OrderDetail,
   type OrderSummary,
-  type ShipmentExecution,
   type VendorOrdersWorkflow,
 } from '../features/orders/api';
 import { useAppReadiness } from '../lib/appReadiness';
 import { formatShopifyOrderNumber } from '../lib/formatOrderDisplay';
 import { sameNormalizedIdentifier } from '../lib/shopifyIdentifiers';
-import { formatShippingProviderName, formatTrackingCarrierLabel } from '../lib/shippingDisplay';
-import { useMutationAction } from '../hooks/useMutationAction';
+import { formatTrackingCarrierLabel } from '../lib/shippingDisplay';
 import { queryClient } from '../lib/api/queryClient';
-import { formatCurrency, formatDateTime, getSafeTimestamp, safeArray, safeStatusLabel } from '../services/real/formatting';
-import { getOrderWorkflowAction } from '../lib/workflowActionGuidance';
-import { isIntegrationOutboundCreationBlocked, integrationOutboundCreationMessage, getOperationalStory, getVendorBlockedOperationalStory } from '../lib/orderOperationalStory';
+import { formatDateTime, getSafeTimestamp, safeArray } from '../services/real/formatting';
+import { getOperationalStory } from '../lib/orderOperationalStory';
 import { getMatchingOrderListShipmentLabel, openShipmentLabel } from '../lib/shipmentLabelOpening';
 import { getDirectShipmentAction, getMissingShipmentCustomerFields } from '../lib/shipmentActionPresentation';
 import { captureSessionOwner, isCurrentSessionOwner } from '../lib/api-client';
 import { getCurrentVendorContext } from '../lib/auth';
 import { readSessionTransition } from '../lib/auth/sessionTransition';
-import { useActionFeedback } from '../lib/ui';
 import { isVendorContextRestricted } from '../lib/auth';
-import { getLatestVendorBlockedAt } from '../lib/orderAssignmentMetadata';
+import { getOrdersListOwnerId, readOrdersListContext, type OrdersListContext } from '../lib/ordersListContext';
 
 type OrderQuickFilter = 'all' | 'tracking_missing';
 type OrderWorkflowTabKey = 'all' | 'awaiting-shipment' | 'blocked-allocation' | 'stale-fulfillment' | 'tracking-missing';
-type LabelActionFeedback = {
-  tone: 'success' | 'warning' | 'error';
-  message: string;
-  allocationId: string;
-  vendorId: string;
-  contextKey: string;
-};
 type RowShipmentState = {
   pending: boolean;
   tone?: 'success' | 'warning' | 'error';
@@ -66,7 +48,6 @@ type RowShipmentState = {
   missingFields?: ShipmentCustomerField[];
 };
 
-const RESTRICTED_SMART_LABEL_MESSAGE = 'Vendor account is restricted. Operational actions are disabled.';
 const ORDERS_PAGE_LIMIT = 100;
 const TRACKING_HELPERS_TO_HIDE = new Set([
   'Shopify order cancelled.',
@@ -74,30 +55,12 @@ const TRACKING_HELPERS_TO_HIDE = new Set([
   'Refund completed for this allocation.',
   'Vendor rejected allocation.',
 ]);
-const VENDOR_ACTIONLESS_GUIDANCE_LABELS = new Set([
-  'No action required',
-  'Review order',
-  'Review cancellation',
-  'Sync tracking',
-  'Monitor delivery evidence',
-  'Review shipment state',
-]);
 
 function getBackendOrdersWorkflow(workflow: string | null): VendorOrdersWorkflow {
   if (workflow === 'awaiting-shipment') return 'awaitingShipment';
   if (workflow === 'stale-fulfillment') return 'shipmentReview';
   if (workflow === 'tracking-missing') return 'trackingMissing';
   return 'all';
-}
-
-function formatDate(value?: string | null) {
-  return formatDateTime(value, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }, 'Not synced');
 }
 
 function formatTableUpdatedDate(value?: string | null) {
@@ -114,48 +77,6 @@ function formatTableUpdatedDate(value?: string | null) {
   return date && time ? `${date} · ${time}` : 'Not synced';
 }
 
-function getSnapshotCurrency(order: OrderSummary | OrderDetail) {
-  return (order as OrderDetail).orderSnapshot?.currency || 'TRY';
-}
-
-function formatSnapshotValue(value: string | null | undefined) {
-  return value?.trim() || '—';
-}
-
-function formatSnapshotAmount(value: string | null | undefined, currency: string) {
-  return value === null || value === undefined || value === '' ? '—' : formatCurrency(value, currency);
-}
-
-function formatAllocationFinanceAmount(value: string | null | undefined) {
-  return value === null || value === undefined || value === '' ? 'Not available' : formatCurrency(value, 'TRY');
-}
-
-function formatVatRate(value: string | null | undefined) {
-  if (value === null || value === undefined || value === '') {
-    return '—';
-  }
-
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? `${numeric.toLocaleString('en-US')}%` : value;
-}
-
-function getAllocationPrimaryPayableLabel(type: NonNullable<NonNullable<OrderDetail['allocationFinanceSummary']>['primaryPayable']>['type']) {
-  if (type === 'approved') return 'Approved payable';
-  if (type === 'paid_payout_contribution') return 'Paid payout contribution';
-  if (type === 'cashless_offset_contribution') return 'Completed by offsets (no EFT)';
-  return 'Estimated payable';
-}
-
-function getAllocationPayoutStatusLabel(status: NonNullable<OrderDetail['allocationFinanceSummary']>['payoutStatus']) {
-  if (status === 'pending') return 'Not prepared';
-  if (status === 'draft') return 'Estimated';
-  if (status === 'review') return 'Pending review';
-  if (status === 'execution_pending') return 'Scheduled';
-  if (status === 'paid_placeholder') return 'Payment evidence pending';
-  if (status === 'cashless_completed') return 'Completed by offsets (no EFT)';
-  return status ? safeStatusLabel(status) : 'Not available';
-}
-
 function getStatusTone(status: string | null | undefined) {
   const normalized = status?.toLowerCase() ?? '';
   if (normalized.includes('fulfilled') || normalized.includes('delivered') || normalized === 'active') {
@@ -166,20 +87,6 @@ function getStatusTone(status: string | null | undefined) {
   }
   if (normalized.includes('pending') || normalized.includes('awaiting') || normalized.includes('processing')) {
     return 'attention' as const;
-  }
-  return 'neutral' as const;
-}
-
-function getPaymentStatusTone(status: string | null | undefined) {
-  const normalized = status?.toLowerCase() ?? '';
-  if (normalized.includes('refund completed') || normalized.includes('refunded') || normalized === 'paid') {
-    return 'success' as const;
-  }
-  if (normalized.includes('pending') || normalized.includes('authorized')) {
-    return 'attention' as const;
-  }
-  if (normalized.includes('void') || normalized.includes('failed') || normalized.includes('expired')) {
-    return 'warning' as const;
   }
   return 'neutral' as const;
 }
@@ -206,27 +113,6 @@ function getTrackingLabel(order: OrderSummary | OrderDetail) {
   }
 
   return 'Tracking pending';
-}
-
-function getVendorSafeOrderPanelCopy(value: string | null | undefined) {
-  if (!value) {
-    return value;
-  }
-  return value
-    .replace(/Open the order detail to inspect the blocked assignment and resolve vendor scope before shipment work\./gi, 'Review the blocked order before shipment work continues.')
-    .replace(/Shopify refund webhook recorded refund finance\./gi, 'Refund details were recorded.')
-    .replace(/Shopify refund is complete/gi, 'Refund is complete')
-    .replace(/Shopify refund processed\./gi, 'Refund processed.')
-    .replace(/Shopify not fulfilled/gi, 'Fulfillment is not ready')
-    .replace(/refunded allocation/gi, 'refunded order')
-    .replace(/This allocation/g, 'This order')
-    .replace(/this allocation/g, 'this order')
-    .replace(/The allocation/g, 'The order')
-    .replace(/the allocation/g, 'the order')
-    .replace(/blocked allocation state/gi, 'blocked order state')
-    .replace(/blocked allocation/gi, 'blocked order')
-    .replace(/allocation/gi, 'order')
-    .replace(/vendor scope/gi, 'admin review');
 }
 
 function getCustomerLabel(customer?: string | null) {
@@ -312,50 +198,6 @@ function getShippingOperationalLabel(order: OrderSummary | OrderDetail) {
   return { label: 'Provider pending', tone: 'pending' as const, helper: null };
 }
 
-function getShopifyFulfillmentRailLabel(order: OrderSummary | OrderDetail) {
-  const story = getOperationalStory(order);
-  if (story.state === 'shopify_order_cancelled') {
-    return story.fulfillmentLabel;
-  }
-  if (story.state !== 'active_or_unknown') {
-    return story.state === 'vendor_blocked_awaiting_admin_resolution' ? 'Not fulfilled' : story.fulfillmentLabel;
-  }
-  const detail = order as OrderDetail;
-  if (detail.shopifyFulfillmentSync?.fulfillmentIdPresent || detail.shopifyFulfillmentSync?.status === 'synced') {
-    return 'Synced';
-  }
-  if (order.fulfillmentStatus === 'Fulfilled') {
-    return 'Fulfilled';
-  }
-  if (order.trackingNumber || order.carrier) {
-    return 'Pending';
-  }
-  return 'Not fulfilled';
-}
-
-function getRailProviderLabel(order: OrderSummary | OrderDetail) {
-  const story = getOperationalStory(order);
-  if (story.state !== 'active_or_unknown') {
-    return 'Blocked';
-  }
-  const detail = order as OrderDetail;
-  return (
-    formatShippingProviderName(detail.shipmentExecution?.providerCarrierName) ||
-    formatShippingProviderName(detail.shipmentExecution?.provider) ||
-    formatShippingProviderName(order.carrier) ||
-    'Provider pending'
-  );
-}
-
-function getItemInitials(name: string) {
-  const [first = '', second = ''] = name.trim().split(/\s+/);
-  return `${first[0] ?? 'I'}${second[0] ?? ''}`.toUpperCase();
-}
-
-function getLineItemImageAlt(item: OrderDetail['lineItems'][number]) {
-  return item.name ? `${item.name} product image` : item.sku ? `${item.sku} product image` : 'Product image';
-}
-
 function orderMatchesTarget(order: OrderSummary, target: string | null) {
   if (!target) {
     return false;
@@ -421,26 +263,10 @@ function getOrdersWorkflowFilter(workflow: string | null) {
   return null;
 }
 
-function buildOrderActionContextKey(input: {
-  vendorId: string;
-  allocationId?: string | null;
-  sourceShopifyOrderId?: string | null;
-  sourceShopifyOrderNumber?: string | number | null;
-}) {
-  const orderNumber = input.sourceShopifyOrderNumber === null || input.sourceShopifyOrderNumber === undefined
-    ? ''
-    : String(input.sourceShopifyOrderNumber);
-  return [
-    input.vendorId,
-    input.allocationId ?? '',
-    input.sourceShopifyOrderId ?? '',
-    orderNumber,
-  ].join('|');
-}
-
 export function OrdersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const workflowParam = searchParams.get('workflow');
   const backendWorkflow = getBackendOrdersWorkflow(workflowParam);
   const serverFilteredForwardWorkflow = backendWorkflow !== 'all';
@@ -451,16 +277,27 @@ export function OrdersPage() {
   const isAdmin = currentUser?.role === 'admin';
   const canMutateShipments = isAdmin || currentUser?.role === 'vendor';
   const vendorRestricted = currentUser?.role === 'vendor' && isVendorContextRestricted(currentVendor);
-  const { message, tone, showFeedback } = useActionFeedback();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [fulfillmentFilter, setFulfillmentFilter] = useState('all');
-  const [shippingFilter, setShippingFilter] = useState('all');
-  const [quickFilter, setQuickFilter] = useState<OrderQuickFilter>('all');
+  const initialContext = useRef(readOrdersListContext(location.state, currentVendor.vendorId));
+  const [searchTerm, setSearchTerm] = useState(initialContext.current?.search ?? '');
+  const [statusFilter, setStatusFilter] = useState(initialContext.current?.status ?? 'all');
+  const [fulfillmentFilter, setFulfillmentFilter] = useState(initialContext.current?.fulfillment ?? 'all');
+  const [shippingFilter, setShippingFilter] = useState(initialContext.current?.shipping ?? 'all');
+  const [quickFilter, setQuickFilter] = useState<OrderQuickFilter>(initialContext.current?.quick ?? 'all');
+  const previousVendorRef = useRef(currentVendor.vendorId);
+  useEffect(() => {
+    if (previousVendorRef.current && currentVendor.vendorId && previousVendorRef.current !== currentVendor.vendorId) {
+      setSearchTerm('');
+      setStatusFilter('all');
+      setFulfillmentFilter('all');
+      setShippingFilter('all');
+      setQuickFilter('all');
+    }
+    previousVendorRef.current = currentVendor.vendorId;
+  }, [currentVendor.vendorId]);
   const requestedOrderTargets = useMemo(() => getRequestedOrderTargets(searchParams), [searchParams]);
   const hasRequestedOrderTarget = requestedOrderTargets.length > 0;
   const requestedOrderTargetKey = requestedOrderTargets.join('|');
-  const serverSearch = hasRequestedOrderTarget ? requestedOrderTargets[0] : searchTerm.trim();
+  const serverSearch = searchTerm.trim();
   const serverFilters: VendorOrdersListFilters = {
     allocationStatus: statusFilter === 'all' ? undefined : statusFilter as VendorOrdersListFilters['allocationStatus'],
     fulfillmentStatus: fulfillmentFilter === 'all' ? undefined : fulfillmentFilter as VendorOrdersListFilters['fulfillmentStatus'],
@@ -469,12 +306,12 @@ export function OrdersPage() {
     trackingMissing: quickFilter === 'tracking_missing',
   };
   const pageScope = JSON.stringify([currentVendor.vendorId, workflowParam, backendWorkflow, serverSearch, serverFilters]);
-  const [pageState, setPageState] = useState({ scope: pageScope, page: 0 });
+  const [pageState, setPageState] = useState({ scope: pageScope, page: initialContext.current?.page ?? 0 });
   const page = pageState.scope === pageScope ? pageState.page : 0;
   useEffect(() => {
     if (pageState.scope !== pageScope) setPageState({ scope: pageScope, page: 0 });
   }, [pageScope, pageState.scope]);
-  const { data: orders, isLoading, isError, error, diagnostics, refetch } = useQueryResource(
+  const { data: orders, isLoading, isError, error, refetch } = useQueryResource(
     queryKeys.orders.list(currentVendor.vendorId, {
       workflow: backendWorkflow,
       limit: ORDERS_PAGE_LIMIT + 1,
@@ -491,7 +328,7 @@ export function OrdersPage() {
       ...serverFilters,
       signal,
     }),
-    { enabled: authContextReady && Boolean(currentVendor.vendorId), placeholderData: () => undefined },
+    { enabled: authContextReady && Boolean(currentVendor.vendorId) && !hasRequestedOrderTarget, placeholderData: () => undefined },
   );
   const workflowSummaryQuery = useQueryResource(
     queryKeys.orders.workflowSummary(currentVendor.vendorId),
@@ -500,8 +337,8 @@ export function OrdersPage() {
   );
   const ordersMissingVendorContext = appReadiness.status === 'missing_vendor_context';
   const ordersWaitingForVendorContext = !ordersMissingVendorContext && (!authContextReady || !currentVendor.vendorId);
-  const [selectedOrderTarget, setSelectedOrderTarget] = useState<{ vendorId: string; id: string } | null>(null);
-  const [labelActionFeedback, setLabelActionFeedback] = useState<LabelActionFeedback | null>(null);
+  const [linkedTargetState, setLinkedTargetState] = useState<'loading' | 'unavailable' | 'error'>('loading');
+  const [linkedTargetRetry, setLinkedTargetRetry] = useState(0);
   const [rowShipmentState, setRowShipmentState] = useState<Record<string, RowShipmentState>>({});
   const activeRowActionsRef = useRef(new Map<string, symbol>());
   const rowActionMountedRef = useRef(false);
@@ -512,13 +349,66 @@ export function OrdersPage() {
     : [], [authContextReady, currentVendor.vendorId, orders]);
   const hasNextPage = authContextReady && safeArray(orders).length > ORDERS_PAGE_LIMIT;
 
+  const listContext: OrdersListContext = {
+    vendorId: currentVendor.vendorId, ownerId: getOrdersListOwnerId(), workflow: workflowParam,
+    search: searchTerm, status: statusFilter, fulfillment: fulfillmentFilter,
+    shipping: shippingFilter, quick: quickFilter, page,
+  };
+  const listContextState = { ordersListContext: listContext };
   useEffect(() => {
-    setSelectedOrderTarget(null);
-  }, [requestedOrderTargetKey]);
+    if (!authContextReady || !currentVendor.vendorId || hasRequestedOrderTarget) return;
+    if (JSON.stringify(readOrdersListContext(location.state, currentVendor.vendorId)) === JSON.stringify(listContext)) return;
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: listContextState });
+  }, [authContextReady, currentVendor.vendorId, hasRequestedOrderTarget, location.pathname, location.search,
+    location.state, navigate, listContext.vendorId, listContext.ownerId, listContext.workflow,
+    listContext.search, listContext.status, listContext.fulfillment, listContext.shipping,
+    listContext.quick, listContext.page]);
 
   useEffect(() => {
-    setSelectedOrderTarget(null);
-  }, [currentVendor.vendorId]);
+    if (!hasRequestedOrderTarget || !authContextReady || !currentVendor.vendorId) return;
+    const vendorId = currentVendor.vendorId;
+    const owner = captureSessionOwner();
+    const ownerId = getOrdersListOwnerId();
+    const controller = new AbortController();
+    setLinkedTargetState('loading');
+    void (async () => {
+      try {
+        // Search is server-side and Vendor-scoped. Walk matching pages sequentially so a
+        // target outside the current list page is found without per-row Detail requests.
+        let matches: Set<string> | null = null;
+        for (const target of requestedOrderTargets) {
+          const targetMatches = new Set<string>();
+          const seenPages = new Set<string>();
+          for (let offset = 0; ; offset += ORDERS_PAGE_LIMIT) {
+            const candidates = await listOrders({ vendorId, workflow: 'all', search: target,
+              limit: ORDERS_PAGE_LIMIT, offset, signal: controller.signal });
+            if (controller.signal.aborted || !isCurrentSessionOwner(owner) ||
+              getCurrentVendorContext().vendorId !== vendorId || getOrdersListOwnerId() !== ownerId) return;
+            const pageIdentity = candidates.map((candidate) => candidate.id).join('|');
+            if (candidates.length && seenPages.has(pageIdentity)) throw new Error('Linked order search did not advance.');
+            seenPages.add(pageIdentity);
+            for (const candidate of candidates) {
+              if (candidate.assignedVendorId === vendorId && orderMatchesTarget(candidate, target)) targetMatches.add(candidate.id);
+            }
+            if (candidates.length < ORDERS_PAGE_LIMIT) break;
+          }
+          if (targetMatches.size) matches = matches === null
+            ? targetMatches : new Set(Array.from(matches as Set<string>).filter((id) => targetMatches.has(id)));
+        }
+        if (getOrdersListOwnerId() !== ownerId) return;
+        if (matches?.size === 1) {
+          const allocationId = [...matches][0];
+          navigate(`/orders/${encodeURIComponent(allocationId)}`, { replace: true });
+        } else {
+          setLinkedTargetState('unavailable');
+        }
+      } catch {
+        if (!controller.signal.aborted && isCurrentSessionOwner(owner) &&
+          getCurrentVendorContext().vendorId === vendorId && getOrdersListOwnerId() === ownerId) setLinkedTargetState('error');
+      }
+    })();
+    return () => controller.abort();
+  }, [authContextReady, currentVendor.vendorId, hasRequestedOrderTarget, requestedOrderTargetKey, linkedTargetRetry, navigate]);
 
   function clearWorkflowFilter() {
     if (!searchParams.has('workflow')) {
@@ -599,107 +489,10 @@ export function OrdersPage() {
     activeRowActionsRef.current.clear();
   }, []);
 
-  const selectedOrderSummary = useMemo(() => {
-    const selectedByClick = selectedOrderTarget?.vendorId === currentVendor.vendorId
-      ? filteredOrders.find((order) => order.id === selectedOrderTarget.id) : null;
-    if (selectedByClick) {
-      return selectedByClick;
-    }
-    if (hasRequestedOrderTarget) {
-      return (
-        rankedOrders.find((order) => requestedOrderTargets.some((target) => orderMatchesTarget(order, target))) ??
-        null
-      );
-    }
-    if (!filteredOrders.length) {
-      return null;
-    }
-    return filteredOrders[0];
-  }, [currentVendor.vendorId, filteredOrders, hasRequestedOrderTarget, rankedOrders, requestedOrderTargets, selectedOrderTarget]);
-
-  const orderDetailQuery = useQueryResource(
-    selectedOrderSummary
-      ? queryKeys.orders.detail(selectedOrderSummary.id, currentVendor.vendorId)
-      : ['orders', 'detail', currentVendor.vendorId, 'empty'],
-    ({ signal }) => {
-      if (!selectedOrderSummary) {
-        throw new Error('Order not found.');
-      }
-      return getOrder(selectedOrderSummary.id, { vendorId: currentVendor.vendorId, signal });
-    },
-    { enabled: authContextReady && Boolean(selectedOrderSummary), placeholderData: () => undefined },
-  );
-
-  const verifiedOrderDetail = selectedOrderSummary && orderDetailQuery.data?.id === selectedOrderSummary.id
-    && orderDetailQuery.data.assignedVendorId === currentVendor.vendorId ? orderDetailQuery.data : null;
-  const selectedOrder = selectedOrderSummary ? verifiedOrderDetail ?? selectedOrderSummary : null;
-  const selectedOrderContextId = selectedOrderSummary?.id ?? null;
-  const selectedOrderActionContextKey = selectedOrderSummary
-    ? buildOrderActionContextKey({
-        vendorId: currentVendor.vendorId,
-        allocationId: selectedOrderSummary.id,
-        sourceShopifyOrderId: selectedOrderSummary.sourceShopifyOrderId,
-        sourceShopifyOrderNumber: selectedOrderSummary.sourceShopifyOrderNumber,
-      })
-    : null;
-  const labelActionMountedRef = useRef(false);
-  const selectedOrderActionContextRef = useRef({ key: selectedOrderActionContextKey, generation: 0 });
-  useLayoutEffect(() => {
-    labelActionMountedRef.current = true;
-    return () => { labelActionMountedRef.current = false; };
-  }, []);
-  useLayoutEffect(() => {
-    if (selectedOrderActionContextRef.current.key !== selectedOrderActionContextKey) {
-      selectedOrderActionContextRef.current = {
-        key: selectedOrderActionContextKey,
-        generation: selectedOrderActionContextRef.current.generation + 1,
-      };
-    }
-  }, [selectedOrderActionContextKey]);
-  const visibleLabelActionFeedback =
-    labelActionFeedback?.vendorId === currentVendor.vendorId &&
-    labelActionFeedback.allocationId === selectedOrderContextId &&
-    labelActionFeedback.contextKey === selectedOrderActionContextKey
-      ? labelActionFeedback
-      : null;
-
-  useEffect(() => {
-    setLabelActionFeedback(null);
-  }, [selectedOrderActionContextKey]);
-
-  // Capture cache scope before awaiting; later renders must not retarget this mutation.
-  function withOrderCacheInvalidation<TVariables, TData>(mutation: (variables: TVariables) => Promise<TData>) {
-    const vendorId = currentVendor.vendorId;
-    const allocationId = selectedOrderSummary?.id;
-    return async (variables: TVariables) => {
-      const result = await mutation(variables);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.orders.listPrefix(vendorId) }),
-        ...(allocationId ? [queryClient.invalidateQueries({ queryKey: queryKeys.orders.detail(allocationId, vendorId) })] : []),
-      ]);
-      return result;
-    };
-  }
-
-  const { mutateAsync: createShipmentMutation, isPending: isCreatingShipmentLabel } = useMutationAction(
-    withOrderCacheInvalidation(async (allocationId: string) =>
-      createShipmentExecution(allocationId, {
-        vendorId: currentVendor.vendorId,
-      })),
-  );
-  const { mutateAsync: retryShipmentLabelMutation, isPending: isRetryingShipmentLabel } = useMutationAction(
-    withOrderCacheInvalidation(async (shipmentExecutionId: string) =>
-      retryFailedShipmentExecution(shipmentExecutionId, {
-        vendorId: currentVendor.vendorId,
-      })),
-  );
-  const isLabelActionPending = isCreatingShipmentLabel || isRetryingShipmentLabel;
-
   async function handleDirectShipmentAction(order: OrderSummary, action: 'create' | 'open') {
     const vendorId = currentVendor.vendorId;
     if (!authContextReady || !vendorId || order.assignedVendorId !== vendorId ||
       activeRowActionsRef.current.has(order.id) ||
-      (selectedOrderSummary?.id === order.id && isLabelActionPending) ||
       getDirectShipmentAction(order, { canMutate: canMutateShipments, restricted: vendorRestricted, vendorId }) !== action) return;
 
     const token = Symbol(order.id);
@@ -822,122 +615,6 @@ export function OrdersPage() {
     : 'all';
   const effectiveQuickFilter = quickFilter;
 
-  async function handleSmartLabelAction(order: OrderSummary | OrderDetail) {
-    if (activeRowActionsRef.current.has(order.id)) return;
-    const shipmentExecution = (order as OrderDetail).shipmentExecution;
-    const labelUrl = shipmentExecution?.labelUrl ?? null;
-    const actionContextKey = buildOrderActionContextKey({
-      vendorId: currentVendor.vendorId,
-      allocationId: order.id,
-      sourceShopifyOrderId: order.sourceShopifyOrderId,
-      sourceShopifyOrderNumber: order.sourceShopifyOrderNumber,
-    });
-    const actionGeneration = selectedOrderActionContextRef.current.generation;
-    const actionStillBelongsToCurrentSelection = () =>
-      labelActionMountedRef.current &&
-      selectedOrderActionContextRef.current.key === actionContextKey &&
-      selectedOrderActionContextRef.current.generation === actionGeneration;
-    const actionFeedback = (tone: LabelActionFeedback['tone'], message: string): LabelActionFeedback => ({
-      tone,
-      message,
-      allocationId: order.id,
-      vendorId: currentVendor.vendorId,
-      contextKey: actionContextKey,
-    });
-    const setCurrentLabelActionFeedback = (tone: LabelActionFeedback['tone'], message: string) => {
-      if (!actionStillBelongsToCurrentSelection()) {
-        return;
-      }
-      setLabelActionFeedback(actionFeedback(tone, message));
-    };
-
-    if (labelUrl) {
-      const labelOpenResult = openShipmentLabel(labelUrl);
-      if (labelOpenResult.opened) {
-        setCurrentLabelActionFeedback('success', 'Existing label opened. No duplicate shipment was created.');
-      } else {
-        setCurrentLabelActionFeedback('error', labelOpenResult.error);
-      }
-      return;
-    }
-
-    if (order.allocationStatus !== 'active') {
-      return;
-    }
-
-    if (!canMutateShipments) {
-      return;
-    }
-
-    if (shipmentExecution) {
-      if (shipmentExecution.shipmentStatus === 'failed') {
-        try {
-          setLabelActionFeedback(null);
-          const shipment = await retryShipmentLabelMutation(shipmentExecution.id);
-          if (!actionStillBelongsToCurrentSelection()) return;
-          if (shipment.labelUrl) {
-            const labelOpenResult = openShipmentLabel(shipment.labelUrl);
-            if (labelOpenResult.opened) {
-              setCurrentLabelActionFeedback('success', 'Shipment label created and opened.');
-            } else {
-              setCurrentLabelActionFeedback('warning', `Shipment request completed. ${labelOpenResult.error}`);
-            }
-          } else {
-            setCurrentLabelActionFeedback('warning', 'Shipment retry completed. Label is still processing.');
-          }
-          if (actionStillBelongsToCurrentSelection()) await orderDetailQuery.refetch();
-        } catch (mutationError) {
-          const message = mutationError instanceof Error ? mutationError.message : 'Shipment label could not be created.';
-          setCurrentLabelActionFeedback('error', message);
-        }
-        return;
-      }
-
-      setCurrentLabelActionFeedback('warning', 'Shipment exists, but the label is not available yet.');
-      return;
-    }
-
-    if (isIntegrationOutboundCreationBlocked(order)) return;
-    if (order.outboundMethodSnapshot === 'KARGONOMI' &&
-        (!verifiedOrderDetail || verifiedOrderDetail.id !== order.id ||
-          !verifiedOrderDetail.newOutboundEligibility ||
-          verifiedOrderDetail.newOutboundEligibility.evidence !== 'complete' ||
-          verifiedOrderDetail.newOutboundEligibility.assessment === 'unavailable')) return;
-
-    try {
-      setLabelActionFeedback(null);
-      const shipment = await createShipmentMutation(order.id);
-      if (!actionStillBelongsToCurrentSelection()) return;
-      if (shipment.labelUrl) {
-        const labelOpenResult = openShipmentLabel(shipment.labelUrl);
-        if (labelOpenResult.opened) {
-          setCurrentLabelActionFeedback('success', 'Shipment label created and opened.');
-        } else {
-          setCurrentLabelActionFeedback('warning', `Shipment request completed. ${labelOpenResult.error}`);
-        }
-      } else {
-        setCurrentLabelActionFeedback('warning', 'Shipment was created. Label is still processing.');
-      }
-      if (actionStillBelongsToCurrentSelection()) await orderDetailQuery.refetch();
-    } catch (mutationError) {
-      const message = mutationError instanceof Error ? mutationError.message : 'Shipment label could not be created.';
-      setCurrentLabelActionFeedback('error', message);
-    }
-  }
-
-  function getSmartLabelButtonText(shipmentExecution?: ShipmentExecution | null) {
-    if (isLabelActionPending) {
-      return 'Etiket oluşturuluyor...';
-    }
-    if (shipmentExecution?.labelUrl) {
-      return 'Etiketi yazdır';
-    }
-    if (shipmentExecution?.shipmentStatus === 'failed' || visibleLabelActionFeedback?.tone === 'error') {
-      return 'Tekrar dene';
-    }
-    return 'Kargo etiketi yazdır';
-  }
-
   return (
     <>
     <section className="op-page orders-control-center orders-enterprise-workspace">
@@ -1056,7 +733,17 @@ export function OrdersPage() {
                 columns={['Order', 'Status', 'Tracking', 'Value', 'Updated', 'Actions']}
                 className="orders-op-table orders-op-table-v3"
               >
-                {isError && !orders ? (
+                {hasRequestedOrderTarget && ordersMissingVendorContext ? (
+                  <OperationalTableRow><EmptyStatePanel title="Select vendor" description="Choose a vendor context before opening the linked order." /></OperationalTableRow>
+                ) : hasRequestedOrderTarget && ordersWaitingForVendorContext ? (
+                  <TableSkeletonRows columns={6} rows={3} />
+                ) : hasRequestedOrderTarget && linkedTargetState === 'error' ? (
+                  <OperationalTableRow><SectionErrorRetry title="Linked order unavailable" description="The linked order could not be loaded." onRetry={() => setLinkedTargetRetry((value) => value + 1)} /></OperationalTableRow>
+                ) : hasRequestedOrderTarget && linkedTargetState === 'unavailable' ? (
+                  <OperationalTableRow><EmptyStatePanel title="Linked order unavailable" description="The linked order is not available in the current vendor scope." /></OperationalTableRow>
+                ) : hasRequestedOrderTarget ? (
+                  <TableSkeletonRows columns={6} rows={3} />
+                ) : isError && !orders ? (
                   <OperationalTableRow>
                     <SectionErrorRetry
                       title="Orders unavailable"
@@ -1094,7 +781,6 @@ export function OrdersPage() {
                     canMutate: canMutateShipments, restricted: vendorRestricted, vendorId: currentVendor.vendorId,
                   });
                   const rowState = rowShipmentState[order.id];
-                  const panelBusyForRow = selectedOrderSummary?.id === order.id && isLabelActionPending;
                   const lifecyclePrimary = getLifecyclePrimaryLabel(order);
                   const shippingOperational = getShippingOperationalLabel(order);
                   const visibleShippingHelper = shippingOperational.helper
@@ -1108,8 +794,6 @@ export function OrdersPage() {
                   return (
                     <OperationalTableRow
                       key={order.id}
-                      selected={selectedOrderSummary?.id === order.id}
-                      onSelect={() => setSelectedOrderTarget({ vendorId: currentVendor.vendorId, id: order.id })}
                     >
                       <span className="orders-table-order-cell">
                         <strong>{formatShopifyOrderNumber(order.sourceShopifyOrderNumber)}</strong>
@@ -1133,11 +817,11 @@ export function OrdersPage() {
                         </strong>
                       </span>
                       <OperationalActionGroup>
-                        <span className="orders-row-actions" onClick={(event) => event.stopPropagation()}>
+                        <span className="orders-row-actions">
                           {rowState?.missingFields?.length && directShipmentAction !== 'open' ? (
                             <Link className="button orders-row-shipment-action orders-row-shipment-secondary"
                               to={`/orders/${order.id}`}
-                              state={{ shipmentContinuation: {
+                              state={{ ...listContextState, shipmentContinuation: {
                                 allocationId: order.id, vendorId: currentVendor.vendorId,
                                 transitionId: readSessionTransition()?.id ?? null,
                                 fields: rowState.missingFields,
@@ -1147,13 +831,13 @@ export function OrdersPage() {
                           ) : directShipmentAction !== 'none' ? (
                             <button type="button"
                               className={`button orders-row-shipment-action ${directShipmentAction === 'create' ? 'orders-row-shipment-primary' : 'orders-row-shipment-secondary'}`}
-                              disabled={Boolean(rowState?.pending) || panelBusyForRow}
+                              disabled={Boolean(rowState?.pending)}
                               aria-label={`${directShipmentAction === 'create' ? 'Create Label' : 'Open Label'} for ${formatShopifyOrderNumber(order.sourceShopifyOrderNumber)}`}
                               onClick={() => void handleDirectShipmentAction(order, directShipmentAction)}>
                               {rowState?.pending ? 'Working...' : directShipmentAction === 'create' ? 'Create Label' : 'Open Label'}
                             </button>
                           ) : null}
-                        <Link className="button orders-row-detail-action" to={`/orders/${order.id}`} onClick={(event) => event.stopPropagation()}>
+                        <Link className="button orders-row-detail-action" to={`/orders/${order.id}`} state={listContextState}>
                           Open detail
                         </Link>
                         {rowState?.message ? <small className={`orders-row-shipment-feedback orders-row-shipment-${rowState.tone ?? 'warning'}`} role="status">{rowState.message}</small> : null}
@@ -1163,7 +847,7 @@ export function OrdersPage() {
                   );
                 })}
               </OperationalTable>
-              {!ordersWaitingForVendorContext && !ordersMissingVendorContext && !isError && !isLoading ? (
+              {!hasRequestedOrderTarget && !ordersWaitingForVendorContext && !ordersMissingVendorContext && !isError && !isLoading ? (
                 <nav aria-label="Orders pages">
                   <button type="button" disabled={page === 0} onClick={() => setPageState({ scope: pageScope, page: page - 1 })}>Previous</button>
                   <span>Page {page + 1} · {visibleOrders.length} {visibleOrders.length === 1 ? 'order' : 'orders'} on this page</span>
@@ -1173,506 +857,11 @@ export function OrdersPage() {
             </div>
           </div>
 
-          <SideDetailPanel
-            eyebrow={
-              selectedOrder
-                ? currentUser?.role === 'vendor'
-                  ? undefined
-                  : currentVendor.vendorName
-                : 'Order detail'
-            }
-            title={selectedOrder ? formatShopifyOrderNumber(selectedOrder.sourceShopifyOrderNumber) : 'No order selected'}
-            action={selectedOrder ? <Link className="button button-secondary" to={`/orders/${selectedOrder.id}`}>View details</Link> : null}
-          >
-          {selectedOrder ? (
-            (() => {
-              const operationalStory = getOperationalStory(selectedOrder);
-              const vendorBlockedStory = getVendorBlockedOperationalStory(selectedOrder);
-              const hideVendorBlockedSidebarGuidance = currentUser?.role === 'vendor' && vendorBlockedStory !== null;
-              const hasCanonicalTerminalStory = operationalStory.state !== 'active_or_unknown';
-              const shippingOperational = getShippingOperationalLabel(selectedOrder);
-              const shopifyFulfillmentState = getShopifyFulfillmentRailLabel(selectedOrder);
-              const shopifyDeliverySyncStatus = selectedOrder.shippingStatus === 'Delivered'
-                ? (selectedOrder as OrderDetail).shopifyDeliverySync?.status
-                : null;
-              const shopifyDeliverySyncLabel = shopifyDeliverySyncStatus === 'confirmed'
-                ? 'Shopify delivery synced'
-                : shopifyDeliverySyncStatus === 'pending'
-                  ? 'Shopify delivery sync pending'
-                  : isAdmin && shopifyDeliverySyncStatus === 'rejected'
-                    ? 'Shopify delivery sync failed'
-                    : isAdmin && shopifyDeliverySyncStatus === 'outcome_unknown'
-                      ? 'Shopify delivery sync needs verification'
-                  : null;
-              const shopifyDeliverySyncWarningTone = isAdmin && !hasCanonicalTerminalStory && shopifyDeliverySyncStatus === 'rejected'
-                ? 'danger'
-                : isAdmin && !hasCanonicalTerminalStory && shopifyDeliverySyncStatus === 'outcome_unknown'
-                  ? 'warning'
-                  : null;
-              const statusStripTone = shopifyDeliverySyncWarningTone === 'danger'
-                ? 'blocked'
-                : shopifyDeliverySyncWarningTone === 'warning'
-                  ? 'pending'
-                  : shippingOperational.tone;
-              const shipmentExecution = (selectedOrder as OrderDetail).shipmentExecution;
-              const trackingLabel = hasCanonicalTerminalStory
-                ? operationalStory.shippingLabel === 'Unavailable' ? '—' : operationalStory.shippingLabel
-                : selectedOrder.trackingNumber
-                  ? selectedOrder.trackingNumber
-                  : shipmentExecution?.trackingNumber ?? '—';
-              const trackingUrl = selectedOrder.trackingUrl ?? shipmentExecution?.trackingUrl ?? null;
-              const labelUrl = shipmentExecution?.labelUrl ?? null;
-              const workflowGuidance = getOrderWorkflowAction({
-                allocationStatus: selectedOrder.allocationStatus,
-                shippingStatus: selectedOrder.shippingStatus,
-                fulfillmentStatus: selectedOrder.fulfillmentStatus,
-                trackingNumber: selectedOrder.trackingNumber ?? shipmentExecution?.trackingNumber,
-                carrier: selectedOrder.carrier ?? shipmentExecution?.provider,
-                hasShipment: Boolean(shipmentExecution),
-                hasLabel: Boolean(labelUrl),
-              });
-              const railGuidance = hasCanonicalTerminalStory
-                ? {
-                    actionLabel: operationalStory.nextActionLabel,
-                    description: vendorBlockedStory?.nextActionDescription ?? 'This allocation has no shipment action available.',
-                    tone: operationalStory.resolvedByRefund ? 'success' as const : 'warning' as const,
-                  }
-                : !shipmentExecution && isIntegrationOutboundCreationBlocked(selectedOrder)
-                  ? getOrderWorkflowAction({})
-                  : workflowGuidance;
-              const outboundCreationBlocked = !shipmentExecution && isIntegrationOutboundCreationBlocked(selectedOrder);
-              const awaitingCreationEvidence = !shipmentExecution && selectedOrder.outboundMethodSnapshot === 'KARGONOMI' &&
-                (!verifiedOrderDetail?.newOutboundEligibility ||
-                  verifiedOrderDetail.newOutboundEligibility.evidence !== 'complete');
-              const trackingCreationBlocked = !shipmentExecution &&
-                verifiedOrderDetail?.newOutboundEligibility?.reasonCode === 'TRACKING_PAIR_PRESENT';
-              const smartLabelDisabled =
-                activeRowActionsRef.current.has(selectedOrder.id) ||
-                outboundCreationBlocked ||
-                awaitingCreationEvidence ||
-                trackingCreationBlocked ||
-                vendorRestricted ||
-                isLabelActionPending ||
-                (!labelUrl && selectedOrder.allocationStatus !== 'active') ||
-                Boolean(shipmentExecution && !shipmentExecution.labelUrl && shipmentExecution.shipmentStatus !== 'failed');
-              const warehouseId = shipmentExecution?.warehouseId ?? '—';
-              const lastUpdate = selectedOrder.shipmentUpdatedAt ?? shipmentExecution?.lastProviderResponseAt ?? selectedOrder.fulfilledAt ?? selectedOrder.date;
-              const orderSnapshot = (selectedOrder as OrderDetail).orderSnapshot ?? null;
-              const allocationFinanceSummary = (selectedOrder as OrderDetail).allocationFinanceSummary;
-              const shouldHideNegativeRefundEstimate =
-                allocationFinanceSummary?.primaryPayable?.type === 'estimated' &&
-                allocationFinanceSummary.settlementStatus === 'partially_refunded' &&
-                Number(allocationFinanceSummary.primaryPayable.amount) < 0;
-              const snapshotCurrency = getSnapshotCurrency(selectedOrder);
-              const operationalStatusLabel = hasCanonicalTerminalStory ? operationalStory.primaryLabel : safeStatusLabel(selectedOrder.allocationStatus);
-              const operationalStatusTone = hasCanonicalTerminalStory
-                ? (operationalStory.state === 'shopify_order_cancelled' ? 'neutral' : operationalStory.resolvedByRefund ? 'success' : 'warning')
-                : getStatusTone(selectedOrder.allocationStatus);
-              const paymentStatusLabel = hasCanonicalTerminalStory
-                ? operationalStory.financeLabel
-                : formatSnapshotValue(orderSnapshot?.financialStatus);
-              const statusStripCopy = vendorBlockedStory?.adminActionCopy ?? (hasCanonicalTerminalStory ? operationalStory.secondaryLabel : shippingOperational.label);
-              const vendorStatusStripCopy = getVendorSafeOrderPanelCopy(statusStripCopy);
-              const railGuidanceDescription = isAdmin
-                ? railGuidance.description
-                : getVendorSafeOrderPanelCopy(railGuidance.description) ?? railGuidance.description;
-              const railGuidanceActionLabel = !isAdmin && railGuidance.actionLabel === 'Review allocation'
-                ? 'Review order'
-                : railGuidance.actionLabel;
-              const showRailGuidance =
-                !hideVendorBlockedSidebarGuidance &&
-                (currentUser?.role !== 'vendor' || !VENDOR_ACTIONLESS_GUIDANCE_LABELS.has(railGuidanceActionLabel));
-              const fulfillmentRailValue = hasCanonicalTerminalStory
-                ? operationalStory.fulfillmentLabel
-                : selectedOrder.fulfillmentStatus;
-              const timelineItems: Array<{ label: string; at?: string | null; detail?: string }> = [
-                { label: 'Order received', at: formatDate(selectedOrder.date) },
-              ];
-              if (hasCanonicalTerminalStory) {
-                const vendorBlockedAt = getLatestVendorBlockedAt(
-                  selectedOrder.allocationStatus,
-                  safeArray((selectedOrder as OrderDetail).assignmentHistory),
-                );
-                operationalStory.timelineEvents.forEach((event) => {
-                  timelineItems.push({
-                    label: isAdmin ? event.label : getVendorSafeOrderPanelCopy(event.label) ?? event.label,
-                    detail: isAdmin ? event.detail : getVendorSafeOrderPanelCopy(event.detail) ?? undefined,
-                    at: vendorBlockedAt ? formatDate(vendorBlockedAt) : undefined,
-                  });
-                });
-              }
-              if (!hasCanonicalTerminalStory && selectedOrder.shipmentCreatedAt) {
-                timelineItems.push({ label: 'Shipment created', at: formatDate(selectedOrder.shipmentCreatedAt) });
-              }
-              if (!hasCanonicalTerminalStory && selectedOrder.trackingNumber) {
-                timelineItems.push({ label: 'Tracking assigned', detail: getTrackingLabel(selectedOrder) });
-              }
-              if (!hasCanonicalTerminalStory && (shopifyFulfillmentState === 'Synced' || selectedOrder.fulfilledAt)) {
-                timelineItems.push({
-                  label: 'Fulfillment synced',
-                  at: selectedOrder.fulfilledAt ? formatDate(selectedOrder.fulfilledAt) : undefined,
-                  detail: shopifyFulfillmentState,
-                });
-              }
-
-              return (
-            <>
-              <div className="orders-detail-rail-header">
-                <div
-                  className={`orders-status-axis-grid${isAdmin && !hasCanonicalTerminalStory ? ' orders-status-axis-grid-single' : ''}`}
-                  aria-label="Order status axes"
-                >
-                  <div className="orders-status-axis">
-                    <span>Operational Status</span>
-                    <StatusBadge tone={operationalStatusTone}>{operationalStatusLabel}</StatusBadge>
-                  </div>
-                  {isAdmin ? (
-                    hasCanonicalTerminalStory ? (
-                      <div className="orders-status-axis">
-                        <span>Finance projection</span>
-                        <StatusBadge tone={getPaymentStatusTone(operationalStory.financeLabel)}>{operationalStory.financeLabel}</StatusBadge>
-                      </div>
-                    ) : null
-                  ) : (
-                    <div className="orders-status-axis">
-                      <span>Payment Status</span>
-                      <StatusBadge tone={getPaymentStatusTone(paymentStatusLabel)}>{paymentStatusLabel}</StatusBadge>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {!hideVendorBlockedSidebarGuidance ? (
-                <div className={`orders-detail-status-strip orders-detail-status-${statusStripTone}`}>
-                  <strong>{vendorBlockedStory?.adminActionTitle ?? (hasCanonicalTerminalStory ? operationalStory.primaryLabel : selectedOrder.shippingStatus)}</strong>
-                  {isAdmin && vendorBlockedStory ? null : selectedOrder.shippingStatus === 'Delivered' && !hasCanonicalTerminalStory ? null : <span>{isAdmin ? statusStripCopy : vendorStatusStripCopy}</span>}
-                  {!hasCanonicalTerminalStory && shopifyDeliverySyncLabel ? (
-                    shopifyDeliverySyncWarningTone
-                      ? <StatusBadge tone={shopifyDeliverySyncWarningTone}>{shopifyDeliverySyncLabel}</StatusBadge>
-                      : <span>{shopifyDeliverySyncLabel}</span>
-                  ) : null}
-                  {isAdmin && !hasCanonicalTerminalStory && selectedOrder.shippingStatus !== 'Delivered' ? <span>Fulfillment sync {shopifyFulfillmentState?.toLowerCase() ?? 'unknown'}</span> : null}
-                </div>
-              ) : null}
-
-              {!isAdmin && showRailGuidance ? (
-                <WorkflowActionGuidance
-                  actionLabel={railGuidanceActionLabel}
-                  description={railGuidanceDescription}
-                  tone={railGuidance.tone}
-                />
-              ) : null}
-
-              {operationalStory.actionVisibility.canCreateShipment && (canMutateShipments || Boolean(labelUrl)) ? (
-                <section className="orders-smart-label-card" aria-label="Smart label action">
-                  <button
-                    type="button"
-                    className="orders-smart-label-button"
-                    disabled={smartLabelDisabled}
-                    title={outboundCreationBlocked ? integrationOutboundCreationMessage : vendorRestricted ? RESTRICTED_SMART_LABEL_MESSAGE : trackingCreationBlocked ? 'Existing carrier and tracking number prevent a new shipment.' : undefined}
-                    onClick={() => void handleSmartLabelAction(selectedOrder)}
-                  >
-                    <span className="orders-smart-label-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24">
-                        <path d="M7 8V4h10v4" />
-                        <path d="M7 17H5a2 2 0 0 1-2-2v-4a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v4a2 2 0 0 1-2 2h-2" />
-                        <path d="M7 14h10v6H7z" />
-                        <path d="M17 11h.01" />
-                      </svg>
-                    </span>
-                    <span>
-                      <strong>{getSmartLabelButtonText(shipmentExecution)}</strong>
-                      <small>
-                        {outboundCreationBlocked ? integrationOutboundCreationMessage : trackingCreationBlocked
-                          ? 'Existing carrier and tracking number prevent a new shipment.'
-                          : awaitingCreationEvidence ? 'Checking existing shipment evidence...'
-                          : labelUrl
-                          ? vendorRestricted
-                            ? RESTRICTED_SMART_LABEL_MESSAGE
-                            : 'Open existing label without creating a duplicate.'
-                          : shipmentExecution
-                            ? vendorRestricted
-                              ? RESTRICTED_SMART_LABEL_MESSAGE
-                              : 'Shipment exists. Label availability is controlled by the provider.'
-                            : vendorRestricted
-                              ? RESTRICTED_SMART_LABEL_MESSAGE
-                              : 'Create shipment and open label when available.'}
-                      </small>
-                    </span>
-                    <span className="orders-smart-label-arrow" aria-hidden="true">›</span>
-                  </button>
-                  {visibleLabelActionFeedback ? (
-                    <p className={`orders-smart-label-feedback orders-smart-label-${visibleLabelActionFeedback.tone}`}>
-                      {visibleLabelActionFeedback.message}
-                    </p>
-                  ) : null}
-                </section>
-              ) : null}
-
-              <section className="orders-detail-card">
-                <h4>{isAdmin ? 'Fulfillment and shipping' : 'Shipment'}</h4>
-                <div className="orders-rail-summary-list">
-                  <div>
-                    <span>{isAdmin ? 'Provider' : 'Carrier'}</span>
-                    <strong>{getRailProviderLabel(selectedOrder)}</strong>
-                  </div>
-                  <div>
-                    <span>Tracking</span>
-                    <strong>{!hasCanonicalTerminalStory && trackingUrl ? <a className="inline-link" href={trackingUrl}>Open tracking</a> : trackingLabel}</strong>
-                  </div>
-                  <div>
-                    <span>{isAdmin ? 'Fulfillment sync' : 'Shipment status'}</span>
-                    <strong>{isAdmin ? shopifyFulfillmentState : fulfillmentRailValue}</strong>
-                  </div>
-                  <div>
-                    <span>{isAdmin ? 'Label' : 'Shipping label'}</span>
-                    <strong>
-                      {operationalStory.actionVisibility.canCreateShipment && labelUrl ? (
-                        <button
-                          type="button"
-                          className="inline-link inline-button-link"
-                          onClick={() => void handleSmartLabelAction(selectedOrder)}
-                        >
-                          Open label
-                        </button>
-                      ) : (
-                        operationalStory.shippingLabel
-                      )}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>Last update</span>
-                    <strong>{formatDate(lastUpdate)}</strong>
-                  </div>
-                </div>
-              </section>
-
-              {isAdmin && allocationFinanceSummary ? (
-                <section className="orders-detail-card" aria-label="Financial summary">
-                  <h4>Financial summary</h4>
-                  {allocationFinanceSummary.available ? (
-                    <div className="orders-rail-summary-list">
-                      <div>
-                        <span>Product value</span>
-                        <strong>{formatAllocationFinanceAmount(allocationFinanceSummary.productValue)}</strong>
-                      </div>
-                      <div>
-                        <span>Commission</span>
-                        <strong>{formatAllocationFinanceAmount(allocationFinanceSummary.commission)}</strong>
-                      </div>
-                      <div>
-                        <span>Commission VAT</span>
-                        <strong>{formatAllocationFinanceAmount(allocationFinanceSummary.commissionVat)}</strong>
-                      </div>
-                      <div>
-                        <span>Shipping deduction</span>
-                        <strong>{formatAllocationFinanceAmount(allocationFinanceSummary.shippingDeduction)}</strong>
-                      </div>
-                      {allocationFinanceSummary.primaryPayable && !shouldHideNegativeRefundEstimate ? (
-                        <div className="orders-financial-primary">
-                          <span>{getAllocationPrimaryPayableLabel(allocationFinanceSummary.primaryPayable.type)}</span>
-                          <strong>{formatAllocationFinanceAmount(allocationFinanceSummary.primaryPayable.amount)}</strong>
-                        </div>
-                      ) : null}
-                      <div>
-                        <span>Settlement</span>
-                        <strong>
-                          {allocationFinanceSummary.settlementStatus === 'partially_refunded'
-                            ? 'Refund recorded'
-                            : safeStatusLabel(allocationFinanceSummary.settlementStatus, 'Not available')}
-                        </strong>
-                      </div>
-                      <div>
-                        <span>Payout</span>
-                        <strong>{getAllocationPayoutStatusLabel(allocationFinanceSummary.payoutStatus)}</strong>
-                      </div>
-                      {allocationFinanceSummary.paidAt ? (
-                        <div>
-                          <span>Paid at</span>
-                          <strong>{formatDate(allocationFinanceSummary.paidAt)}</strong>
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <p className="page-description">Finance data unavailable. Requires review.</p>
-                  )}
-                </section>
-              ) : null}
-
-              {isAdmin ? (
-                <section className="orders-detail-card" aria-label="Shopify order snapshot">
-                  <h4>Shopify order snapshot</h4>
-                  <div className="orders-rail-summary-list">
-                    <div>
-                      <span>Shopify financial status</span>
-                      <strong>{safeStatusLabel(orderSnapshot?.financialStatus, '—')}</strong>
-                    </div>
-                    <div>
-                      <span>Vendor integration</span>
-                      <strong>{hasCanonicalTerminalStory ? '—' : formatSnapshotValue(orderSnapshot?.vendorIntegrationStatus)}</strong>
-                    </div>
-                    {orderSnapshot?.vendorIntegrationTrackingUrl ? (
-                      <div>
-                        <span>External shipment</span>
-                        <strong>
-                          <a className="inline-link" href={orderSnapshot.vendorIntegrationTrackingUrl} target="_blank" rel="noreferrer">
-                            Open external tracking
-                          </a>
-                        </strong>
-                      </div>
-                    ) : null}
-                    {orderSnapshot?.vendorIntegrationShippedAt ? (
-                      <div>
-                        <span>External shipped at</span>
-                        <strong>{formatDate(orderSnapshot.vendorIntegrationShippedAt)}</strong>
-                      </div>
-                    ) : null}
-                  </div>
-                </section>
-              ) : null}
-
-              {isAdmin && orderSnapshot?.vendorInvoiceNumber ? (
-                <section className="orders-detail-card" aria-label="Vendor invoice">
-                  <h4>Vendor Invoice</h4>
-                  <div className="orders-rail-summary-list">
-                    <div>
-                      <span>Invoice Number</span>
-                      <strong>{orderSnapshot.vendorInvoiceNumber}</strong>
-                    </div>
-                    <div>
-                      <span>Invoice Date</span>
-                      <strong>{orderSnapshot.vendorInvoiceDate ?? '—'}</strong>
-                    </div>
-                    <div>
-                      <span>Invoice Amount</span>
-                      <strong>{formatSnapshotAmount(orderSnapshot.vendorInvoiceAmount, snapshotCurrency)}</strong>
-                    </div>
-                    <div>
-                      <span>Received At</span>
-                      <strong>{orderSnapshot.vendorInvoiceReceivedAt ? formatDate(orderSnapshot.vendorInvoiceReceivedAt) : '—'}</strong>
-                    </div>
-                    {orderSnapshot.vendorInvoiceUrl ? (
-                      <div>
-                        <span>Invoice URL</span>
-                        <strong>
-                          <a className="inline-link" href={orderSnapshot.vendorInvoiceUrl} target="_blank" rel="noreferrer">
-                            Open invoice
-                          </a>
-                        </strong>
-                      </div>
-                    ) : null}
-                  </div>
-                </section>
-              ) : null}
-
-              <section className="orders-detail-card">
-                <h4>{isAdmin ? 'Line items' : 'Items'}</h4>
-                {(selectedOrder as OrderDetail).lineItems?.length ? (
-                  <div className="order-detail-items">
-                    {safeArray((selectedOrder as OrderDetail).lineItems).map((item) => (
-                      <article key={item.id} className="order-detail-item">
-                        <ProductImagePreview
-                          imageUrl={item.imageUrl}
-                          fallbackLabel={getItemInitials(item.name || item.sku || 'Item')}
-                          alt={getLineItemImageAlt(item)}
-                          title={item.name || item.sku || 'Product image'}
-                          subtitle={[item.sku, item.variantTitle].filter(Boolean).join(' · ')}
-                          size="compact"
-                        />
-                        <div className="order-detail-item-copy">
-                          <strong>{item.name}</strong>
-                          <small>{item.sku} · {item.variantTitle}</small>
-                          {isAdmin ? (
-                            <small>
-                              {[
-                                `VAT ${formatVatRate(item.vatRate)}`,
-                                item.lineTaxAmount ? `VAT amount ${formatSnapshotAmount(item.lineTaxAmount, snapshotCurrency)}` : null,
-                                `Unit price incl. VAT ${formatSnapshotAmount(item.unitPriceVatIncluded, snapshotCurrency)}`,
-                                `Line total incl. VAT ${formatSnapshotAmount(item.lineTotalVatIncluded, snapshotCurrency)}`,
-                              ].filter(Boolean).join(' · ')}
-                            </small>
-                          ) : null}
-                        </div>
-                        <div className="return-detail-item-meta">
-                          <span>Qty {item.quantity}</span>
-                          <span>{item.price}</span>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="page-description">No line items synced.</p>
-                )}
-              </section>
-
-              <section className="orders-detail-card">
-                <h4>{isAdmin ? 'Operational timeline' : 'Order activity'}</h4>
-                <TimelineBlock items={timelineItems} />
-              </section>
-
-              {isAdmin ? (
-                <details className="orders-detail-card orders-rail-diagnostics">
-                  <summary>Internal metadata</summary>
-                  <div className="orders-rail-summary-list">
-                    <div>
-                      <span>Allocation</span>
-                      <strong>{selectedOrder.id}</strong>
-                    </div>
-                    <div>
-                      <span>Shopify ID</span>
-                      <strong>{selectedOrder.sourceShopifyOrderId}</strong>
-                    </div>
-                    <div>
-                      <span>Customer scope</span>
-                      <strong>{getCustomerLabel(selectedOrder.customer)}</strong>
-                    </div>
-                    <div>
-                      <span>Warehouse</span>
-                      <strong>{warehouseId}</strong>
-                    </div>
-                    <div>
-                      <span>Source</span>
-                      <strong>{selectedOrder.channel}</strong>
-                    </div>
-                    <div>
-                      <span>Tracking source</span>
-                      <strong>{getTrackingLabel(selectedOrder)}</strong>
-                    </div>
-                  </div>
-                </details>
-              ) : null}
-            </>
-              );
-            })()
-          ) : ordersMissingVendorContext ? (
-            <EmptyStatePanel
-              title="Select vendor"
-              description="Order detail requires a selected vendor context."
-            />
-          ) : ordersWaitingForVendorContext ? (
-            <EmptyStatePanel
-              title="Waiting for vendor context"
-              description="Order detail will be available after the authenticated vendor scope is ready."
-            />
-          ) : isLoading ? (
-            <SectionSkeleton title="Loading order detail" description="Order detail will hydrate after the orders list loads." />
-          ) : (
-            <EmptyStatePanel
-              title={hasRequestedOrderTarget ? 'Linked order unavailable' : 'Select an order'}
-              description={
-                hasRequestedOrderTarget
-                  ? 'The linked order is not available in the current vendor scope.'
-                  : 'Choose an order to inspect allocation, fulfillment, and tracking context.'
-              }
-            />
-          )}
-          </SideDetailPanel>
         </div>
 
       </div>
     </section>
 
-    {message ? <ActionFeedback tone={tone} message={message} /> : null}
     </>
   );
 }

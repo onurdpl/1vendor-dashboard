@@ -37,6 +37,61 @@ async function chooseWorkspaceVendor(page: Page, vendorId: string) {
 }
 
 test.describe('operational browser smoke', () => {
+  test('Orders uses a full-width six-column table and only Open detail navigates', async ({ page }, testInfo) => {
+    await login(page);
+    await page.setViewportSize({ width: 1680, height: 1000 });
+    await page.goto('/orders');
+    const table = page.locator('.orders-op-table');
+    await expect(table.getByRole('columnheader')).toHaveCount(6);
+    await expect(page.locator('.orders-control-center .op-side-panel')).toHaveCount(0);
+    const row = table.getByRole('row').filter({ hasText: '#1002' });
+    await expect(row).toBeVisible();
+    await row.getByText('#1002').click();
+    await expect(page).toHaveURL(/\/orders$/);
+    await row.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/orders$/);
+    await page.screenshot({ path: testInfo.outputPath('i10b-desktop-orders.png'), fullPage: true });
+    const gridWidth = await page.locator('.orders-workspace-grid').evaluate((element) => element.getBoundingClientRect().width);
+    const tableWidth = await table.evaluate((element) => element.getBoundingClientRect().width);
+    expect(tableWidth).toBeGreaterThan(gridWidth * 0.9);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await table.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    await expect(row.getByRole('link', { name: 'Open detail' })).toBeVisible();
+    await row.getByRole('link', { name: 'Open detail' }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('i10b-narrow-orders.png'), fullPage: true });
+    await row.getByRole('link', { name: 'Open detail' }).click();
+    await expect(page).toHaveURL(/\/orders\/ORD-A-1002$/);
+  });
+
+  test('Orders restores list search through Detail back and browser history', async ({ page }) => {
+    await login(page);
+    await page.goto('/orders');
+    const search = page.getByPlaceholder('Search order, customer, tracking, carrier...');
+    await search.fill('1002');
+    await expect(page.locator('.orders-op-table .op-table-row').filter({ hasText: '#1002' })).toBeVisible();
+    await page.getByRole('link', { name: 'Open detail' }).click();
+    await expect(page).toHaveURL(/\/orders\/ORD-A-1002$/);
+    await page.getByRole('link', { name: 'Back to orders' }).click();
+    await expect(search).toHaveValue('1002');
+    await page.getByRole('link', { name: 'Open detail' }).click();
+    await page.goBack();
+    await expect(search).toHaveValue('1002');
+    await page.goForward();
+    await expect(page).toHaveURL(/\/orders\/ORD-A-1002$/);
+  });
+
+  test('Orders preserves the workflow tab on explicit Detail return', async ({ page }) => {
+    await login(page);
+    await page.goto('/orders?workflow=awaiting-shipment');
+    const tabs = page.getByLabel('Orders workflow tabs');
+    await expect(tabs.getByRole('button', { name: /Ready to ship/ })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('link', { name: 'Open detail' }).first().click();
+    await page.getByRole('link', { name: 'Back to orders' }).click();
+    await expect(page).toHaveURL(/\/orders\?workflow=awaiting-shipment$/);
+    await expect(tabs.getByRole('button', { name: /Ready to ship/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('login loads dashboard without an unauthorized flash', async ({ page }) => {
     await login(page);
 
@@ -47,7 +102,7 @@ test.describe('operational browser smoke', () => {
     await expectNoOperationalAuthError(page);
   });
 
-  test('finance linked order opens the matching orders workspace selection', async ({ page }) => {
+  test('finance linked order opens the matching Order Detail directly', async ({ page }) => {
     await login(page);
     await page.goto('/finance');
 
@@ -59,9 +114,8 @@ test.describe('operational browser smoke', () => {
     await expect(linkedOrder).toBeVisible();
     await linkedOrder.click();
 
-    await expect(page).toHaveURL(/\/orders(?:\?|$)/);
-    await expect(page.getByRole('heading', { name: 'Orders' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '#1001', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/orders\/ORD-A-1001$/);
+    await expect(page.getByRole('heading', { name: 'Order #1001' })).toBeVisible();
     await expect(page.getByText('Linked order unavailable')).toHaveCount(0);
   });
 
@@ -81,8 +135,7 @@ test.describe('operational browser smoke', () => {
     await login(page, 'vendor-b@demo.com');
     await page.goto('/orders?order=2001');
 
-    await expect(page.getByRole('heading', { name: '#2001', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'View details' }).click();
+    await expect(page).toHaveURL(/\/orders\/ORD-B-2001$/);
     await expect(page.getByRole('heading', { name: 'Order #2001' })).toBeVisible();
     await page.getByRole('button', { name: 'Create shipment' }).click();
 
@@ -136,26 +189,25 @@ test.describe('operational browser smoke', () => {
 
   test('admin vendor switch refreshes operations without stale selected rows', async ({ page }) => {
     await login(page);
-    await page.goto('/orders?order=1001');
-
-    await expect(page.getByRole('heading', { name: '#1001', exact: true })).toBeVisible();
+    await page.goto('/orders');
+    await expect(page.locator('.orders-op-table .op-table-row').filter({ hasText: '#1001' })).toBeVisible();
     await page.getByRole('button', { name: /Demo Vendor A Admin view/ }).click();
     await chooseWorkspaceVendor(page, 'demo-vendor-b');
 
     await expect(page.getByRole('button', { name: /Demo Vendor B Admin view/ })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '#1001', exact: true })).toBeVisible();
+    await expect(page.locator('.orders-op-table .op-table-row').filter({ hasText: '#2001' })).toBeVisible();
     await page.goto('/orders?order=1002');
 
     await expect(page.getByText('Linked order unavailable')).toBeVisible();
     await expect(page.getByRole('heading', { name: '#1002', exact: true })).toHaveCount(0);
   });
 
-  test('Orders list and embedded detail hide Vendor A while Vendor B is delayed', async ({ page }) => {
+  test('Orders list hides Vendor A while Vendor B is delayed', async ({ page }) => {
     await login(page);
     await page.goto('/orders');
     const rows = page.locator('.orders-op-table .op-table-row');
     await expect(rows.filter({ hasText: '#1002' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'View details' })).toHaveAttribute('href', /ORD-A-/);
+    await expect(rows.filter({ hasText: '#1002' }).getByRole('link', { name: 'Open detail' })).toHaveAttribute('href', /ORD-A-/);
     await page.addScriptTag({ type: 'module', content: `
       import { runtimeServices } from '/src/services/runtime-services.ts';
       const original = runtimeServices.orders.list;
@@ -171,11 +223,11 @@ test.describe('operational browser smoke', () => {
     await chooseWorkspaceVendor(page, 'demo-vendor-b');
     await page.waitForFunction(() => typeof (window as Window & { __releaseBug001Orders?: () => void }).__releaseBug001Orders === 'function');
     await expect(rows.filter({ hasText: '#1002' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'View details' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Open detail' })).toHaveCount(0);
     await page.evaluate(() => (window as Window & { __releaseBug001Orders?: () => void }).__releaseBug001Orders?.());
     await expect(rows.filter({ hasText: '#2001' })).toBeVisible();
     await expect(rows.filter({ hasText: '#1002' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'View details' })).toHaveAttribute('href', /ORD-B-/);
+    await expect(rows.filter({ hasText: '#2001' }).getByRole('link', { name: 'Open detail' })).toHaveAttribute('href', /ORD-B-/);
 
     if (!await page.getByRole('menu', { name: 'Account menu' }).isVisible()) {
       await page.getByRole('button', { name: /Demo Vendor B Admin view/ }).click();
@@ -249,7 +301,7 @@ test.describe('operational browser smoke', () => {
     await expect(returnRows.filter({ hasText: '#1002' })).toHaveCount(0);
     await expect(orderRows.filter({ hasText: '#2001' })).toBeVisible();
     await expect(returnRows.filter({ hasText: '#2002' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'View details' })).toHaveAttribute('href', /ORD-B-/);
+    await expect(orderRows.filter({ hasText: '#2001' }).getByRole('link', { name: 'Open detail' })).toHaveAttribute('href', /ORD-B-/);
     await expect(returnsTab.getByRole('link', { name: 'Review return' })).toHaveAttribute('href', /RET-B-/);
   });
 

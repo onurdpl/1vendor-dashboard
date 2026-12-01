@@ -56,6 +56,7 @@ import { formatShippingProviderName, formatTrackingCarrierLabel } from '../lib/s
 import { openShipmentLabel } from '../lib/shipmentLabelOpening';
 import { getApprovedNewOutboundAssessment, getMissingShipmentCustomerFields, SHIPMENT_CUSTOMER_FIELD_LABELS } from '../lib/shipmentActionPresentation';
 import { readSessionTransition } from '../lib/auth/sessionTransition';
+import { readOrdersListContext } from '../lib/ordersListContext';
 import { getOperationalStory, isIntegrationOutboundCreationBlocked, integrationOutboundCreationMessage } from '../lib/orderOperationalStory';
 import { canRejectOrder, canShowAllocationSplitRejectAction } from '../lib/rejectEligibility';
 import type {
@@ -1383,6 +1384,10 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
   const queryClient = useQueryClient();
   const currentUser = appReadiness.currentUser;
   const currentVendor = appReadiness.currentVendor;
+  const returnContext = readOrdersListContext(location.state, currentVendor.vendorId);
+  const backToOrders = returnContext?.workflow
+    ? `/orders?workflow=${encodeURIComponent(returnContext.workflow)}` : '/orders';
+  const backToOrdersState = returnContext ? { ordersListContext: returnContext } : undefined;
   const pageReadiness = getPageReadinessState(appReadiness, {
     requiresVendorContext: true,
     currentVendorId: currentVendor.vendorId,
@@ -3285,7 +3290,7 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
     return (
     <section className="order-detail-workspace order-detail-cockpit order-detail-dense" aria-label="Order detail render frame">
       <header className="order-detail-topbar">
-        <Link className="order-detail-back" to="/orders">
+        <Link className="order-detail-back" to={backToOrders} state={backToOrdersState}>
           Back to orders
         </Link>
         <div className="order-detail-title-row">
@@ -4394,7 +4399,7 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
   return (
     <section className="order-detail-workspace order-detail-cockpit order-detail-dense">
       <header className="order-detail-topbar">
-        <Link className="order-detail-back" to="/orders">
+        <Link className="order-detail-back" to={backToOrders} state={backToOrdersState}>
           Back to orders
         </Link>
         <div className="order-detail-title-row">

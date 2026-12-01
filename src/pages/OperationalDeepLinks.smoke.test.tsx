@@ -471,7 +471,7 @@ describe('operational deep-link smoke navigation', () => {
     expect(getFinanceDashboardMock).toHaveBeenCalledWith(expect.objectContaining({ vendorId }));
   });
 
-  it('navigates Finance linked Order to Orders workspace and selects the target order', async () => {
+  it('navigates Finance linked Order directly to the target allocation Detail', async () => {
     const user = userEvent.setup();
 
     renderOperationalRoutes(`/finance?ledgerId=${targetSaleFinanceRow.id}`);
@@ -485,6 +485,7 @@ describe('operational deep-link smoke navigation', () => {
     );
     await user.click(linkedOrder);
 
+    expect(await screen.findByRole('heading', { name: 'Order #1030' })).toBeInTheDocument();
     await waitFor(() => expect(getOrderMock).toHaveBeenCalledWith(targetOrder.id, expect.objectContaining({ vendorId })));
     expect((await screen.findAllByText('Target order customer')).length).toBeGreaterThan(0);
     expect(getOrderMock).not.toHaveBeenCalledWith(firstOrder.id, expect.objectContaining({ vendorId }));
