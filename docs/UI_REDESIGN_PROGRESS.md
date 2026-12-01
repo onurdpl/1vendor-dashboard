@@ -2210,7 +2210,10 @@ explicit correction submission, interrupted completion,
 the preserved panel and narrow layout. Headless Chromium emitted a PDF popup
 for a data label but did not render PDF content in the inspected popup; PDF
 content display outside this test environment remains unverified. Screenshots
-are stored outside the repository at `/private/tmp/sporgym-u6-i09b-screens/`.
+are written to Playwright's per-test `test-results/` output paths; the existing
+CI artifact upload retains its separate sanitized finance-browser evidence,
+not these I09 screenshots. The local mock browser inventory is 24/24 passing
+with zero failures, retries or skips after I09's nine tests were included.
 I09 remains pending exact-head CI and deployment acceptance. I10 still owns
 full panel-free parity, remaining U1/U5 acceptance, U7 navigation, U8 Back and
 filter/page restoration, U9 unavailable/denied/error/stale-response boundaries,

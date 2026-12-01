@@ -1,7 +1,5 @@
 import { expect, test, type Page } from './fixtures/browser-egress-guard';
 
-const screenshots = '/private/tmp/sporgym-u6-i09b-screens';
-
 async function loginVendor(page: Page) {
   await page.goto('/login');
   await page.getByLabel('Email').fill('vendor-b@demo.com');
@@ -53,7 +51,7 @@ async function installListFixture(page: Page, mode: 'create' | 'open' | 'missing
 }
 
 test.describe('I09 direct Orders actions with isolated browser fixtures', () => {
-  test('creates directly, retains panel, and shows equal stacked actions', async ({ page }) => {
+  test('creates directly, retains panel, and shows equal stacked actions', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1680, height: 1000 });
     await loginVendor(page);
     await installListFixture(page, 'create');
@@ -66,23 +64,23 @@ test.describe('I09 direct Orders actions with isolated browser fixtures', () => 
     const second = await actions.getByRole('link', { name: 'Open detail' }).boundingBox();
     expect(first?.width).toBe(second?.width);
     expect((first?.y ?? 0) < (second?.y ?? 0)).toBe(true);
-    await page.screenshot({ path: `${screenshots}/create-and-panel.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('create-and-panel.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await create.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: `${screenshots}/narrow-create.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('narrow-create.png'), fullPage: true });
     await page.setViewportSize({ width: 1680, height: 1000 });
     await create.click();
     await expect(page.getByText('Shipment was created. Label is still processing.')).toBeVisible();
-    await page.screenshot({ path: `${screenshots}/created-no-label.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('created-no-label.png'), fullPage: true });
   });
 
-  test('opens the exact existing label after an asynchronous Detail read', async ({ page }) => {
+  test('opens the exact existing label after an asynchronous Detail read', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1680, height: 1000 });
     await loginVendor(page);
     await installListFixture(page, 'open');
     const open = page.getByRole('button', { name: 'Open Label for #2001', exact: true });
     await expect(open).toBeVisible();
-    await page.screenshot({ path: `${screenshots}/open-label.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('open-label.png'), fullPage: true });
     const popupPromise = page.waitForEvent('popup');
     await open.click();
     const popup = await popupPromise;
@@ -156,14 +154,14 @@ test.describe('I09 direct Orders actions with isolated browser fixtures', () => 
     await expect(page.getByText('Shipment label opened.')).toHaveCount(0);
   });
 
-  test('continues missing fields in Detail and submits only after explicit correction', async ({ page }) => {
+  test('continues missing fields in Detail and submits only after explicit correction', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1680, height: 1000 });
     await loginVendor(page);
     await installListFixture(page, 'missing');
     await page.getByRole('button', { name: 'Create Label for #2001', exact: true }).click();
     const complete = page.getByRole('link', { name: 'Complete Details' });
     await expect(complete).toBeVisible();
-    await page.screenshot({ path: `${screenshots}/complete-details.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('complete-details.png'), fullPage: true });
     await page.evaluate(async () => {
       const services = (await import('/src/services/runtime-services.ts')).runtimeServices as any;
       const config = (await import('/src/config/runtime.ts')).runtimeConfig as any;
@@ -190,16 +188,16 @@ test.describe('I09 direct Orders actions with isolated browser fixtures', () => 
     await expect.poll(() => page.evaluate(() => (window as any).__i09DetailSubmissions)).toHaveLength(1);
   });
 
-  test('keeps older-backend evidence at Open detail and fits narrow overflow', async ({ page }) => {
+  test('keeps older-backend evidence at Open detail and fits narrow overflow', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1680, height: 1000 });
     await loginVendor(page);
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Orders', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Orders' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Create Label for/ })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Open detail' }).first()).toBeVisible();
-    await page.screenshot({ path: `${screenshots}/open-detail-only.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('open-detail-only.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('link', { name: 'Open detail' }).first().scrollIntoViewIfNeeded();
-    await page.screenshot({ path: `${screenshots}/narrow.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('narrow.png'), fullPage: true });
   });
 });
