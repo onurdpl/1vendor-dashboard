@@ -2174,3 +2174,48 @@ provider call, migration or deployment was performed.
 PR #111's I07C closure and Settlement Cancellation test recovery are merged
 into main. I08's reconciled head requires its own CI and review; I08 is not
 formally closed.
+
+## P04-U6-I09B — Direct Orders Smart Label actions (local implementation)
+
+At verified main `1e6aef344ddece9c33b9059acee0460f40552765`, the approved
+Orders Actions cell now stacks equal-width **Create Label** or **Open Label**
+above **Open detail**. A recognized missing-customer-field create error replaces
+the direct action with **Complete Details**, which opens the existing Order
+Detail correction form. The existing right panel and its actions remain for
+I10. The approved `#ef8320` primary color was retained with white text at the
+owner's direction; its measured 2.65:1 contrast is below the usual 4.5:1
+small-text target and remains an accessibility limitation.
+
+The small shared frontend presentation helper consumes I07's approved,
+complete new-outbound assessment and I08's loaded execution evidence. Missing
+or older-backend evidence yields no direct create action. Existing-label
+opening re-reads Detail and verifies allocation, Vendor, execution and session
+identity before using the existing label opener. Row action tokens, session
+ownership, Vendor context and visible-row checks suppress stale completion,
+duplicate clicks and label opening after context interruption. Creation uses
+the existing shipment API and scoped list/detail invalidation. The correction
+form requires explicit user submission; navigation alone does not retry or
+create. No backend, API contract, provider, Shopify, finance, return, schema or
+authorization logic changed.
+
+Changed files: `src/lib/shipmentActionPresentation.ts` and its test,
+`src/pages/OrdersPage.tsx` and its test, `src/pages/OrderDetailPage.tsx` and
+its test, `src/styles.css`, and two focused Chromium specs under `tests/e2e/`.
+Fresh final runs: 861/861 focused frontend tests, 58/58 connected
+authorization/session/operational tests, and 9/9 Chromium browser tests passed;
+`npm run build` and `git diff --check` passed. Chromium tests use isolated
+mocked services, not live Kargonomi or Shopify. They cover direct creation,
+async label opening, async create-and-open, technical popup failure feedback,
+explicit correction submission, interrupted completion,
+the preserved panel and narrow layout. Headless Chromium emitted a PDF popup
+for a data label but did not render PDF content in the inspected popup; PDF
+content display outside this test environment remains unverified. Screenshots
+are written to Playwright's per-test `test-results/` output paths; the existing
+CI artifact upload retains its separate sanitized finance-browser evidence,
+not these I09 screenshots. The local mock browser inventory is 24/24 passing
+with zero failures, retries or skips after I09's nine tests were included.
+I09 remains pending exact-head CI and deployment acceptance. I10 still owns
+full panel-free parity, remaining U1/U5 acceptance, U7 navigation, U8 Back and
+filter/page restoration, U9 unavailable/denied/error/stale-response boundaries,
+and the Orders right-panel removal. No deployment or production operation was
+performed.

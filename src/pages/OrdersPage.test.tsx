@@ -2042,7 +2042,7 @@ describe('OrdersPage control center', () => {
     const terminalTrackingCell = terminalRow.querySelector('.orders-table-shipping-cell');
     expect(terminalTrackingCell).not.toBeNull();
     expect(within(terminalTrackingCell as HTMLElement).queryByText('Refund completed for this allocation.')).not.toBeInTheDocument();
-    expect(screen.getByText('Barcode gateway license')).toBeInTheDocument();
+    expect(await screen.findByText('Barcode gateway license')).toBeInTheDocument();
     expect(screen.queryByLabelText('Smart label action')).not.toBeInTheDocument();
     expect(listOrdersMock).toHaveBeenCalledWith(expect.objectContaining({ workflow: 'all' }));
     expect(getOrderMock).toHaveBeenCalledWith('allocation-1128', expect.objectContaining({ vendorId: 'demo-vendor-a' }));
@@ -2998,7 +2998,7 @@ describe('OrdersPage control center', () => {
     renderOrdersPage();
     const button = within(await screen.findByLabelText('Smart label action')).getByRole('button');
     expect(button).toBeDisabled();
-    expect(button).toHaveTextContent('Existing carrier and tracking number prevent a new shipment.');
+    await waitFor(() => expect(button).toHaveTextContent('Existing carrier and tracking number prevent a new shipment.'));
     expect(createShipmentExecutionMock).not.toHaveBeenCalled();
   });
 
@@ -4035,11 +4035,25 @@ describe('OrdersPage control center', () => {
           expect(screen.getByRole('link', { name: 'View details' })).toHaveAttribute('href', '/orders/ORD-A-1002');
         }
       } else if (transition.startsWith('vendor')) {
+        const header = within(view.container.querySelector('.orders-title-row') as HTMLElement);
+        const table = within(view.container.querySelector('.orders-op-table') as HTMLElement);
         await act(async () => setCurrentVendorId('demo-vendor-b'));
-        await screen.findByText('Demo Vendor B');
+        await waitFor(() => {
+          expect(header.getByText('Demo Vendor B')).toBeInTheDocument();
+          expect(table.getByText('#2001')).toBeInTheDocument();
+          expect(table.getByText('Vendor B Customer')).toBeInTheDocument();
+          expect(table.queryByText('#1002')).not.toBeInTheDocument();
+          expect(table.queryByText('#1003')).not.toBeInTheDocument();
+        });
         if (transition === 'vendor-round-trip') {
           await act(async () => setCurrentVendorId('demo-vendor-a'));
-          expect((await screen.findAllByText('Demo Vendor A')).length).toBeGreaterThan(0);
+          await waitFor(() => {
+            expect(header.getByText('Demo Vendor A')).toBeInTheDocument();
+            expect(table.getByText('#1002')).toBeInTheDocument();
+            expect(table.getByText('#1003')).toBeInTheDocument();
+            expect(table.queryByText('#2001')).not.toBeInTheDocument();
+            expect(table.queryByText('Vendor B Customer')).not.toBeInTheDocument();
+          });
         }
       } else {
         view.unmount();
@@ -4351,6 +4365,112 @@ describe('OrdersPage control center', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('No orders in this view')).toBeInTheDocument();
     expect(table.queryByText('#1002')).not.toBeInTheDocument();
+  });
+
+
+  describe('I09 direct row shipment actions', () => {
+    const availableEvidence = {
+      allocationExecutionEvidence: 'absent' as const,
+      currentVendorExecution: null,
+      newOutboundEligibility: { assessment: 'available' as const, reasonCode: 'NO_TRACKING_EVIDENCE' as const,
+        coverage: 'approved_frozen_kargonomi_no_execution' as const, evidence: 'complete' as const },
+    };
+
+    it('creates from an eligible row once while preserving Open detail and panel', async () => {
+      const order = buildAwaitingRejectableOrder({ outboundMethodSnapshot: 'KARGONOMI', shipmentActionEvidence: availableEvidence });
+      const pending = deferred<ShipmentExecution>();
+      listOrdersMock.mockResolvedValue([toSummary(order)]);
+      getOrderMock.mockResolvedValue(order);
+      createShipmentExecutionMock.mockReturnValue(pending.promise);
+      renderOrdersPage();
+      const create = await screen.findByRole('button', { name: 'Create Label for #1002' });
+      expect(screen.getByRole('link', { name: 'Open detail' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Smart label action')).toBeInTheDocument();
+      await userEvent.dblClick(create);
+      expect(createShipmentExecutionMock).toHaveBeenCalledExactlyOnceWith(order.id, { vendorId: 'demo-vendor-a' });
+      await act(async () => pending.resolve({ ...shipmentExecution, labelUrl: null }));
+      expect(await screen.findByText('Shipment was created. Label is still processing.')).toBeInTheDocument();
+      expect(retryFailedShipmentExecutionMock).not.toHaveBeenCalled();
+    });
+
+    it('fetches Detail again and opens only the advertised execution', async () => {
+      const order = buildAwaitingRejectableOrder({ shipmentExecution,
+        shipmentActionEvidence: { allocationExecutionEvidence: 'present',
+          currentVendorExecution: { id: shipmentExecution.id, provider: shipmentExecution.provider,
+            shipmentStatus: shipmentExecution.shipmentStatus, hasLabel: true },
+          newOutboundEligibility: { assessment: 'not_evaluated', reasonCode: 'OUTSIDE_APPROVED_POLICY',
+            coverage: 'outside_approved_policy', evidence: 'complete' } } });
+      const openMock = vi.spyOn(globalThis, 'open').mockImplementation(() => null);
+      listOrdersMock.mockResolvedValue([toSummary(order)]);
+      getOrderMock.mockResolvedValue(order);
+      renderOrdersPage();
+      await userEvent.click(await screen.findByRole('button', { name: 'Open Label for #1002' }));
+      await waitFor(() => expect(getOrderMock).toHaveBeenCalledTimes(2));
+      expect(openMock).toHaveBeenCalledWith(shipmentExecution.labelUrl, '_blank', 'noopener,noreferrer');
+      expect(createShipmentExecutionMock).not.toHaveBeenCalled();
+      openMock.mockRestore();
+    });
+
+    it('does not open a changed execution', async () => {
+      const order = buildAwaitingRejectableOrder({ shipmentExecution,
+        shipmentActionEvidence: { allocationExecutionEvidence: 'present',
+          currentVendorExecution: { id: shipmentExecution.id, provider: shipmentExecution.provider,
+            shipmentStatus: shipmentExecution.shipmentStatus, hasLabel: true },
+          newOutboundEligibility: { assessment: 'not_evaluated', reasonCode: 'OUTSIDE_APPROVED_POLICY',
+            coverage: 'outside_approved_policy', evidence: 'complete' } } });
+      const openMock = vi.spyOn(globalThis, 'open').mockImplementation(() => null);
+      listOrdersMock.mockResolvedValue([toSummary(order)]);
+      getOrderMock.mockResolvedValueOnce(order).mockResolvedValueOnce({ ...order,
+        shipmentExecution: { ...shipmentExecution, id: 'changed-execution' } });
+      renderOrdersPage();
+      await userEvent.click(await screen.findByRole('button', { name: 'Open Label for #1002' }));
+      expect(await screen.findByText('Label evidence changed or is no longer available. Review order details.')).toBeInTheDocument();
+      expect(openMock).not.toHaveBeenCalled();
+      expect(createShipmentExecutionMock).not.toHaveBeenCalled();
+      openMock.mockRestore();
+    });
+
+    it('keeps older-backend evidence at Open detail only', async () => {
+      const order = buildAwaitingRejectableOrder({ outboundMethodSnapshot: 'KARGONOMI' });
+      listOrdersMock.mockResolvedValue([toSummary(order)]);
+      getOrderMock.mockResolvedValue(order);
+      renderOrdersPage();
+      expect(await screen.findByRole('link', { name: 'Open detail' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Create Label for/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Open Label for/ })).not.toBeInTheDocument();
+    });
+
+    it('offers Complete Details only after a recognized error and never navigates automatically', async () => {
+      const order = buildAwaitingRejectableOrder({ outboundMethodSnapshot: 'KARGONOMI', shipmentActionEvidence: availableEvidence });
+      listOrdersMock.mockResolvedValue([toSummary(order)]);
+      getOrderMock.mockResolvedValue(order);
+      createShipmentExecutionMock.mockRejectedValueOnce(new Error('Missing required shipment customer fields: customer.phone'));
+      renderOrdersPage();
+      await userEvent.click(await screen.findByRole('button', { name: 'Create Label for #1002' }));
+      const complete = await screen.findByRole('link', { name: 'Complete Details' });
+      expect(complete).toHaveAttribute('href', `/orders/${order.id}`);
+      expect(screen.getByRole('link', { name: 'Open detail' })).toBeInTheDocument();
+      expect(createShipmentExecutionMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not open a completed label after a filter removes and restores its row', async () => {
+      const order = buildAwaitingRejectableOrder({ outboundMethodSnapshot: 'KARGONOMI', shipmentActionEvidence: availableEvidence });
+      const pending = deferred<ShipmentExecution>();
+      const openMock = vi.spyOn(globalThis, 'open').mockImplementation(() => null);
+      listOrdersMock.mockImplementation((options) => Promise.resolve(options?.search ? [] : [toSummary(order)]));
+      getOrderMock.mockResolvedValue(order);
+      createShipmentExecutionMock.mockReturnValue(pending.promise);
+      renderOrdersPage();
+      await userEvent.click(await screen.findByRole('button', { name: 'Create Label for #1002' }));
+      await userEvent.type(screen.getByPlaceholderText('Search order, customer, tracking, carrier...'), 'no-match');
+      await screen.findByText('No orders in this view');
+      await userEvent.clear(screen.getByPlaceholderText('Search order, customer, tracking, carrier...'));
+      await screen.findByRole('button', { name: 'Create Label for #1002' });
+      await act(async () => pending.resolve({ ...shipmentExecution, labelUrl: 'https://labels.example/old.pdf' }));
+      expect(openMock).not.toHaveBeenCalled();
+      expect(screen.queryByText('Shipment label created and opened.')).not.toBeInTheDocument();
+      openMock.mockRestore();
+    });
   });
 
 });

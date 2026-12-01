@@ -124,10 +124,10 @@ NODE
     node - "$mock_report" <<'NODE'
 const { readFileSync } = require('node:fs');
 const { stats } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-if (stats?.expected !== 15 || stats.unexpected !== 0 || stats.flaky !== 0 || stats.skipped !== 0) {
-  throw new Error('Docker mock suite must report exactly 15 passes with no failures, retries needed, or skips.');
+if (stats?.expected !== 24 || stats.unexpected !== 0 || stats.flaky !== 0 || stats.skipped !== 0) {
+  throw new Error('Docker mock suite must report exactly 24 passes with no failures, retries needed, or skips.');
 }
-console.log('Docker mock inventory verified: 15 passed, 0 failed, 0 flaky, 0 skipped.');
+console.log('Docker mock inventory verified: 24 passed, 0 failed, 0 flaky, 0 skipped.');
 NODE
     BROWSER_SMOKE_IPV4_LOOPBACK=1 \
       BROWSER_SMOKE_LOGIN_DIAGNOSTICS=1 \

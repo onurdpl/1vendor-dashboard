@@ -11,6 +11,7 @@ import { getAdminVendorSelection, verifyAdminVendorSelection } from '../lib/auth
 import { useAppReadiness } from '../lib/appReadiness';
 import { ApiError } from '../lib/api/errors';
 import { queryKeys } from '../lib/api/queryKeys';
+import { readSessionTransition } from '../lib/auth/sessionTransition';
 import { queryClient as mutationQueryClient } from '../lib/api/queryClient';
 import type { SupportTicket } from '../lib/api/contracts';
 import { OrderDetailPage } from './OrderDetailPage';
@@ -379,7 +380,7 @@ function buildSupportTicket(overrides: Partial<SupportTicket> = {}): SupportTick
   };
 }
 
-function renderOrderDetail(providedClient?: QueryClient) {
+function renderOrderDetail(providedClient?: QueryClient, initialState?: unknown) {
   const queryClient = providedClient ?? new QueryClient({
     defaultOptions: {
       queries: {
@@ -390,7 +391,7 @@ function renderOrderDetail(providedClient?: QueryClient) {
 
   const rendered = render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/orders/alloc-sporjinal-7621783322961']}>
+      <MemoryRouter initialEntries={[{ pathname: '/orders/alloc-sporjinal-7621783322961', state: initialState }]}>
         <Link to="/orders/alloc-yalispor-2099">Open Vendor B order</Link>
         <Routes>
           <Route path="/orders/:orderId" element={<TestAdminVendorVerifier />} />
@@ -9796,6 +9797,37 @@ describe('OrderDetailPage shipment provider response visibility', () => {
       expect(screen.getByRole('button', { name: 'Create shipment label' })).toBeDisabled();
       expect(screen.getByText('Complete shipment-only fields below.')).toBeInTheDocument();
       expect(createShipmentExecutionMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows an explicit I09 continuation without submitting until the user completes the fields', async () => {
+      const order = { ...orderWithoutShipment, outboundMethodSnapshot: 'KARGONOMI' as const,
+        newOutboundEligibility: { assessment: 'available' as const, reasonCode: 'NO_TRACKING_EVIDENCE' as const,
+          coverage: 'approved_frozen_kargonomi_no_execution' as const, evidence: 'complete' as const } };
+      getOrderMock.mockResolvedValue(order);
+      renderOrderDetail(undefined, { shipmentContinuation: {
+        allocationId: order.id, vendorId: order.assignedVendorId,
+        transitionId: readSessionTransition()?.id ?? null, fields: ['phone'],
+      } });
+      expect(await screen.findByText('Complete shipment-only fields to continue.')).toBeInTheDocument();
+      expect(screen.getByText('Complete shipment-only fields')).toBeInTheDocument();
+      expect(createShipmentExecutionMock).not.toHaveBeenCalled();
+      await userEvent.type(screen.getByRole('textbox', { name: /Phone/ }), '5551234567');
+      await userEvent.click(screen.getByRole('button', { name: 'Create shipment with completed fields' }));
+      await waitFor(() => expect(createShipmentExecutionMock).toHaveBeenCalledWith(order.id,
+        expect.objectContaining({ vendorId: 'sporjinal', customerOverrides: { phone: '5551234567' } })));
+    });
+
+    it('ignores a stale or unrecognized I09 continuation', async () => {
+      getOrderMock.mockResolvedValue({ ...orderWithoutShipment, outboundMethodSnapshot: 'KARGONOMI',
+        newOutboundEligibility: { assessment: 'available', reasonCode: 'NO_TRACKING_EVIDENCE',
+          coverage: 'approved_frozen_kargonomi_no_execution', evidence: 'complete' } });
+      renderOrderDetail(undefined, { shipmentContinuation: {
+        allocationId: orderWithoutShipment.id, vendorId: 'different-vendor',
+        transitionId: readSessionTransition()?.id ?? null, fields: ['phone', 'secret'],
+      } });
+      await screen.findByText('Order #1028');
+      expect(screen.queryByText('Complete shipment-only fields to continue.')).not.toBeInTheDocument();
+      expect(createShipmentExecutionMock).not.toHaveBeenCalled();
     });
 
     it('keeps Admin missing-field recovery reachable from the Smart label action', async () => {
