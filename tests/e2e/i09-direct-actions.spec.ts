@@ -90,6 +90,42 @@ test.describe('I09 direct Orders actions with isolated browser fixtures', () => 
     await popup.close();
   });
 
+  test('opens a label returned by asynchronous creation', async ({ page }) => {
+    await loginVendor(page);
+    await installListFixture(page, 'create');
+    await page.evaluate(async () => {
+      const services = (await import('/src/services/runtime-services.ts')).runtimeServices as any;
+      services.orders.createShipmentExecution = async (allocationId: string, vendorId: string) => {
+        await fetch('/404.html');
+        return { id: 'browser-created-label', allocationId, vendorId, provider: 'kargonomi',
+          shipmentStatus: 'created', labelUrl: '/404.html' };
+      };
+    });
+    const popupPromise = page.waitForEvent('popup');
+    await page.getByRole('button', { name: 'Create Label for #2001', exact: true }).click();
+    const popup = await popupPromise;
+    await expect(popup).toHaveURL(/\/404\.html$/);
+    await expect(page.getByText('Shipment label created and opened.')).toBeVisible();
+    await popup.close();
+  });
+
+  test('reports a technical popup failure without creating another shipment', async ({ page }) => {
+    await loginVendor(page);
+    await installListFixture(page, 'open');
+    await page.evaluate(async () => {
+      const services = (await import('/src/services/runtime-services.ts')).runtimeServices as any;
+      (window as any).open = () => { throw new Error('simulated popup failure'); };
+      (window as any).__i09CreateCount = 0;
+      services.orders.createShipmentExecution = async () => {
+        (window as any).__i09CreateCount += 1;
+        throw new Error('Unexpected create');
+      };
+    });
+    await page.getByRole('button', { name: 'Open Label for #2001', exact: true }).click();
+    await expect(page.getByText('Shipment label could not be opened.')).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__i09CreateCount)).toBe(0);
+  });
+
   test('deduplicates a pending create and ignores its result after the row is filtered out', async ({ page }) => {
     await loginVendor(page);
     await installListFixture(page, 'create');

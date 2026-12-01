@@ -2202,10 +2202,11 @@ Changed files: `src/lib/shipmentActionPresentation.ts` and its test,
 `src/pages/OrdersPage.tsx` and its test, `src/pages/OrderDetailPage.tsx` and
 its test, `src/styles.css`, and two focused Chromium specs under `tests/e2e/`.
 Fresh final runs: 861/861 focused frontend tests, 58/58 connected
-authorization/session/operational tests, and 7/7 Chromium browser tests passed;
+authorization/session/operational tests, and 9/9 Chromium browser tests passed;
 `npm run build` and `git diff --check` passed. Chromium tests use isolated
 mocked services, not live Kargonomi or Shopify. They cover direct creation,
-async label opening, explicit correction submission, interrupted completion,
+async label opening, async create-and-open, technical popup failure feedback,
+explicit correction submission, interrupted completion,
 the preserved panel and narrow layout. Headless Chromium emitted a PDF popup
 for a data label but did not render PDF content in the inspected popup; PDF
 content display outside this test environment remains unverified. Screenshots
