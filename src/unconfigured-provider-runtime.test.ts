@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./config/runtime', () => ({ runtimeConfig: { apiMode: 'mock' } }));
 import type { VendorShippingConfig } from './lib/api/contracts';
 import { runtimeServices } from './services/runtime-services';
+import { getMatchingOrderListShipmentLabel } from './lib/shipmentLabelOpening';
 const orders = runtimeServices.orders;
 let sequence = 0;
 const id = () => `i05b-mock-${++sequence}`;
@@ -43,6 +44,33 @@ describe('I05-B mock configuration contract (expanded state)', () => {
   it('does not mix configuration between Vendors', async () => {
     const a = id(), b = id(); await orders.updateVendorShippingConfig(a, { preferredProvider: 'kargonomi', preferredProviderSelection: 'explicit' });
     expect((await orders.vendorShippingConfig(b)).preferredProvider).toBeNull();
+  });
+});
+
+describe('I08 mock Orders-list evidence', () => {
+  it('does not turn fixture-only shipment data into confirmed allocation-wide absence', async () => {
+    const rows = await orders.list('demo-vendor-a', { limit: 1 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].shipmentActionEvidence).toMatchObject({
+      allocationExecutionEvidence: 'not_loaded', currentVendorExecution: null,
+    });
+    expect(rows[0].shipmentActionEvidence?.newOutboundEligibility.assessment).toBe('not_evaluated');
+  });
+  it('projects only a known current-Vendor mock execution and its stored-label availability', async () => {
+    const vendorId = 'demo-vendor-a';
+    const order = (await orders.list(vendorId, { limit: 1 }))[0];
+    const created = await orders.createShipmentExecution(order.id, vendorId);
+    const afterCreate = (await orders.list(vendorId, { limit: 1 }))[0].shipmentActionEvidence;
+    expect(afterCreate).toMatchObject({ allocationExecutionEvidence: 'present',
+      currentVendorExecution: { id: created.id, provider: 'kargonomi', shipmentStatus: 'created', hasLabel: false } });
+    await orders.refreshShipmentProviderData(created.id, vendorId);
+    expect((await orders.list(vendorId, { limit: 1 }))[0].shipmentActionEvidence?.currentVendorExecution)
+      .toMatchObject({ id: created.id, hasLabel: true });
+    const freshDetail = await orders.detail(order.id, vendorId);
+    expect(getMatchingOrderListShipmentLabel(
+      { allocationId: order.id, vendorId, executionId: created.id },
+      { allocationId: order.id, vendorId, sameSession: true }, freshDetail,
+    )).toBe('data:application/pdf;base64,JVBERi0xLjQ=');
   });
 });
 

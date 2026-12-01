@@ -14,6 +14,16 @@ export type VendorOrdersWorkflowSummaryDto = {
 };
 
 export type OrderSummaryDto = {
+  shipmentActionEvidence?: {
+    newOutboundEligibility: import('../shipping/shipping-action-eligibility.js').NewOutboundEligibility;
+    allocationExecutionEvidence: 'absent' | 'present' | 'not_loaded';
+    currentVendorExecution: null | {
+      id: string;
+      provider: string;
+      shipmentStatus: string;
+      hasLabel: boolean;
+    };
+  };
   outboundMethodSnapshot?: string | null;
   outboundIntegrationProviderSnapshot?: string | null;
   id: string;

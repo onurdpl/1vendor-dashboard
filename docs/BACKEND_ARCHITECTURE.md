@@ -1313,3 +1313,24 @@ an external provider call. No transaction spans that provider call. Existing
 role checks, Vendor ownership, cancellation/refund holds, frozen integration
 rules, I06 identity checks, and operation-specific retry/refresh remain in
 their existing authoritative services.
+
+### I08B final-page Orders shipment evidence
+
+`listVendorOrders` first resolves its ordinary page or display-filter scan,
+then enriches only the final returned allocation IDs. A single parameterized
+PostgreSQL statement projects allocation-wide execution presence and the
+latest current-Vendor execution's ID, provider, status and stored-label
+presence. Label bodies and provider snapshots stay in the database; no
+per-row Detail, provider or Shopify request occurs. The query uses the current
+`ShipmentExecution` allocation/Vendor/provider index and the same current-Vendor
+`createdAt DESC` selection as Detail. The existing I07 evaluator receives the
+list row's frozen method, allocation tracking and complete execution presence.
+Read-side evidence does not replace execution-time authorization, claim locks,
+I06 replacement validation or retry/refresh identity rules.
+
+Disposable PostgreSQL 16 and 18 fixtures measured 7 base list statements plus
+1 enrichment statement for both 1 and 101 returned rows. A two-batch display
+filter scan returned 2 rows with 14 base statements plus 1 final-page
+enrichment statement. These are fixture measurements, not production latency
+or query counts. Older clients ignore the additive field; a newer client
+against an older backend must keep omitted evidence unevaluated.

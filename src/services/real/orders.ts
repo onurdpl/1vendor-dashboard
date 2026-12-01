@@ -140,6 +140,7 @@ export type AdminEconomicTransferResult = {
 };
 
 type OrderSummaryDto = {
+  shipmentActionEvidence?: OrderSummary['shipmentActionEvidence'];
   outboundMethodSnapshot?: string | null;
   outboundIntegrationProviderSnapshot?: string | null;
   id: string;
@@ -556,6 +557,7 @@ function mapOrderSummary(dto: OrderSummaryDto): OrderSummary {
 
   return {
     id: dto.id,
+    ...(dto.shipmentActionEvidence ? { shipmentActionEvidence: dto.shipmentActionEvidence } : {}),
     originalVendorId: dto.originalVendorId,
     outboundMethodSnapshot: dto.outboundMethodSnapshot ?? null,
     outboundIntegrationProviderSnapshot: dto.outboundIntegrationProviderSnapshot ?? null,

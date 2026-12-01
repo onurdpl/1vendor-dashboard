@@ -1,5 +1,5 @@
 import { prisma } from '../../db/prisma.js';
-import { AllocationStatus, CancellationReason, ShipmentExecutionStatus, type Prisma } from '@prisma/client';
+import { AllocationStatus, CancellationReason, Prisma, ShipmentExecutionStatus } from '@prisma/client';
 import type {
   AllocationSplitExecutionResponseDto,
   AllocationSplitPlannerResponseDto,
@@ -2290,6 +2290,68 @@ async function getLatestShopifyReturnSignalForOrder(shopifyOrderDbId: string): P
   return null;
 }
 
+type ListShipmentEvidenceRow = {
+  allocationId: string;
+  executionId: string | null;
+  provider: string | null;
+  shipmentStatus: string | null;
+  hasLabel: boolean | null;
+};
+
+/** Enrich only the returned page; the database projects existence and one current-Vendor identity. */
+async function enrichOrderListShipmentEvidence(
+  orders: OrderSummaryDto[],
+  vendorId: string,
+): Promise<OrderSummaryDto[]> {
+  if (orders.length === 0) return orders;
+  const allocationIds = orders.map((order) => order.id);
+  const evidence = await withDashboardTiming('orders.shipment_evidence_fetch', () =>
+    prisma.$queryRaw<ListShipmentEvidenceRow[]>(Prisma.sql`
+      WITH page_executions AS (
+        SELECT "allocationId", "vendorId", id, provider, "shipmentStatus", "createdAt",
+          ("labelUrl" IS NOT NULL AND "labelUrl" <> '') AS "hasLabel"
+        FROM "ShipmentExecution"
+        WHERE "allocationId" IN (${Prisma.join(allocationIds)})
+      ), visible AS (
+        SELECT DISTINCT ON ("allocationId") "allocationId", id, provider, "shipmentStatus", "hasLabel"
+        FROM page_executions
+        WHERE "vendorId" = ${vendorId}
+        ORDER BY "allocationId", "createdAt" DESC
+      )
+      SELECT DISTINCT page_executions."allocationId", visible.id AS "executionId",
+        lower(trim(visible.provider::text)) AS provider,
+        lower(trim(visible."shipmentStatus"::text)) AS "shipmentStatus",
+        visible."hasLabel"
+      FROM page_executions
+      LEFT JOIN visible ON visible."allocationId" = page_executions."allocationId"
+    `));
+  const byAllocation = new Map(evidence.map((row) => [row.allocationId, row]));
+  return orders.map((order) => {
+    const row = byAllocation.get(order.id);
+    const allocationExecutionEvidence = row ? 'present' as const : 'absent' as const;
+    const currentVendorExecution = row?.executionId && row.provider && row.shipmentStatus ? {
+      id: row.executionId,
+      provider: row.provider,
+      shipmentStatus: row.shipmentStatus,
+      hasLabel: row.hasLabel === true,
+    } : null;
+    return {
+      ...order,
+      shipmentActionEvidence: {
+        allocationExecutionEvidence,
+        currentVendorExecution,
+        newOutboundEligibility: evaluateNewOutboundEligibility({
+          outboundMethodSnapshot: order.outboundMethodSnapshot ?? null,
+          executionEvidence: allocationExecutionEvidence,
+          carrier: order.carrier,
+          trackingNumber: order.trackingNumber,
+          trackingUrl: order.trackingUrl,
+        }),
+      },
+    };
+  });
+}
+
 export async function listVendorOrders(
   vendorId: string,
   options: { limit?: number; offset?: number; workflow?: VendorOrdersWorkflow; search?: string } & VendorOrdersListFilters = {},
@@ -2437,7 +2499,7 @@ export async function listVendorOrders(
   };
 
   if (!filters.fulfillmentStatus && !filters.shippingStatus) {
-    return loadBatch(options.limit ?? 100, options.offset ?? 0);
+    return enrichOrderListShipmentEvidence(await loadBatch(options.limit ?? 100, options.offset ?? 0), vendorId);
   }
 
   // Display-normalized states cannot be filtered by comparing raw database
@@ -2462,7 +2524,7 @@ export async function listVendorOrders(
     scanned += batch.length;
     if (batch.length < batchSize) break;
   }
-  return matched;
+  return enrichOrderListShipmentEvidence(matched, vendorId);
 }
 
 export async function getVendorOrdersWorkflowSummary(

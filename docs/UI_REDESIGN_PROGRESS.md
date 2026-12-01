@@ -2029,3 +2029,39 @@ run passed 836 tests before the final Fulfilled-state Detail guard was added;
 its focused Detail suite was rerun afterward. No production query, shipment, Shopify call,
 migration, or deployment was performed. GitHub CI and review remain pending;
 I07, I08, I09, I10 and panel removal are not declared complete.
+
+## P04-U6-I08B — Orders-list shipment evidence foundation (local implementation)
+
+From baseline `6e5dde2b4900927ae9558522feee43b0921a474e`, the Orders API now
+enriches only the final returned page with allocation-wide execution presence,
+the latest execution belonging to the current Vendor, stored-label presence,
+and the existing I07 new-outbound assessment. No new-create permission or
+provider policy is inferred from this read-side data. Previous-Vendor IDs and
+label bodies are excluded. The real mapper carries the optional evidence;
+older backend responses remain unevaluated. Mock fixtures report known
+execution presence when a mock operation created it and otherwise report
+not-loaded evidence. The reusable label identity check compares fresh authorized
+Detail data with the selected allocation, Vendor, execution and session before
+the existing opener can be used by I09. No row action was added, and the Orders
+right panel remains.
+
+On task-owned disposable PostgreSQL 16 and 18, one and 101 returned rows each
+used 7 base list SQL statements plus 1 bounded evidence statement. A filtered
+page scanning beyond 250 allocations used 14 base statements plus 1 evidence
+statement for the two returned rows. The 101-row fixture serialized to 103,678
+bytes versus 77,551 bytes without the new field, an increase of 26,127 bytes.
+This is fixture evidence; production occurrence and latency are unknown. The
+new list field performs no provider or Shopify call. Existing session logout
+cache clearing, Vendor-scoped query keys, and selected-order context generation
+remain unchanged. I09 still owns direct list actions, placement, feedback and
+missing-field continuation; I10 owns panel removal and full-width layout.
+Fresh local runs passed 56 focused list/mapper/mock/label tests, 931 Orders,
+Order Detail, route, policy and session regressions, 223 connected shipping,
+return and finance tests, and 131 additional Admin, Shopify, finance and
+operational tests. The new disposable PostgreSQL suite passed 3/3 tests on
+both major versions. Frontend and backend builds, backend typecheck, CI YAML
+parse, no-database backend smoke, and `git diff --check` passed. These are separate runs with potentially
+overlapping coverage, not one deduplicated test count. No production query,
+provider call, migration or deployment was performed.
+PR #111's pending I07C documentation is separate and must be reconciled before
+merge. GitHub CI and review remain pending; I08 is not formally closed.
