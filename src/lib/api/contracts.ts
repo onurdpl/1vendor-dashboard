@@ -998,6 +998,7 @@ export type AllocationSplitExecutionResponse = {
 };
 
 export type OrderDetail = OrderSummary & {
+  newOutboundEligibility?: NewOutboundEligibility | null;
   firstObservedDeliveredAt?: string | null;
   shippingAddress: string;
   notes: string;
@@ -1034,6 +1035,13 @@ export type OrderDetail = OrderSummary & {
   financeLedgerPreview?: FinanceLedgerPreview | null;
   allocationFinanceSummary?: AllocationFinanceSummary;
   splitSummary?: AllocationSplitSummary | null;
+};
+
+export type NewOutboundEligibility = {
+  assessment: 'available' | 'unavailable' | 'not_evaluated';
+  reasonCode: 'NO_TRACKING_EVIDENCE' | 'CARRIER_ONLY' | 'TRACKING_PAIR_PRESENT' | 'OUTSIDE_APPROVED_POLICY' | 'EXECUTION_EVIDENCE_NOT_LOADED';
+  coverage: 'approved_frozen_kargonomi_no_execution' | 'outside_approved_policy';
+  evidence: 'complete' | 'not_loaded';
 };
 
 export type AllocationFinanceSummary = {

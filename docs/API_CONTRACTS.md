@@ -1204,6 +1204,22 @@ execution; authorized historical access by explicit execution ID is unchanged.
 This describes the I06-C baseline; the narrow I06-D2 exception below is active
 in the merged production version. All other previous-Vendor outcomes remain 409.
 
+### I07B new outbound tracking assessment
+
+The authorized Order Detail response adds `newOutboundEligibility` with
+`assessment` (`available`, `unavailable`, `not_evaluated`), stable `reasonCode`,
+`coverage`, and `evidence` (`complete` or `not_loaded`). It contains no execution
+ID, label, customer field, or provider snapshot. The assessment covers only a
+frozen `KARGONOMI` allocation with confirmed absence of **all** local executions.
+No tracking evidence (A) and carrier alone (C) are creation candidates; carrier
+plus tracking number (B) is unavailable, regardless of URL. Other combinations,
+legacy snapshots, and allocations with an execution are outside this policy and
+retain their previous behavior. `available` does not override authorization,
+configuration, destination, cancellation, refund, or provider validation. A
+missing field from an older backend is unevaluated, never proof of absence.
+Preview and a fresh new-create claim independently enforce B; current-Vendor
+execution reuse, explicit label access, retry, and refresh are unaffected.
+
 ### I06-D2 narrow replacement-Vendor shipment creation
 
 After a completed economic transfer, `POST /shipments/create` may create a new

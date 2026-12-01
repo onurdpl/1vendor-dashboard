@@ -2004,3 +2004,28 @@ accepted limitations.
 I06/T06 closure does not close U6, P04, I07–I10, S01/S02, remaining U1/U5
 acceptance, U7–U10, Orders panel removal or FIN-BUG-003. This documentation
 change performs no production operation.
+
+## P04-U6-I07B — Centralized new outbound eligibility (local implementation)
+
+The approved A/B/C tracking rule is implemented as a pure shipping-domain
+assessment for frozen KARGONOMI allocations with confirmed absence of every
+local execution. The Detail API carries that assessment to the Orders side
+panel and Order Detail. Orders waits for selected Detail evidence; Detail
+allows approved carrier-only creation and blocks an approved carrier-plus-number
+pair. Both retain existing label, retry, role, Vendor, destination, terminal,
+and integration boundaries. Legacy snapshots and unapproved combinations keep
+their existing per-screen compatibility behavior. The backend preview and
+locked new-create claim independently reject the approved pair before a new
+claim or provider call. The claim uses a fresh allocation row read under lock;
+tracking arriving after the durable claim is outside that guarantee.
+
+Local validation in the isolated I07B worktree: frontend build, backend
+typecheck and backend build passed; 133 focused policy/shipping tests,
+647 Order Detail tests, 19 Detail API tests, 21 focused shipping/finance/label
+tests, and 2 relevant mocked browser smokes passed. Backend smoke passed in
+no-database mode. The existing disposable I06-D2 PostgreSQL suite, expanded to
+13 tests, passed on PostgreSQL 16 and 18. An earlier combined Orders/Detail
+run passed 836 tests before the final Fulfilled-state Detail guard was added;
+its focused Detail suite was rerun afterward. No production query, shipment, Shopify call,
+migration, or deployment was performed. GitHub CI and review remain pending;
+I07, I08, I09, I10 and panel removal are not declared complete.

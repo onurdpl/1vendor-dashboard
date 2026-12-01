@@ -2987,6 +2987,38 @@ describe('OrdersPage control center', () => {
     openMock.mockRestore();
   });
 
+  it('I07 blocks a new frozen Kargonomi shipment with a confirmed tracking pair', async () => {
+    setVendorUser();
+    const order = buildAwaitingRejectableOrder({ outboundMethodSnapshot: 'KARGONOMI',
+      carrier: 'Kargonomi', trackingNumber: 'TRK-1',
+      newOutboundEligibility: { assessment: 'unavailable', reasonCode: 'TRACKING_PAIR_PRESENT',
+        coverage: 'approved_frozen_kargonomi_no_execution', evidence: 'complete' } });
+    listOrdersMock.mockResolvedValue([toSummary(order)]);
+    getOrderMock.mockResolvedValue(order);
+    renderOrdersPage();
+    const button = within(await screen.findByLabelText('Smart label action')).getByRole('button');
+    expect(button).toBeDisabled();
+    expect(button).toHaveTextContent('Existing carrier and tracking number prevent a new shipment.');
+    expect(createShipmentExecutionMock).not.toHaveBeenCalled();
+  });
+
+  it('I07 waits for selected Detail evidence, then allows approved carrier-only creation', async () => {
+    setVendorUser();
+    const order = buildAwaitingRejectableOrder({ outboundMethodSnapshot: 'KARGONOMI', carrier: 'Kargonomi',
+      trackingNumber: undefined, trackingUrl: undefined,
+      newOutboundEligibility: { assessment: 'available', reasonCode: 'CARRIER_ONLY',
+        coverage: 'approved_frozen_kargonomi_no_execution', evidence: 'complete' } });
+    const detail = deferred<OrderDetail>();
+    listOrdersMock.mockResolvedValue([toSummary(order)]);
+    getOrderMock.mockReturnValue(detail.promise);
+    renderOrdersPage();
+    const button = within(await screen.findByLabelText('Smart label action')).getByRole('button');
+    expect(button).toBeDisabled();
+    expect(button).toHaveTextContent('Checking existing shipment evidence...');
+    await act(async () => detail.resolve(order));
+    await waitFor(() => expect(button).toBeEnabled());
+  });
+
   it.each([
     ['support', 'create'], ['support', 'retry'],
     ['finance', 'create'], ['finance', 'retry'],

@@ -118,6 +118,31 @@ describe('order detail snapshot API mapping', () => {
     expect(result).toMatchObject({ outboundMethodSnapshot: 'VENDOR_INTEGRATION', outboundIntegrationProviderSnapshot: 'SOPYO' });
   });
 
+  it('I07 assesses approved tracking only after allocation-wide execution absence is confirmed', async () => {
+    prismaMock.vendorAllocation.findFirst.mockResolvedValue(buildAllocation({
+      outboundMethodSnapshot: 'KARGONOMI', carrier: 'Kargonomi', trackingNumber: 'TRK-1',
+      vendorIntegrationTrackingUrl: null, _count: { shipmentExecutions: 0 },
+    }));
+    const result = await getVendorOrderById('sporjinal', 'alloc-sporjinal-1001');
+    expect(result?.newOutboundEligibility).toMatchObject({
+      assessment: 'unavailable', reasonCode: 'TRACKING_PAIR_PRESENT', evidence: 'complete',
+    });
+    expect(prismaMock.vendorAllocation.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'alloc-sporjinal-1001', assignedVendorId: 'sporjinal' },
+      include: expect.objectContaining({ _count: { select: { shipmentExecutions: true } } }),
+    }));
+    expect(JSON.stringify(result)).not.toContain('foreign-execution-id');
+  });
+
+  it('I07 does not infer absence from the current Vendor projection', async () => {
+    prismaMock.vendorAllocation.findFirst.mockResolvedValue(buildAllocation({
+      outboundMethodSnapshot: 'KARGONOMI', carrier: 'Kargonomi', trackingNumber: 'TRK-1',
+      shipmentExecutions: [], _count: { shipmentExecutions: 1 },
+    }));
+    expect((await getVendorOrderById('sporjinal', 'alloc-sporjinal-1001'))?.newOutboundEligibility)
+      .toMatchObject({ assessment: 'not_evaluated', coverage: 'outside_approved_policy' });
+  });
+
   it('returns persisted order snapshot and line item VAT fields without exposing raw Shopify payloads', async () => {
     prismaMock.vendorAllocation.findFirst.mockResolvedValue(buildAllocation());
 

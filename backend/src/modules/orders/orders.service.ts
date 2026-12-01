@@ -94,6 +94,7 @@ import {
 import { isPendingCustomerCancellationHoldState } from './customer-cancellation-hold.service.js';
 import { assertAllocationActionable } from './allocation-actionability-guard.service.js';
 import { evaluateAllocationActionability } from './allocation-actionability-policy.service.js';
+import { evaluateNewOutboundEligibility } from '../shipping/shipping-action-eligibility.js';
 import { buildVendorOrdersWorkflowWhere } from './vendor-orders-workflow.js';
 import {
   buildVendorOrdersListWhere,
@@ -4100,6 +4101,7 @@ export async function getVendorOrderById(
       assignedVendorId: vendorId,
     },
     include: {
+      _count: { select: { shipmentExecutions: true } },
       order: true,
       fulfillment: true,
       deliveredObservation: {
@@ -4217,6 +4219,14 @@ export async function getVendorOrderById(
     sourceShopifyOrderId: allocation.order.sourceShopifyOrderId,
     sourceShopifyOrderNumber: allocation.order.sourceShopifyOrderNumber,
     customerName: allocation.order.customerName,
+    newOutboundEligibility: evaluateNewOutboundEligibility({
+      outboundMethodSnapshot: allocation.outboundMethodSnapshot,
+      executionEvidence: allocation._count?.shipmentExecutions === undefined ? 'not_loaded'
+        : allocation._count.shipmentExecutions > 0 ? 'present' : 'absent',
+      carrier: allocation.carrier,
+      trackingNumber: allocation.trackingNumber,
+      trackingUrl: allocation.fulfillment?.trackingUrl ?? allocation.vendorIntegrationTrackingUrl,
+    }),
     vendorId: allocation.assignedVendorId,
     outboundMethodSnapshot: allocation.outboundMethodSnapshot,
     outboundIntegrationProviderSnapshot: allocation.outboundIntegrationProviderSnapshot,

@@ -175,6 +175,7 @@ type OrderSummaryDto = {
 };
 
 type OrderDetailDto = OrderSummaryDto & {
+  newOutboundEligibility?: OrderDetail['newOutboundEligibility'];
   firstObservedDeliveredAt?: string | null;
   customerName: string | null;
   reassignmentRequired: boolean;
@@ -601,6 +602,7 @@ function mapOrderDetail(dto: OrderDetailDto): OrderDetail {
 
   return {
     ...summary,
+    newOutboundEligibility: dto.newOutboundEligibility ?? null,
     firstObservedDeliveredAt: dto.firstObservedDeliveredAt ?? null,
     trackingNumber: dto.trackingNumber ?? undefined,
     carrier: dto.carrier ?? undefined,

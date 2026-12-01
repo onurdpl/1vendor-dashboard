@@ -46,6 +46,7 @@ import type {
 } from './shipping-execution.types.js';
 import { assertFullOrderOperationallyEligible } from '../orders/full-order-cancellation-policy.js';
 import { assertAllocationActionable } from '../orders/allocation-actionability-guard.service.js';
+import { evaluateNewOutboundEligibility } from './shipping-action-eligibility.js';
 import {
   assertNoPendingCustomerCancellationHold,
   CustomerCancellationShipmentHoldError,
@@ -3204,6 +3205,22 @@ async function buildShipmentRequestPreview(
   const provider = normalizeProvider(input.provider ?? config.preferredProvider);
   assertActiveShippingProvider(provider);
   if (!options.preserveExistingExecutionOperation && provider === ShippingProvider.KARGONOMI &&
+      allocation.outboundMethodSnapshot === 'KARGONOMI') {
+    const anyExecution = await prisma.shipmentExecution.findFirst({
+      where: { allocationId: allocation.id }, select: { id: true },
+    });
+    const trackingAssessment = evaluateNewOutboundEligibility({
+      outboundMethodSnapshot: allocation.outboundMethodSnapshot,
+      executionEvidence: anyExecution ? 'present' : 'absent',
+      carrier: allocation.carrier,
+      trackingNumber: allocation.trackingNumber,
+      trackingUrl: allocation.fulfillment?.trackingUrl ?? allocation.vendorIntegrationTrackingUrl,
+    });
+    if (trackingAssessment.reasonCode === 'TRACKING_PAIR_PRESENT') {
+      throw new Error('Existing carrier and tracking number prevent new Kargonomi shipment creation.');
+    }
+  }
+  if (!options.preserveExistingExecutionOperation && provider === ShippingProvider.KARGONOMI &&
       allocation.outboundMethodSnapshot === 'VENDOR_INTEGRATION' && allocation.outboundIntegrationProviderSnapshot?.trim()) {
     const existingExecution = await prisma.shipmentExecution.findFirst({
       where: { allocationId: allocation.id, vendorId: options.vendorId, provider },
@@ -3610,6 +3627,42 @@ export async function createShipmentExecution(
     });
     if (!frozenAllocation) throw new Error('Allocation could not be found for the selected vendor.');
     assertNewOutboundProviderAllowed(frozenAllocation, provider);
+    const anyAllocationExecution = provider === ShippingProvider.KARGONOMI &&
+      frozenAllocation.outboundMethodSnapshot === 'KARGONOMI' && previousVendorExecutions.length === 0
+      ? await tx.shipmentExecution.findFirst({ where: { allocationId: allocation.id }, select: { id: true } })
+      : null;
+    if (provider === ShippingProvider.KARGONOMI &&
+        frozenAllocation.outboundMethodSnapshot === 'KARGONOMI' &&
+        previousVendorExecutions.length === 0 && !anyAllocationExecution) {
+      // The advisory lock protects cooperating order writers. The allocation row
+      // lock also orders this read after independent tracking updates to this row.
+      await tx.$queryRaw`SELECT "id" FROM "VendorAllocation" WHERE "id" = ${allocation.id} FOR UPDATE`;
+      const currentFacts = await tx.vendorAllocation.findUnique({
+        where: { id: allocation.id },
+        select: {
+          assignedVendorId: true, allocationStatus: true, cancellationReason: true,
+          carrier: true, trackingNumber: true, vendorIntegrationTrackingUrl: true,
+          fulfillment: { select: { trackingUrl: true } },
+          order: { select: { cancelledAt: true, sourceShopifyOrderId: true } },
+        },
+      });
+      if (!currentFacts || currentFacts.assignedVendorId !== options.vendorId ||
+          currentFacts.allocationStatus !== 'ACTIVE' || currentFacts.cancellationReason ||
+          currentFacts.order.sourceShopifyOrderId !== allocation.order.sourceShopifyOrderId) {
+        throw new Error('Allocation is no longer available for shipment execution.');
+      }
+      assertFullOrderOperationallyEligible(currentFacts.order);
+      const trackingAssessment = evaluateNewOutboundEligibility({
+        outboundMethodSnapshot: frozenAllocation.outboundMethodSnapshot,
+        executionEvidence: 'absent',
+        carrier: currentFacts.carrier,
+        trackingNumber: currentFacts.trackingNumber,
+        trackingUrl: currentFacts.fulfillment?.trackingUrl ?? currentFacts.vendorIntegrationTrackingUrl,
+      });
+      if (trackingAssessment.reasonCode === 'TRACKING_PAIR_PRESENT') {
+        throw new Error('Existing carrier and tracking number prevent new Kargonomi shipment creation.');
+      }
+    }
     await tx.shipmentExecution.create({
       data: {
         id: executionId,

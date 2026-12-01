@@ -576,6 +576,52 @@ describe('shipping execution foundation', () => {
     });
   });
 
+  describe('I07 approved frozen Kargonomi tracking rule', () => {
+    beforeEach(() => {
+      prismaMock.vendorShippingConfig.findUnique.mockResolvedValue(buildKargonomiShippingConfig());
+    });
+
+    it.each([null, 'https://example.test/track'])('blocks a tracking pair before preview or new claim, URL %s', async (trackingUrl) => {
+      prismaMock.vendorAllocation.findUnique.mockResolvedValue(buildAllocationWithShopifyFulfillmentData({
+        outboundMethodSnapshot: 'KARGONOMI', carrier: 'Kargonomi', trackingNumber: 'TRK-1',
+        fulfillment: trackingUrl ? { trackingUrl } : null,
+      }));
+      const adapter = buildAdapter();
+      await expect(previewShipmentExecution({ allocationId: 'alloc-1', provider: 'kargonomi' },
+        { vendorId: 'sporjinal', env })).rejects.toThrow('carrier and tracking number');
+      await expect(createShipmentExecution({ allocationId: 'alloc-1', provider: 'kargonomi' },
+        { vendorId: 'sporjinal', env, adapter })).rejects.toThrow('carrier and tracking number');
+      expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+      expect(adapter.createShipment).not.toHaveBeenCalled();
+    });
+
+    it('allows carrier-only evidence to reach the existing provider workflow', async () => {
+      prismaMock.vendorAllocation.findUnique.mockResolvedValue(buildAllocationWithShopifyFulfillmentData({
+        outboundMethodSnapshot: 'KARGONOMI', carrier: 'Kargonomi', trackingNumber: null,
+      }));
+      const adapter = buildAdapter({ createShipment: vi.fn().mockResolvedValue({ providerShipmentId: 'kg-carrier-only',
+        trackingNumber: null, trackingUrl: null, labelUrl: null, shipmentStatus: 'created',
+        shippingCost: null, shippingVat: null, currency: 'TRY', responseSnapshot: {} }) });
+      await createShipmentExecution({ allocationId: 'alloc-1', provider: 'kargonomi' },
+        { vendorId: 'sporjinal', env, adapter });
+      expect(adapter.createShipment).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-reads a tracking pair under the creation claim after preview', async () => {
+      let allocationReads = 0;
+      prismaMock.vendorAllocation.findUnique.mockImplementation(async () => buildAllocationWithShopifyFulfillmentData({
+        outboundMethodSnapshot: 'KARGONOMI',
+        ...(++allocationReads >= 5 ? { carrier: 'Kargonomi', trackingNumber: 'TRK-2' } : {}),
+      }));
+      const adapter = buildAdapter();
+      await expect(createShipmentExecution({ allocationId: 'alloc-1', provider: 'kargonomi' },
+        { vendorId: 'sporjinal', env, adapter })).rejects.toThrow('carrier and tracking number');
+      expect(prismaMock.$queryRaw).toHaveBeenCalled();
+      expect(prismaMock.shipmentExecution.create).not.toHaveBeenCalled();
+      expect(adapter.createShipment).not.toHaveBeenCalled();
+    });
+  });
+
   // The original generic safety/cost fixtures used the now-retired Hepsijet execution path.
   // Keep their assertions while exercising the active provider with valid synthetic destination data.
   function prepareActiveKargonomiFixture() {

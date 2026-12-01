@@ -217,4 +217,58 @@ describe.skipIf(!databaseUrl)('I06-D2 safe replacement execution on disposable P
     })).rejects.toThrow('Previous Vendor shipment execution requires external shipment absence verification.');
     expect(adapter.createShipment).not.toHaveBeenCalled();
   });
+
+  it('I07 blocks a frozen Kargonomi tracking pair before preview and creates no execution', async () => {
+    const id = `${suffix}-tracking-pair`;
+    await db.vendorAllocation.create({ data: {
+      id, sourceShopifyOrderId: orderId, sourceShopifyOrderNumber: `#${suffix}`,
+      originalVendorId: vendorB, assignedVendorId: vendorB, outboundMethodSnapshot: 'KARGONOMI',
+      carrier: 'Kargonomi', trackingNumber: 'SYNTHETIC-TRACK',
+    } });
+    const env = { NODE_ENV: 'test', SHIPPING_EXECUTION_ENABLED: true,
+      SHIPPING_SANDBOX_MODE: false, DATABASE_URL: databaseUrl } as never;
+    const adapter = { provider: 'KARGONOMI', createShipment: vi.fn() };
+    await expect(createExecution({ allocationId: id, provider: 'kargonomi' }, {
+      env, vendorId: vendorB, adapter: adapter as never,
+    })).rejects.toThrow('carrier and tracking number');
+    expect(await db.shipmentExecution.count({ where: { allocationId: id } })).toBe(0);
+    expect(adapter.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('I07 rejects a tracking pair committed after the first read but before the durable claim', async () => {
+    const id = `${suffix}-tracking-race`;
+    await db.vendorAllocation.create({ data: {
+      id, sourceShopifyOrderId: orderId, sourceShopifyOrderNumber: `#${suffix}`,
+      originalVendorId: vendorB, assignedVendorId: vendorB, outboundMethodSnapshot: 'KARGONOMI',
+    } });
+    let beginLookup!: () => void;
+    let releaseLookup!: () => void;
+    const lookupStarted = new Promise<void>((resolve) => { beginLookup = resolve; });
+    const lookupReleased = new Promise<void>((resolve) => { releaseLookup = resolve; });
+    const kargonomiDestinationClient = {
+      listStates: vi.fn(async () => {
+        beginLookup();
+        await lookupReleased;
+        return { ok: true, status: 200, contentType: 'application/json',
+          body: { data: [{ id: 34, name: 'Istanbul' }] } };
+      }),
+      listCities: vi.fn(async () => ({ ok: true, status: 200, contentType: 'application/json',
+        body: { data: [{ id: 828, name: 'Kadikoy' }] } })),
+    };
+    const adapter = { provider: 'KARGONOMI', createShipment: vi.fn() };
+    const operation = createExecution({ allocationId: id, provider: 'kargonomi' }, {
+      env: { NODE_ENV: 'test', SHIPPING_EXECUTION_ENABLED: true, SHIPPING_SANDBOX_MODE: false,
+        DATABASE_URL: databaseUrl } as never,
+      vendorId: vendorB, adapter: adapter as never,
+      kargonomiDestinationClient: kargonomiDestinationClient as never,
+    });
+    await lookupStarted;
+    await db.vendorAllocation.update({ where: { id }, data: {
+      carrier: 'Kargonomi', trackingNumber: 'SYNTHETIC-LATE-TRACK',
+    } });
+    releaseLookup();
+    await expect(operation).rejects.toThrow('carrier and tracking number');
+    expect(await db.shipmentExecution.count({ where: { allocationId: id } })).toBe(0);
+    expect(adapter.createShipment).not.toHaveBeenCalled();
+  });
 });
