@@ -4035,11 +4035,25 @@ describe('OrdersPage control center', () => {
           expect(screen.getByRole('link', { name: 'View details' })).toHaveAttribute('href', '/orders/ORD-A-1002');
         }
       } else if (transition.startsWith('vendor')) {
+        const header = within(view.container.querySelector('.orders-title-row') as HTMLElement);
+        const table = within(view.container.querySelector('.orders-op-table') as HTMLElement);
         await act(async () => setCurrentVendorId('demo-vendor-b'));
-        await screen.findByText('Demo Vendor B');
+        await waitFor(() => {
+          expect(header.getByText('Demo Vendor B')).toBeInTheDocument();
+          expect(table.getByText('#2001')).toBeInTheDocument();
+          expect(table.getByText('Vendor B Customer')).toBeInTheDocument();
+          expect(table.queryByText('#1002')).not.toBeInTheDocument();
+          expect(table.queryByText('#1003')).not.toBeInTheDocument();
+        });
         if (transition === 'vendor-round-trip') {
           await act(async () => setCurrentVendorId('demo-vendor-a'));
-          expect((await screen.findAllByText('Demo Vendor A')).length).toBeGreaterThan(0);
+          await waitFor(() => {
+            expect(header.getByText('Demo Vendor A')).toBeInTheDocument();
+            expect(table.getByText('#1002')).toBeInTheDocument();
+            expect(table.getByText('#1003')).toBeInTheDocument();
+            expect(table.queryByText('#2001')).not.toBeInTheDocument();
+            expect(table.queryByText('Vendor B Customer')).not.toBeInTheDocument();
+          });
         }
       } else {
         view.unmount();
