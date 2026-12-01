@@ -3515,15 +3515,27 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
   const isActiveVendorBlockedOrder = operationalStory.state === 'vendor_blocked_awaiting_admin_resolution';
   const isFulfillmentAuthoritativelyClosed =
     operationalStory.resolvedByRefund || operationalStory.state === 'shopify_order_cancelled';
+  const approvedNewOutboundAssessment = order.newOutboundEligibility?.coverage === 'approved_frozen_kargonomi_no_execution'
+    ? order.newOutboundEligibility : null;
+  const newOutboundAssessmentPending = order.outboundMethodSnapshot === 'KARGONOMI' &&
+    !hasShipmentExecution && (!order.newOutboundEligibility || order.newOutboundEligibility.evidence !== 'complete');
+  const trackingCreationBlocked = !hasShipmentExecution && approvedNewOutboundAssessment?.assessment === 'unavailable';
+  const approvedCarrierOnlyCandidate = approvedNewOutboundAssessment?.assessment === 'available' &&
+    approvedNewOutboundAssessment.reasonCode === 'CARRIER_ONLY' &&
+    !order.trackingNumber && !order.trackingUrl &&
+    order.shippingStatus !== 'In Transit' && order.shippingStatus !== 'Delivered' &&
+    order.fulfillmentStatus !== 'Fulfilled';
   const shouldShowCreateShipmentAction =
-    operationalStory.actionVisibility.canCreateShipment && !hasTrackingSync && !hasShipmentExecution && !isIntegrationOutboundCreationBlocked(order);
+    operationalStory.actionVisibility.canCreateShipment && !hasShipmentExecution && !isIntegrationOutboundCreationBlocked(order) &&
+    !newOutboundAssessmentPending && !trackingCreationBlocked &&
+    (!hasTrackingSync || approvedCarrierOnlyCandidate);
   const showSmartLabelAction = isRealMode && (isAdmin || canUseFulfillmentActionsBeforeRestriction)
     && operationalStory.actionVisibility.canCreateShipment;
   const showReadOnlyShipmentEvidence = !isAdmin && !canUseFulfillmentActionsBeforeRestriction
     && !hasCanonicalOperationalStory;
   const smartLabelPending = isCreatingShipment || isRetryingFailedShipment;
   const outboundCreationBlocked = !visibleShipmentExecution && isIntegrationOutboundCreationBlocked(order);
-  const smartLabelBlocked = outboundCreationBlocked || vendorRestricted || smartLabelPending
+  const smartLabelBlocked = outboundCreationBlocked || vendorRestricted || smartLabelPending || newOutboundAssessmentPending || trackingCreationBlocked
     || (!visibleShipmentExecution?.labelUrl && order.allocationStatus !== 'active')
     || (!visibleShipmentExecution?.labelUrl && missingShipmentCustomerFields.length > 0)
     || Boolean(visibleShipmentExecution && !visibleShipmentExecution.labelUrl && !canRecoverFailedShipment)
@@ -4810,7 +4822,7 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
                   type="button"
                   className="button button-primary"
                   disabled={smartLabelBlocked}
-                  title={outboundCreationBlocked ? integrationOutboundCreationMessage : vendorRestricted ? RESTRICTED_ACTION_MESSAGE : undefined}
+                  title={outboundCreationBlocked ? integrationOutboundCreationMessage : vendorRestricted ? RESTRICTED_ACTION_MESSAGE : trackingCreationBlocked ? 'Existing carrier and tracking number prevent a new shipment.' : undefined}
                   onClick={() => {
                     if (shipmentMutationInFlightRef.current || smartLabelBlocked) return;
                     if (visibleShipmentExecution?.labelUrl) {
@@ -4831,6 +4843,8 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
                 ) : null}
                 <p aria-live="polite">
                   {outboundCreationBlocked ? integrationOutboundCreationMessage : vendorRestricted ? RESTRICTED_ACTION_MESSAGE
+                      : trackingCreationBlocked ? 'Existing carrier and tracking number prevent a new shipment.'
+                        : newOutboundAssessmentPending ? 'Checking existing shipment evidence...'
                       : visibleShipmentExecution?.labelUrl ? 'Open existing label without creating a duplicate.'
                         : missingShipmentCustomerFields.length > 0 ? 'Complete shipment-only fields below.'
                           : visibleShipmentExecution && !canRecoverFailedShipment ? 'Shipment exists. Label availability is controlled by the provider.'

@@ -9573,6 +9573,43 @@ describe('OrderDetailPage shipment provider response visibility', () => {
     });
     afterEach(() => vi.unstubAllGlobals());
 
+    it.each([
+      ['NO_TRACKING_EVIDENCE', undefined, undefined, true],
+      ['CARRIER_ONLY', 'Kargonomi', undefined, true],
+      ['TRACKING_PAIR_PRESENT', 'Kargonomi', 'TRK-1', false],
+    ] as const)('I07 approved %s assessment controls new creation only', async (reasonCode, carrier, trackingNumber, enabled) => {
+      getOrderMock.mockResolvedValue({ ...orderWithoutShipment, outboundMethodSnapshot: 'KARGONOMI',
+        carrier, trackingNumber, trackingUrl: undefined,
+        newOutboundEligibility: { assessment: enabled ? 'available' : 'unavailable', reasonCode,
+          coverage: 'approved_frozen_kargonomi_no_execution', evidence: 'complete' } });
+      renderOrderDetail();
+      const button = await screen.findByRole('button', { name: 'Create shipment label' });
+      expect(button).toHaveProperty('disabled', !enabled);
+      if (!enabled) {
+        expect(screen.getByText('Existing carrier and tracking number prevent a new shipment.')).toBeInTheDocument();
+        await userEvent.click(button);
+        expect(createShipmentExecutionMock).not.toHaveBeenCalled();
+      }
+    });
+
+    it('I07 does not treat an omitted assessment from an older backend as approved absence', async () => {
+      getOrderMock.mockResolvedValue({ ...orderWithoutShipment, outboundMethodSnapshot: 'KARGONOMI',
+        newOutboundEligibility: undefined });
+      renderOrderDetail();
+      expect(await screen.findByRole('button', { name: 'Create shipment label' })).toBeDisabled();
+      expect(screen.getByText('Checking existing shipment evidence...')).toBeInTheDocument();
+    });
+
+    it('I07 carrier-only exception does not bypass an already fulfilled state', async () => {
+      getOrderMock.mockResolvedValue({ ...orderWithoutShipment, outboundMethodSnapshot: 'KARGONOMI',
+        carrier: 'Kargonomi', fulfillmentStatus: 'Fulfilled',
+        newOutboundEligibility: { assessment: 'available', reasonCode: 'CARRIER_ONLY',
+          coverage: 'approved_frozen_kargonomi_no_execution', evidence: 'complete' } });
+      renderOrderDetail();
+      expect(await screen.findByRole('button', { name: 'Create shipment label' })).toBeDisabled();
+      expect(createShipmentExecutionMock).not.toHaveBeenCalled();
+    });
+
     it.each((['try_oto', 'navlungo', 'hepsijet'] as const).flatMap((provider) =>
       (['admin', 'vendor', 'support', 'finance'] as const).map((role) => [provider, role] as const)))('I03 preserves %s history for %s without retired controls', async (provider, role) => {
       actor(role);

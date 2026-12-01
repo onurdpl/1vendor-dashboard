@@ -620,6 +620,7 @@ export type AllocationSplitExecutionResponseDto = {
 };
 
 export type OrderDetailDto = OrderSummaryDto & {
+  newOutboundEligibility: import('../shipping/shipping-action-eligibility.js').NewOutboundEligibility;
   customerName: string | null;
   firstObservedDeliveredAt: string | null;
   reassignmentRequired: boolean;

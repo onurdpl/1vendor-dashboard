@@ -1120,7 +1120,22 @@ export const runtimeServices = {
       if (!order) {
         throw new ApiError('Order not found.', 'server', { status: 404 });
       }
-      return order;
+      // Mock fixtures do not prove allocation-wide absence across all Vendors.
+      // Keep that evidence unevaluated instead of granting a synthetic create decision.
+      return {
+        ...order,
+        newOutboundEligibility: order.outboundMethodSnapshot === 'KARGONOMI' ? {
+          assessment: 'not_evaluated' as const,
+          reasonCode: 'EXECUTION_EVIDENCE_NOT_LOADED' as const,
+          coverage: 'approved_frozen_kargonomi_no_execution' as const,
+          evidence: 'not_loaded' as const,
+        } : {
+          assessment: 'not_evaluated' as const,
+          reasonCode: 'OUTSIDE_APPROVED_POLICY' as const,
+          coverage: 'outside_approved_policy' as const,
+          evidence: 'complete' as const,
+        },
+      };
     },
     async adminBreakdown(shopifyOrderId: string, options: ReadRequestOptions = {}) {
       if (runtimeConfig.apiMode === 'real') {

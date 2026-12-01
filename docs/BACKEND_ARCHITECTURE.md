@@ -1298,3 +1298,18 @@ Historical foundation notes below are retained for context. Kargonomi is the onl
   - `PUT /admin/vendors/:vendorId/shipping-config`
 - Vendor users can create and inspect shipments only for their own allocations. Admins can inspect shipment executions and configure vendor carrier settings.
 - Phase 20B does not add WMS functionality, rate shopping, automatic return shipments, carrier cancellation execution, label printing infrastructure, or live provider reconciliation.
+
+### I07B narrow outbound action eligibility
+
+`shipping-action-eligibility.ts` is a pure assessment of the approved A/B/C
+tracking policy. The authorized Order Detail read model supplies an
+allocation-wide execution count without exposing other Vendors' executions.
+Shipment preview and the durable new-create claim apply the same rule, while
+the claim re-reads current allocation tracking under an allocation row lock
+after the existing order advisory lock. Existing execution reuse runs first.
+The lock protects against a tracking pair committed before the claim's locked
+read; it does not coordinate a tracking update committed after the claim with
+an external provider call. No transaction spans that provider call. Existing
+role checks, Vendor ownership, cancellation/refund holds, frozen integration
+rules, I06 identity checks, and operation-specific retry/refresh remain in
+their existing authoritative services.

@@ -294,7 +294,7 @@ jobs:
                   r.numPassedTests < 1 || r.numPendingTests !== 0 ||
                   r.numFailedTests !== 0) process.exit(1);
               if (["src/shipment-vendor-scoped-activation.postgres.test.ts", "src/shipment-identity-migration.postgres.test.ts"].includes(file)) {
-                const expectedCount = file.includes("migration") ? 1 : 11;
+                const expectedCount = file.includes("migration") ? 1 : 13;
                 if (r.numTotalTests !== expectedCount || r.numPassedTests !== expectedCount ||
                     r.numFailedTests !== 0 || r.numPendingTests !== 0 || r.numTodoTests !== 0 ||
                     !r.testResults[0].assertionResults.every((test) => test.status === "passed")) process.exit(1);
@@ -703,7 +703,7 @@ jobs:
                   r.numPassedTests < 1 || r.numPendingTests !== 0 ||
                   r.numFailedTests !== 0) process.exit(1);
               if (["src/shipment-vendor-scoped-activation.postgres.test.ts", "src/shipment-identity-migration.postgres.test.ts"].includes(file)) {
-                const expectedCount = file.includes("migration") ? 1 : 11;
+                const expectedCount = file.includes("migration") ? 1 : 13;
                 if (r.numTotalTests !== expectedCount || r.numPassedTests !== expectedCount ||
                     r.numFailedTests !== 0 || r.numPendingTests !== 0 || r.numTodoTests !== 0 ||
                     !r.testResults[0].assertionResults.every((test) => test.status === "passed")) process.exit(1);

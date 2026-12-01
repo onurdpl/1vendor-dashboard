@@ -793,6 +793,11 @@ export function OrdersPage() {
     }
 
     if (isIntegrationOutboundCreationBlocked(order)) return;
+    if (order.outboundMethodSnapshot === 'KARGONOMI' &&
+        (!verifiedOrderDetail || verifiedOrderDetail.id !== order.id ||
+          !verifiedOrderDetail.newOutboundEligibility ||
+          verifiedOrderDetail.newOutboundEligibility.evidence !== 'complete' ||
+          verifiedOrderDetail.newOutboundEligibility.assessment === 'unavailable')) return;
 
     try {
       setLabelActionFeedback(null);
@@ -1104,8 +1109,15 @@ export function OrdersPage() {
                   ? getOrderWorkflowAction({})
                   : workflowGuidance;
               const outboundCreationBlocked = !shipmentExecution && isIntegrationOutboundCreationBlocked(selectedOrder);
+              const awaitingCreationEvidence = !shipmentExecution && selectedOrder.outboundMethodSnapshot === 'KARGONOMI' &&
+                (!verifiedOrderDetail?.newOutboundEligibility ||
+                  verifiedOrderDetail.newOutboundEligibility.evidence !== 'complete');
+              const trackingCreationBlocked = !shipmentExecution &&
+                verifiedOrderDetail?.newOutboundEligibility?.reasonCode === 'TRACKING_PAIR_PRESENT';
               const smartLabelDisabled =
                 outboundCreationBlocked ||
+                awaitingCreationEvidence ||
+                trackingCreationBlocked ||
                 vendorRestricted ||
                 isLabelActionPending ||
                 (!labelUrl && selectedOrder.allocationStatus !== 'active') ||
@@ -1224,7 +1236,7 @@ export function OrdersPage() {
                     type="button"
                     className="orders-smart-label-button"
                     disabled={smartLabelDisabled}
-                    title={outboundCreationBlocked ? integrationOutboundCreationMessage : vendorRestricted ? RESTRICTED_SMART_LABEL_MESSAGE : undefined}
+                    title={outboundCreationBlocked ? integrationOutboundCreationMessage : vendorRestricted ? RESTRICTED_SMART_LABEL_MESSAGE : trackingCreationBlocked ? 'Existing carrier and tracking number prevent a new shipment.' : undefined}
                     onClick={() => void handleSmartLabelAction(selectedOrder)}
                   >
                     <span className="orders-smart-label-icon" aria-hidden="true">
@@ -1238,7 +1250,10 @@ export function OrdersPage() {
                     <span>
                       <strong>{getSmartLabelButtonText(shipmentExecution)}</strong>
                       <small>
-                        {outboundCreationBlocked ? integrationOutboundCreationMessage : labelUrl
+                        {outboundCreationBlocked ? integrationOutboundCreationMessage : trackingCreationBlocked
+                          ? 'Existing carrier and tracking number prevent a new shipment.'
+                          : awaitingCreationEvidence ? 'Checking existing shipment evidence...'
+                          : labelUrl
                           ? vendorRestricted
                             ? RESTRICTED_SMART_LABEL_MESSAGE
                             : 'Open existing label without creating a duplicate.'
