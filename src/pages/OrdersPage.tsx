@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ActionFeedback } from '../components/ActionFeedback';
 import {
   EmptyStatePanel,
@@ -19,7 +19,7 @@ import {
 } from '../components/OperationalPrimitives';
 import { ProductImagePreview } from '../components/ProductImagePreview';
 import { queryKeys } from '../lib/api/queryKeys';
-import type { VendorOrdersListFilters } from '../lib/api/contracts';
+import type { ShipmentCustomerField, VendorOrdersListFilters } from '../lib/api/contracts';
 import { useQueryResource } from '../hooks/useQueryResource';
 import {
   createShipmentExecution,
@@ -41,7 +41,11 @@ import { queryClient } from '../lib/api/queryClient';
 import { formatCurrency, formatDateTime, getSafeTimestamp, safeArray, safeStatusLabel } from '../services/real/formatting';
 import { getOrderWorkflowAction } from '../lib/workflowActionGuidance';
 import { isIntegrationOutboundCreationBlocked, integrationOutboundCreationMessage, getOperationalStory, getVendorBlockedOperationalStory } from '../lib/orderOperationalStory';
-import { openShipmentLabel } from '../lib/shipmentLabelOpening';
+import { getMatchingOrderListShipmentLabel, openShipmentLabel } from '../lib/shipmentLabelOpening';
+import { getDirectShipmentAction, getMissingShipmentCustomerFields } from '../lib/shipmentActionPresentation';
+import { captureSessionOwner, isCurrentSessionOwner } from '../lib/api-client';
+import { getCurrentVendorContext } from '../lib/auth';
+import { readSessionTransition } from '../lib/auth/sessionTransition';
 import { useActionFeedback } from '../lib/ui';
 import { isVendorContextRestricted } from '../lib/auth';
 import { getLatestVendorBlockedAt } from '../lib/orderAssignmentMetadata';
@@ -54,6 +58,12 @@ type LabelActionFeedback = {
   allocationId: string;
   vendorId: string;
   contextKey: string;
+};
+type RowShipmentState = {
+  pending: boolean;
+  tone?: 'success' | 'warning' | 'error';
+  message?: string;
+  missingFields?: ShipmentCustomerField[];
 };
 
 const RESTRICTED_SMART_LABEL_MESSAGE = 'Vendor account is restricted. Operational actions are disabled.';
@@ -430,6 +440,7 @@ function buildOrderActionContextKey(input: {
 
 export function OrdersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const workflowParam = searchParams.get('workflow');
   const backendWorkflow = getBackendOrdersWorkflow(workflowParam);
   const serverFilteredForwardWorkflow = backendWorkflow !== 'all';
@@ -491,6 +502,10 @@ export function OrdersPage() {
   const ordersWaitingForVendorContext = !ordersMissingVendorContext && (!authContextReady || !currentVendor.vendorId);
   const [selectedOrderTarget, setSelectedOrderTarget] = useState<{ vendorId: string; id: string } | null>(null);
   const [labelActionFeedback, setLabelActionFeedback] = useState<LabelActionFeedback | null>(null);
+  const [rowShipmentState, setRowShipmentState] = useState<Record<string, RowShipmentState>>({});
+  const activeRowActionsRef = useRef(new Map<string, symbol>());
+  const rowActionMountedRef = useRef(false);
+  const rowActionContextRef = useRef('');
   const activeWorkflowFilter = useMemo(() => getOrdersWorkflowFilter(workflowParam), [workflowParam]);
   const visibleOrders = useMemo(() => authContextReady && currentVendor.vendorId
     ? safeArray(orders).slice(0, ORDERS_PAGE_LIMIT)
@@ -563,6 +578,26 @@ export function OrdersPage() {
   const filteredOrders = useMemo(() => {
     return rankedOrders.filter((order) => !serverFilteredForwardWorkflow || order.operationalActionability.actionable);
   }, [rankedOrders, serverFilteredForwardWorkflow]);
+
+  const rowActionContext = JSON.stringify([currentVendor.vendorId, currentUser, vendorRestricted, location.pathname]);
+  useLayoutEffect(() => {
+    rowActionMountedRef.current = true;
+    if (rowActionContextRef.current !== rowActionContext) {
+      activeRowActionsRef.current.clear();
+      setRowShipmentState({});
+      rowActionContextRef.current = rowActionContext;
+    }
+    const visibleIds = new Set(filteredOrders.map((order) => order.id));
+    for (const id of activeRowActionsRef.current.keys()) {
+      if (!visibleIds.has(id)) activeRowActionsRef.current.delete(id);
+    }
+    setRowShipmentState((state) => Object.keys(state).some((id) => !visibleIds.has(id))
+      ? Object.fromEntries(Object.entries(state).filter(([id]) => visibleIds.has(id))) : state);
+  }, [filteredOrders, rowActionContext]);
+  useLayoutEffect(() => () => {
+    rowActionMountedRef.current = false;
+    activeRowActionsRef.current.clear();
+  }, []);
 
   const selectedOrderSummary = useMemo(() => {
     const selectedByClick = selectedOrderTarget?.vendorId === currentVendor.vendorId
@@ -660,6 +695,75 @@ export function OrdersPage() {
   );
   const isLabelActionPending = isCreatingShipmentLabel || isRetryingShipmentLabel;
 
+  async function handleDirectShipmentAction(order: OrderSummary, action: 'create' | 'open') {
+    const vendorId = currentVendor.vendorId;
+    if (!authContextReady || !vendorId || order.assignedVendorId !== vendorId ||
+      activeRowActionsRef.current.has(order.id) ||
+      (selectedOrderSummary?.id === order.id && isLabelActionPending) ||
+      getDirectShipmentAction(order, { canMutate: canMutateShipments, restricted: vendorRestricted, vendorId }) !== action) return;
+
+    const token = Symbol(order.id);
+    const owner = captureSessionOwner();
+    const initiatingContext = rowActionContext;
+    const executionId = action === 'open' ? order.shipmentActionEvidence?.currentVendorExecution?.id : null;
+    const stillCurrent = () => rowActionMountedRef.current &&
+      activeRowActionsRef.current.get(order.id) === token &&
+      rowActionContextRef.current === initiatingContext &&
+      getCurrentVendorContext().vendorId === vendorId && isCurrentSessionOwner(owner);
+    activeRowActionsRef.current.set(order.id, token);
+    setRowShipmentState((state) => ({ ...state, [order.id]: { pending: true } }));
+    try {
+      if (action === 'open') {
+        if (!executionId) return;
+        // The list intentionally contains no label body. This service call always requests Detail anew.
+        const detail = await getOrder(order.id, { vendorId });
+        if (!stillCurrent()) return;
+        const label = getMatchingOrderListShipmentLabel(
+          { allocationId: order.id, vendorId, executionId },
+          { allocationId: order.id, vendorId, sameSession: isCurrentSessionOwner(owner) }, detail,
+        );
+        if (!label) {
+          setRowShipmentState((state) => ({ ...state, [order.id]: {
+            pending: false, tone: 'warning', message: 'Label evidence changed or is no longer available. Review order details.',
+          } }));
+          await queryClient.invalidateQueries({ queryKey: queryKeys.orders.listPrefix(vendorId) });
+          return;
+        }
+        const result = openShipmentLabel(label);
+        if (stillCurrent()) setRowShipmentState((state) => ({ ...state, [order.id]: {
+          pending: false, tone: result.opened ? 'success' : 'error',
+          message: result.opened ? 'Existing label opened. No duplicate shipment was created.' : result.error,
+        } }));
+        return;
+      }
+
+      const shipment = await createShipmentExecution(order.id, { vendorId });
+      if (!stillCurrent()) return;
+      const result = shipment.labelUrl ? openShipmentLabel(shipment.labelUrl) : null;
+      setRowShipmentState((state) => ({ ...state, [order.id]: {
+        pending: false,
+        tone: result?.opened === false ? 'warning' : 'success',
+        message: !result ? 'Shipment was created. Label is still processing.' : result.opened
+          ? 'Shipment label created and opened.' : `Shipment request completed. ${result.error}`,
+      } }));
+    } catch (actionError) {
+      if (!stillCurrent()) return;
+      const message = actionError instanceof Error ? actionError.message : 'Shipment action could not be completed.';
+      const missingFields = action === 'create' ? getMissingShipmentCustomerFields(message) : [];
+      setRowShipmentState((state) => ({ ...state, [order.id]: {
+        pending: false, tone: 'error', message: missingFields.length
+          ? 'Complete the missing shipment fields in Order Detail to continue.' : message,
+        ...(missingFields.length ? { missingFields } : {}),
+      } }));
+    } finally {
+      if (action === 'create') await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.orders.listPrefix(vendorId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.orders.detail(order.id, vendorId) }),
+      ]);
+      if (activeRowActionsRef.current.get(order.id) === token) activeRowActionsRef.current.delete(order.id);
+    }
+  }
+
   const summary = useMemo(() => {
     const source = visibleOrders;
     return {
@@ -719,6 +823,7 @@ export function OrdersPage() {
   const effectiveQuickFilter = quickFilter;
 
   async function handleSmartLabelAction(order: OrderSummary | OrderDetail) {
+    if (activeRowActionsRef.current.has(order.id)) return;
     const shipmentExecution = (order as OrderDetail).shipmentExecution;
     const labelUrl = shipmentExecution?.labelUrl ?? null;
     const actionContextKey = buildOrderActionContextKey({
@@ -985,6 +1090,11 @@ export function OrdersPage() {
                     />
                   </OperationalTableRow>
                 ) : filteredOrders.map((order) => {
+                  const directShipmentAction = getDirectShipmentAction(order, {
+                    canMutate: canMutateShipments, restricted: vendorRestricted, vendorId: currentVendor.vendorId,
+                  });
+                  const rowState = rowShipmentState[order.id];
+                  const panelBusyForRow = selectedOrderSummary?.id === order.id && isLabelActionPending;
                   const lifecyclePrimary = getLifecyclePrimaryLabel(order);
                   const shippingOperational = getShippingOperationalLabel(order);
                   const visibleShippingHelper = shippingOperational.helper
@@ -1023,9 +1133,31 @@ export function OrdersPage() {
                         </strong>
                       </span>
                       <OperationalActionGroup>
+                        <span className="orders-row-actions" onClick={(event) => event.stopPropagation()}>
+                          {rowState?.missingFields?.length && directShipmentAction !== 'open' ? (
+                            <Link className="button orders-row-shipment-action orders-row-shipment-secondary"
+                              to={`/orders/${order.id}`}
+                              state={{ shipmentContinuation: {
+                                allocationId: order.id, vendorId: currentVendor.vendorId,
+                                transitionId: readSessionTransition()?.id ?? null,
+                                fields: rowState.missingFields,
+                              } }}>
+                              Complete Details
+                            </Link>
+                          ) : directShipmentAction !== 'none' ? (
+                            <button type="button"
+                              className={`button orders-row-shipment-action ${directShipmentAction === 'create' ? 'orders-row-shipment-primary' : 'orders-row-shipment-secondary'}`}
+                              disabled={Boolean(rowState?.pending) || panelBusyForRow}
+                              aria-label={`${directShipmentAction === 'create' ? 'Create Label' : 'Open Label'} for ${formatShopifyOrderNumber(order.sourceShopifyOrderNumber)}`}
+                              onClick={() => void handleDirectShipmentAction(order, directShipmentAction)}>
+                              {rowState?.pending ? 'Working...' : directShipmentAction === 'create' ? 'Create Label' : 'Open Label'}
+                            </button>
+                          ) : null}
                         <Link className="button orders-row-detail-action" to={`/orders/${order.id}`} onClick={(event) => event.stopPropagation()}>
                           Open detail
                         </Link>
+                        {rowState?.message ? <small className={`orders-row-shipment-feedback orders-row-shipment-${rowState.tone ?? 'warning'}`} role="status">{rowState.message}</small> : null}
+                        </span>
                       </OperationalActionGroup>
                     </OperationalTableRow>
                   );
@@ -1115,6 +1247,7 @@ export function OrdersPage() {
               const trackingCreationBlocked = !shipmentExecution &&
                 verifiedOrderDetail?.newOutboundEligibility?.reasonCode === 'TRACKING_PAIR_PRESENT';
               const smartLabelDisabled =
+                activeRowActionsRef.current.has(selectedOrder.id) ||
                 outboundCreationBlocked ||
                 awaitingCreationEvidence ||
                 trackingCreationBlocked ||

@@ -54,6 +54,8 @@ import { sameShopifyIdentifier } from '../lib/shopifyIdentifiers';
 import { getLatestVendorBlockedAt } from '../lib/orderAssignmentMetadata';
 import { formatShippingProviderName, formatTrackingCarrierLabel } from '../lib/shippingDisplay';
 import { openShipmentLabel } from '../lib/shipmentLabelOpening';
+import { getApprovedNewOutboundAssessment, getMissingShipmentCustomerFields, SHIPMENT_CUSTOMER_FIELD_LABELS } from '../lib/shipmentActionPresentation';
+import { readSessionTransition } from '../lib/auth/sessionTransition';
 import { getOperationalStory, isIntegrationOutboundCreationBlocked, integrationOutboundCreationMessage } from '../lib/orderOperationalStory';
 import { canRejectOrder, canShowAllocationSplitRejectAction } from '../lib/rejectEligibility';
 import type {
@@ -1304,18 +1306,6 @@ type ShipmentActionState = {
 
 const OPEN_SUPPORT_TICKET_STATUSES = new Set(['OPEN', 'IN_REVIEW', 'WAITING_FOR_VENDOR']);
 
-const SHIPMENT_CUSTOMER_FIELD_LABELS: Record<ShipmentCustomerField, string> = {
-  name: 'Name',
-  surname: 'Surname',
-  phone: 'Phone',
-  email: 'Email',
-  country: 'Country',
-  postcode: 'Postcode',
-  city: 'City',
-  district: 'District',
-  address: 'Address',
-};
-
 function hasShipmentSuccessEvidence(value: unknown) {
   if (value === null || value === undefined) {
     return false;
@@ -1359,39 +1349,6 @@ function getShipmentRetryBlockedReason(
   }
 
   return null;
-}
-
-function getMissingShipmentCustomerFields(message: string, provider?: string | null): ShipmentCustomerField[] {
-  const allowedFields = new Set(Object.keys(SHIPMENT_CUSTOMER_FIELD_LABELS));
-  const fields = Array.from(message.matchAll(/customer\.([a-zA-Z0-9_]+)/g))
-    .map((match) => match[1])
-    .filter((field): field is ShipmentCustomerField => Boolean(field && allowedFields.has(field)));
-  for (const match of message.matchAll(/recipient\.([a-zA-Z0-9_]+)/g)) {
-    const field = match[1];
-    if (field && allowedFields.has(field)) {
-      fields.push(field as ShipmentCustomerField);
-    }
-  }
-  const normalizedMessage = message.toLocaleLowerCase('tr-TR');
-  const isKargonomiLocationMessage =
-    provider === 'kargonomi' ||
-    normalizedMessage.includes('kargonomi') ||
-    normalizedMessage.includes('buyer.buyer_state_id') ||
-    normalizedMessage.includes('buyer.buyer_city_id');
-  const isNavlungoRecipientDistrictMessage =
-    provider === 'navlungo' &&
-    (normalizedMessage.includes('recipient.district') ||
-      normalizedMessage.includes('posts.0.recipient.district') ||
-      normalizedMessage.includes('alıcı ilçe') ||
-      normalizedMessage.includes('alici ilce'));
-  const isLegacyKargoDistrictMessage = provider === 'hepsijet';
-  if (
-    (isKargonomiLocationMessage || isLegacyKargoDistrictMessage || isNavlungoRecipientDistrictMessage) &&
-    (/\bdistrict\b/.test(normalizedMessage) || normalizedMessage.includes('ilçe') || normalizedMessage.includes('ilce'))
-  ) {
-    fields.push('district');
-  }
-  return Array.from(new Set(fields));
 }
 
 function getCreateShipmentErrorMessage(error: unknown) {
@@ -1675,6 +1632,19 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
   const shipmentExecution = order?.shipmentExecution ?? null;
   const visibleShipmentExecution = shipmentActionState?.shipment ?? shipmentExecution ?? null;
   const hasShipmentExecution = Boolean(visibleShipmentExecution);
+  const rawContinuation = (location.state as { shipmentContinuation?: unknown } | null)?.shipmentContinuation;
+  const continuation = rawContinuation && typeof rawContinuation === 'object'
+    ? rawContinuation as { allocationId?: unknown; vendorId?: unknown; transitionId?: unknown; fields?: unknown }
+    : null;
+  const continuationFields: ShipmentCustomerField[] = order && !visibleShipmentExecution &&
+    continuation?.allocationId === order.id && continuation.vendorId === currentVendor.vendorId &&
+    continuation.transitionId === (readSessionTransition()?.id ?? null) &&
+    order.allocationStatus === 'active' &&
+    getApprovedNewOutboundAssessment(order.newOutboundEligibility)?.assessment === 'available' &&
+    order.newOutboundEligibility?.evidence === 'complete' &&
+    Array.isArray(continuation.fields) && continuation.fields.every((field) =>
+      typeof field === 'string' && Object.hasOwn(SHIPMENT_CUSTOMER_FIELD_LABELS, field))
+      ? continuation.fields as ShipmentCustomerField[] : [];
   const shipmentProviderSummary = visibleShipmentExecution?.providerResponseSummary;
 
   const visibleShipmentStatus = (visibleShipmentExecution?.shipmentStatus ?? '').trim().toLowerCase();
@@ -1695,7 +1665,7 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
       ? getMissingShipmentCustomerFields(shipmentActionState.message, visibleShipmentExecution?.provider)
       : [];
   const missingShipmentCustomerFields = Array.from(
-    new Set([...actionMissingShipmentCustomerFields, ...providerMissingShipmentCustomerFields]),
+    new Set([...actionMissingShipmentCustomerFields, ...providerMissingShipmentCustomerFields, ...continuationFields]),
   );
   const shouldShowRealTrackingForm =
     isRealMode &&
@@ -3515,8 +3485,7 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
   const isActiveVendorBlockedOrder = operationalStory.state === 'vendor_blocked_awaiting_admin_resolution';
   const isFulfillmentAuthoritativelyClosed =
     operationalStory.resolvedByRefund || operationalStory.state === 'shopify_order_cancelled';
-  const approvedNewOutboundAssessment = order.newOutboundEligibility?.coverage === 'approved_frozen_kargonomi_no_execution'
-    ? order.newOutboundEligibility : null;
+  const approvedNewOutboundAssessment = getApprovedNewOutboundAssessment(order.newOutboundEligibility);
   const newOutboundAssessmentPending = order.outboundMethodSnapshot === 'KARGONOMI' &&
     !hasShipmentExecution && (!order.newOutboundEligibility || order.newOutboundEligibility.evidence !== 'complete');
   const trackingCreationBlocked = !hasShipmentExecution && approvedNewOutboundAssessment?.assessment === 'unavailable';
@@ -5803,6 +5772,12 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
                             {shouldShowRecoveryShipmentFieldCompletionForm ? renderShipmentFieldCompletionForm() : null}
                           </div>
                         ) : null}
+                    {continuationFields.length > 0 && !shipmentActionState ? (
+                      <div className="shipment-action-feedback action-feedback action-info">
+                        <strong>Complete shipment-only fields to continue.</strong>
+                        {renderShipmentFieldCompletionForm()}
+                      </div>
+                    ) : null}
                     {shipmentActionState ? (
                       <div className={`shipment-action-feedback action-feedback action-${shipmentActionState.tone}`} aria-live="polite">
                         <strong>{isAdmin ? shipmentActionState.message : getVendorShipmentActionMessage(shipmentActionState)}</strong>
@@ -6723,6 +6698,12 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
                           </>
                         ) : null}
                         {shouldShowRecoveryShipmentFieldCompletionForm ? renderShipmentFieldCompletionForm() : null}
+                      </div>
+                    ) : null}
+                    {continuationFields.length > 0 && !shipmentActionState ? (
+                      <div className="shipment-action-feedback action-feedback action-info">
+                        <strong>Complete shipment-only fields to continue.</strong>
+                        {renderShipmentFieldCompletionForm()}
                       </div>
                     ) : null}
                     {shipmentActionState ? (
