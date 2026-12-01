@@ -2465,11 +2465,14 @@ describe('Settlement Review queue cleanup', () => {
     const cancelButton = await within(queue).findByRole('button', { name: 'Cancel Settlement' });
     expect(cancelButton).toBeDisabled();
     expect(within(queue).getByText('Checking cancellation eligibility…')).toBeInTheDocument();
-    expect(getSettlementCancellationEligibilityMock.mock.calls.map(([id]) => id)).toEqual([rawSettlementApprovalId]);
+    await waitFor(() => {
+      expect(getSettlementCancellationEligibilityMock.mock.calls.map(([id]) => id)).toEqual([rawSettlementApprovalId]);
+    });
     await act(async () => first.resolve(cancellationResult(rawSettlementApprovalId, 'yalispor', 'approved')));
     expect(await within(queue).findByText('Cancellation is currently available. The final action will revalidate financial records.'))
       .toBeInTheDocument();
     expect(cancelButton).toBeEnabled();
+    expect(getSettlementCancellationEligibilityMock.mock.calls.map(([id]) => id)).toEqual([rawSettlementApprovalId]);
   });
 
   it.each([

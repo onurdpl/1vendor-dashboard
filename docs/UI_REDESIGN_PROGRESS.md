@@ -2030,6 +2030,113 @@ its focused Detail suite was rerun afterward. No production query, shipment, Sho
 migration, or deployment was performed. GitHub CI and review remain pending;
 I07, I08, I09, I10 and panel removal are not declared complete.
 
+## P04-U6-I07C — Formal I07/T01/T07 closure preparation (2026-12-01)
+
+**Status:** `I07_CLOSED_WITH_DOCUMENTED_OPERATIONAL_LIMITATIONS` is recorded
+for the approved I07 scope after PR #111 passed CI and merged as
+`83c30b8ded5cd0fa6b1f3655a6306eb6db42ccd0`. Main
+baseline is `6e5dde2b4900927ae9558522feee43b0921a474e`, a normal two-parent
+merge of implementation PR [#110](https://github.com/onurdpl/1vendor-dashboard/pull/110)
+at head `8014fe843eeb4072473412dbc1fccf3db3285b2b`. PR #110 changed 19 files
+and no Prisma schema or migration. Its [exact-head CI](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46612389736)
+and the [post-merge CI](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46619973804)
+both passed `build-and-test` and `postgres-18-finance`. The preceding I06
+formal-closure PR #109 also passed both jobs in its [post-merge CI](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46525057171).
+
+I07-A established the three Smart Label gaps; I07-A1 examined tracking-source
+reality; I07-A2 selected the narrow deterministic domain design; I07-B
+implemented and validated it. `backend/src/modules/shipping/shipping-action-eligibility.ts`
+is a side-effect-free assessment of **new outbound Kargonomi creation**. Its
+structured `assessment` (`available`, `unavailable`, `not_evaluated`), reason,
+coverage and evidence fields distinguish approved results from outside-policy
+and unloaded evidence. It is not a general authorization or shipment-action
+engine. Route authorization, Vendor ownership and execution-time safeguards
+remain in their existing services.
+
+The rule covers only an allocation frozen to `KARGONOMI` with confirmed absence
+of every local `ShipmentExecution` across all Vendors and providers. No carrier,
+number or URL (A) and carrier alone (C) are *candidates*, subject to existing
+guards. Carrier plus tracking number (B) blocks **new** creation regardless of
+URL. All other tracking combinations, legacy null snapshots and allocations
+with an execution retain prior compatibility behavior; complete Orders/Detail
+parity outside A/B/C is not claimed. A historical owner-supplied authorized
+read-only observation counted 177 allocations: 109 with no carrier/number/URL,
+1 carrier-only, 0 number-only, 0 URL-only, 5 carrier-plus-number, 0 carrier-plus-URL,
+0 number-plus-URL and 62 with all three. Frozen methods were 168 null,
+9 `VENDOR_INTEGRATION`, 0 `KARGONOMI`. The carrier-only record had a historical
+TRY_OTO `IN_TRANSIT` execution and null method. Four ACTIVE legacy allocations
+had a Shopify fulfillment association without allocation tracking or local
+execution; their original provenance is **UNKNOWN**. These historical counts
+were not re-queried for closure and do not rule out future cases.
+
+The authorized Detail read model checks allocation-wide execution existence
+without revealing another Vendor's execution. Its additive
+`newOutboundEligibility` field reaches the real mapper, Orders selected-order
+side panel and standalone Order Detail. The mock runtime marks unverified
+execution absence as not loaded. Orders waits for selected Detail evidence;
+Detail no longer blocks approved C solely because a carrier is present. Both
+block approved B while preserving current lifecycle, destination, role and
+Vendor restrictions. A missing field from an older backend is unevaluated.
+The Orders list still requests 101 rows to show 100, adds no per-row Detail
+request, and gains no bulk labels or raw provider snapshots. No latency
+benchmark was run; read assessment itself calls neither Shopify nor a provider.
+
+Backend preview and the authoritative claim independently apply B. The claim
+retains the order advisory lock, reads fresh allocation tracking under an
+allocation row lock and rejects B before a new durable claim, Kargonomi call,
+shipping cost or Shopify fulfillment sync. Same-Vendor reuse runs first;
+I06-D2 previous-Vendor conflict and safe replacement rules remain. Existing
+label opening, ordinary failed retry, Admin dry-run retry and provider refresh
+retain their action-specific identities and safeguards. The locked-read
+guarantee covers B evidence committed **before** that read. Tracking committed
+after the claim is not atomically coordinated with the external provider call;
+no transaction spans that call. The owner-confirmed intended flow remains
+Kargonomi → SPORGYM → Shopify. No independent Shopify tracking-arrival policy,
+external absence assumption or post-claim interruption was introduced.
+
+I07-B local evidence: 133 policy/shipping foundation tests; 836 combined
+Orders/Detail tests before the final Fulfilled-state Detail guard; 647 Detail
+tests after that guard; 19 Detail API tests; 21 focused shipping/Finance/label
+tests; disposable PostgreSQL 16 and 18 suites at 13/13 each; and 2 mocked
+Chromium browser workflows passed. Frontend build, backend typecheck/build,
+backend no-DB smoke and `git diff --check` passed. Runs overlap and are not
+summed into a unique total. The no-DB smoke skipped database-backed webhook
+processing; browser workflows were mocked, not live-provider tests. The CI
+count gate was updated from 11 to 13 for the expanded PostgreSQL suite.
+
+Owner-supplied direct Render evidence from workspace `1vendor-dashboard`
+(`tea-d7vi40beo5us73eomqrg`) records backend service
+`srv-d81h5a8sfn5c73a7g2p0` deployment
+`dep-dc79f68ae00c73athqig` and frontend deployment
+for service `srv-d81h233bc2fs7390gvpg`,
+`dep-dc79f68ae00c73athqf0` as LIVE at merge SHA
+`6e5dde2b4900927ae9558522feee43b0921a474e`, finishing at
+2026-12-01T09:48:31.597982Z and 2026-12-01T09:47:44.499293Z respectively.
+Previous backend `dep-dc6trde8bjmc739ci2f0` and frontend
+`dep-dc6vahijnfac73e89pp0` were DEACTIVATED. This closure did **not**
+independently query Render. Deployment proves neither a live A/B/C shipment
+operation nor universal external-system atomicity. No migration was required.
+
+**T01 acceptance mapping:** The shared decision is implemented for the
+owner-approved *new outbound Kargonomi* A/B/C tracking scope in Detail read,
+preview and claim, and both existing Smart Label surfaces consume it. Existing
+label/retry/refresh decisions remain deliberately operation-specific. Direct
+Orders row actions, batched list evidence and permanent panel-free presentation
+remain I08/I09/I10 dependencies; T01 is not claimed as a universal action
+engine. **T07 acceptance mapping:** the disposable PostgreSQL 16/18 tests
+prove same-allocation/same-provider concurrent requests retain one claim and
+one mocked provider invocation, with reuse of that execution; the added tests
+also prove fresh B evidence between preview and claim creates no claim and no
+provider call. Cancellation/refund/frozen and I06 identity regressions remain
+in the existing test/CI gates. This is local database validation, not live
+Kargonomi idempotency or production occurrence evidence.
+
+I07 closure does not close U6, P04, I08–I10, S01/S02, remaining U1/U5
+acceptance, U7–U10, Orders side-panel removal or FIN-BUG-003. Legacy behavior,
+unapproved combinations and post-claim external timing remain documented
+limitations. This I07C change is documentation only: no code, tests, schema,
+CI, configuration, database, provider, Shopify or production operation.
+
 ## P04-U6-I08B — Orders-list shipment evidence foundation (local implementation)
 
 From baseline `6e5dde2b4900927ae9558522feee43b0921a474e`, the Orders API now
@@ -2063,5 +2170,7 @@ both major versions. Frontend and backend builds, backend typecheck, CI YAML
 parse, no-database backend smoke, and `git diff --check` passed. These are separate runs with potentially
 overlapping coverage, not one deduplicated test count. No production query,
 provider call, migration or deployment was performed.
-PR #111's pending I07C documentation is separate and must be reconciled before
-merge. GitHub CI and review remain pending; I08 is not formally closed.
+
+PR #111's I07C closure and Settlement Cancellation test recovery are merged
+into main. I08's reconciled head requires its own CI and review; I08 is not
+formally closed.
