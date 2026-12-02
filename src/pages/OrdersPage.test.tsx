@@ -1233,6 +1233,30 @@ it('does not restore prior vendor orders after the next vendor fails and retries
       expect(screen.queryByText('Shipment label created and opened.')).not.toBeInTheDocument();
       openMock.mockRestore();
     });
+
+    it('does not reopen an interrupted label after Vendor A → B → A', async () => {
+      setCurrentUser({ email: 'admin@demo.com', name: 'Demo Admin', role: 'admin',
+        vendorAccess: ['demo-vendor-a', 'demo-vendor-b'], vendorDetails: [
+          { vendorId: 'demo-vendor-a', vendorName: 'Demo Vendor A' },
+          { vendorId: 'demo-vendor-b', vendorName: 'Demo Vendor B' },
+        ], canSwitchVendors: true, defaultVendorId: 'demo-vendor-a' });
+      setCurrentVendorId('demo-vendor-a');
+      const order = buildAwaitingRejectableOrder({ outboundMethodSnapshot: 'KARGONOMI', shipmentActionEvidence: availableEvidence });
+      const pending = deferred<ShipmentExecution>();
+      const openMock = vi.spyOn(globalThis, 'open').mockImplementation(() => null);
+      listOrdersMock.mockImplementation(async (options) => options?.vendorId === 'demo-vendor-a' ? [toSummary(order)] : []);
+      createShipmentExecutionMock.mockReturnValue(pending.promise);
+      renderOrdersPage();
+      await userEvent.click(await screen.findByRole('button', { name: 'Create Label for #1002' }));
+      await act(async () => setCurrentVendorId('demo-vendor-b'));
+      await act(async () => setCurrentVendorId('demo-vendor-a'));
+      await screen.findByRole('button', { name: 'Create Label for #1002' });
+      await act(async () => pending.resolve({ ...shipmentExecution, labelUrl: 'https://labels.example/stale.pdf' }));
+      expect(openMock).not.toHaveBeenCalled();
+      expect(screen.queryByText('Shipment label created and opened.')).not.toBeInTheDocument();
+      expect(createShipmentExecutionMock).toHaveBeenCalledTimes(1);
+      openMock.mockRestore();
+    });
   });
 
   it.each([
@@ -1264,6 +1288,43 @@ it('does not restore prior vendor orders after the next vendor fails and retries
 
   it('does not navigate to one arbitrary allocation when a legacy identifier is ambiguous', async () => {
     listOrdersMock.mockResolvedValue([toSummary(orderDetail), buildSummary({ id: 'other-allocation' })]);
+    renderOrdersPage(['/orders?shopifyOrderId=gid%3A%2F%2Fshopify%2FOrder%2F1002']);
+    expect(await screen.findByText('Linked order unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('detail-route')).not.toBeInTheDocument();
+  });
+
+  it('resolves two consistent legacy identifiers and repeated aliases to one allocation', async () => {
+    listOrdersMock.mockResolvedValue([toSummary(orderDetail)]);
+    renderOrdersPage(['/orders?order=1002&shopifyOrderId=gid%3A%2F%2Fshopify%2FOrder%2F1002&orderNumber=1002']);
+    expect(await screen.findByTestId('detail-route')).toHaveTextContent('/orders/ORD-A-1002');
+  });
+
+  it('does not choose between legacy identifiers that match different allocations', async () => {
+    const other = buildSummary({ id: 'ORD-A-OTHER', sourceShopifyOrderId: 'gid://shopify/Order/9999',
+      sourceShopifyOrderNumber: '#9999' });
+    listOrdersMock.mockImplementation(async (options) => options?.search === '1002'
+      ? [toSummary(orderDetail)] : [other]);
+    renderOrdersPage(['/orders?order=1002&shopifyOrderId=gid%3A%2F%2Fshopify%2FOrder%2F9999']);
+    expect(await screen.findByText('Linked order unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('detail-route')).not.toBeInTheDocument();
+  });
+
+  it('retains the existing Finance order-number fallback when its Shopify identifier is unavailable', async () => {
+    listOrdersMock.mockImplementation(async (options) => options?.search === '1030'
+      ? [buildSummary({ id: 'finance-target', sourceShopifyOrderNumber: '#1030' })] : []);
+    renderOrdersPage(['/orders?order=1030&shopifyOrderId=gid%3A%2F%2Fshopify%2FOrder%2F999999999']);
+    expect(await screen.findByTestId('detail-route')).toHaveTextContent('/orders/finance-target');
+  });
+
+  it('detects an ambiguous Shopify identifier on a later search page', async () => {
+    const earlier = toSummary(orderDetail);
+    const later = buildSummary({ id: 'second-allocation', sourceShopifyOrderId: earlier.sourceShopifyOrderId,
+      sourceShopifyOrderNumber: earlier.sourceShopifyOrderNumber });
+    const firstPage = [earlier, ...Array.from({ length: 99 }, (_, index) => buildSummary({
+      id: `other-${index}`, sourceShopifyOrderId: `gid://shopify/Order/other-${index}`,
+      sourceShopifyOrderNumber: `#other-${index}`,
+    }))];
+    listOrdersMock.mockImplementation(async (options) => options?.offset ? [later] : firstPage);
     renderOrdersPage(['/orders?shopifyOrderId=gid%3A%2F%2Fshopify%2FOrder%2F1002']);
     expect(await screen.findByText('Linked order unavailable')).toBeInTheDocument();
     expect(screen.queryByTestId('detail-route')).not.toBeInTheDocument();
@@ -1356,6 +1417,25 @@ it('does not restore prior vendor orders after the next vendor fails and retries
     expect(await screen.findByRole('link', { name: 'Open detail' })).toBeInTheDocument();
     expect(screen.getByRole('searchbox')).toHaveValue('');
     expect(screen.getByText('Page 1 · 1 order on this page')).toBeInTheDocument();
+  });
+
+  it('does not restore an interrupted Vendor A list after A → B → A while Detail is mounted', async () => {
+    setCurrentUser({ email: 'admin@demo.com', name: 'Demo Admin', role: 'admin',
+      vendorAccess: ['demo-vendor-a', 'demo-vendor-b'], vendorDetails: [
+        { vendorId: 'demo-vendor-a', vendorName: 'Demo Vendor A' },
+        { vendorId: 'demo-vendor-b', vendorName: 'Demo Vendor B' },
+      ], canSwitchVendors: true, defaultVendorId: 'demo-vendor-a' });
+    setCurrentVendorId('demo-vendor-a');
+    listOrdersMock.mockResolvedValue([toSummary(orderDetail)]);
+    renderOrdersPage();
+    await screen.findByRole('link', { name: 'Open detail' });
+    await userEvent.type(screen.getByRole('searchbox'), '1002');
+    await userEvent.click(screen.getByRole('link', { name: 'Open detail' }));
+    expect(await screen.findByTestId('detail-state')).toHaveTextContent('"search":"1002"');
+    await act(async () => setCurrentVendorId('demo-vendor-b'));
+    await act(async () => setCurrentVendorId('demo-vendor-a'));
+    await userEvent.click(screen.getByRole('link', { name: 'Back to orders' }));
+    expect(await screen.findByRole('searchbox')).toHaveValue('');
   });
 
   it('does not restore a saved list context after a session change', async () => {

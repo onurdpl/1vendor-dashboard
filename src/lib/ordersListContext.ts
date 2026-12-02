@@ -1,5 +1,5 @@
 import { captureSessionOwner, isCurrentSessionOwner } from './api-client';
-import { getCurrentVendorContext } from './auth';
+import { getCurrentVendorContext, onVendorChange } from './auth';
 
 export type OrdersListContext = {
   vendorId: string;
@@ -14,6 +14,15 @@ export type OrdersListContext = {
 };
 
 let currentOwner: { snapshot: ReturnType<typeof captureSessionOwner>; vendorId: string; id: string } | null = null;
+
+// Orders may be unmounted while another screen changes Vendor. Invalidate the
+// saved owner at the transition itself, including an A → B → A round trip.
+if (typeof window !== 'undefined') {
+  onVendorChange(() => {
+    if (currentOwner && (currentOwner.vendorId !== getCurrentVendorContext().vendorId ||
+      !isCurrentSessionOwner(currentOwner.snapshot))) currentOwner = null;
+  });
+}
 
 /** An opaque, in-memory session identity; credentials never enter router state. */
 export function getOrdersListOwnerId() {

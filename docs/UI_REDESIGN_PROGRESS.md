@@ -2406,3 +2406,42 @@ CI jobs; the reconciled head requires its own CI. PR review, merge and deploymen
 acceptance remain pending; I10 and P04 are not formally closed. The approved
 primary button remains `#ef8320` with white text, with the documented 2.65:1
 contrast limitation.
+
+### I10B-R1 main reconciliation and final review
+
+PR #114 merged the I08/I09 documentation-only formal closure into main as
+`8132b2aa0dd13fc28fb6366f0be97869b26280cb`, with parents
+`a5a1d8bf8a18d2d578e68ed09f3f8cbd854cb498` and
+`8b280ec26c9c90fde21f37f608ce1a4f381f2fae`. The I10 branch merged that
+main normally. The only merge conflict was this progress file: the complete
+I08/I09 closure above and the complete I10B record were kept in chronological
+order. No I08/I09 application file changed in that merge. Both required jobs
+passed in the PR #114 post-merge CI run `46789263096` and for the original
+I10B head in CI run `46769012739`. The original I10B CI Docker log reports
+27 mock browser passes with zero failures, flaky cases or skips, followed by
+six separate Finance browser passes and six database post-checks.
+Reconciled-head CI is a separate gate.
+
+Final review reproduced one I10B list-context interruption defect: while
+Detail was mounted, Vendor A → B → A could leave the in-memory Orders owner
+unchanged and restore A's old search on return. A focused test failed on the
+original I10B source and passed after `ordersListContext.ts` began invalidating
+its owner on the existing Vendor-change event. This does not change session,
+Vendor or shipment authorization. The review also confirmed the existing
+Finance order-number fallback when its companion Shopify identifier is
+unavailable; conflicting identifiers that resolve to different allocations
+remain unavailable. Added cases cover consistent and repeated aliases and
+ambiguity found on a later search page. A focused row-action regression also
+confirms an interrupted A → B → A create cannot open a delayed label. The
+source/API pagination contract uses stable `updatedAt`/ID ordering, finite
+pages and sequential Vendor-scoped search; production latency remains UNKNOWN.
+
+R1 changes beyond the reconciliation merge are limited to
+`src/lib/ordersListContext.ts`, `src/pages/OrdersPage.test.tsx`, and this
+progress entry. The final connected mocked frontend total is 751 tests across
+the same five files after adding six Orders cases. The R1 local browser run
+passed 26 of 27 cases; an unrelated Shipping configuration test timed out while
+waiting for its conditional Integration Provider field, then passed when run
+alone (1/1). The three I10 browser cases passed in the full run. TypeScript/Vite
+build and diff checks passed. Exact-head GitHub CI remains the full browser
+acceptance gate; I10/P04 remain open until later acceptance.
