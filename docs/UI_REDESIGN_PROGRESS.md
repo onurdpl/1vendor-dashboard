@@ -2445,3 +2445,139 @@ waiting for its conditional Integration Provider field, then passed when run
 alone (1/1). The three I10 browser cases passed in the full run. TypeScript/Vite
 build and diff checks passed. Exact-head GitHub CI remains the full browser
 acceptance gate; I10/P04 remain open until later acceptance.
+
+## P04 — I10 Final Acceptance and Combined Formal Closure (2026-12-02)
+
+**Proposed classifications:** `I10_CLOSED_WITH_DOCUMENTED_OPERATIONAL_LIMITATIONS`
+and `P04_CLOSED_WITH_DOCUMENTED_OPERATIONAL_LIMITATIONS`. They become formal
+only after this single documentation PR passes CI, is reviewed and merges.
+This entry does not authorize P05, another application change or deployment.
+
+**Verified release.** `origin/main` is `085e6e391a975761a61224ba2b30697650d9dbae`,
+the two-parent [PR #115](https://github.com/onurdpl/1vendor-dashboard/pull/115)
+merge of `8132b2aa0dd13fc28fb6366f0be97869b26280cb` (I08/I09 closure main)
+and `c7e65bf7196b46eaabb7b9c963843df2ef73174b` (I10 final head).
+[PR #114](https://github.com/onurdpl/1vendor-dashboard/pull/114) merged the
+I08/I09 documentation-only closure; both mandatory jobs passed in its
+[post-merge CI](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46789263096).
+The original I10 implementation `0f4a1acd89a691292407af2143205bd896b96ad0`
+passed both jobs in [CI 46769012739](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46769012739).
+Normal reconciliation commit `373e6385cc4b9c5ce3083cae0e4d89f1a64318a2`
+merged the PR #114 main with no application-source change; the sole conflict
+was this progress document, and both records were retained.
+
+R1 reproduced an A → B → A Vendor interruption while Detail remained mounted:
+the prior Orders search could be restored after returning to A. The focused
+test failed on the original source and passed after the in-memory list owner
+was invalidated on the existing Vendor-change event in
+`src/lib/ordersListContext.ts`. This was a demonstrated context-restoration
+defect, **not** a verified production data disclosure. A delayed label-opening
+regression also protects the interrupted operation. The final head passed
+`build-and-test` and `postgres-18-finance` in [CI 46830019982](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46830019982);
+the exact merge commit passed both in [post-merge CI 46834713523](https://github.com/onurdpl/1vendor-dashboard/actions/runs/46834713523).
+Both build-job logs show 27/27 Docker mock browser cases, zero browser failures,
+flaky cases or skips, followed by six separate Finance browser passes and six
+database post-checks with disposable database cleanup. The broad Vitest step
+reported 5,118 passed and 804 conditionally skipped in each run; overlapping
+runs are not summed as unique coverage. R1 local evidence remains 751/751
+connected mocked frontend tests and a TypeScript/Vite build. Its full local
+browser invocation was 26/27 with an unrelated Shipping configuration timeout;
+that unchanged case passed alone (1/1), and all three I10 cases passed in the
+full invocation. Docker was unavailable locally. No new application test or
+build was run for this documentation closure.
+
+**Deployment identity.** Render workspace `1vendor-dashboard` reports frontend
+deployment `dep-dc7sn8kipgvc73dutrpg` LIVE at exact I10 merge
+`085e6e391a975761a61224ba2b30697650d9dbae`, completed
+2026-12-02T07:41:59.412168Z. Backend deployment
+`dep-dc7e8scs728c73bnmd1g` is LIVE at I08 merge
+`1e6aef344ddece9c33b9059acee0460f40552765`, completed
+2026-12-01T15:16:24.935676Z. I09/I10 changed no backend application or
+database contract; the deployed backend supplies the I08 list evidence consumed
+by the frontend. Different deployment SHAs do not establish incompatibility.
+Deployment identity is not proof of a live shipment or label workflow.
+
+**I10 acceptance.** Owner decisions D1-B, D2-A and D3-A are in the merged
+source. Normal Orders rows have no selection/navigation handler; **Open detail**
+is the explicit normal Detail link. All eight legacy target aliases
+(`orderId`, `shopifyOrderId`, `sourceShopifyOrderId`, `shopifyOrderNumber`,
+`sourceShopifyOrderNumber`, `orderNumber`, `id`, `order`) resolve through
+sequential Vendor-scoped list pages to one authorized allocation ID; different
+or ambiguous allocation matches are unavailable. The existing Finance
+order-number fallback remains. Legacy resolution replaces the URL history
+entry, guards delayed Vendor/session responses and does not hydrate Detail per
+row. Missing/denied/ambiguous targets use generic unavailable wording; request
+failure has retry. Orders return context is bounded router history state with
+an opaque in-memory session/Vendor owner, not persistent storage or a URL search
+value. Workflow, search, filters, quick filter and page restore through Browser
+Back/Forward and explicit **Back to orders** when context remains valid;
+Vendor/session interruption invalidates it and never switches Vendor
+automatically. Direct external Detail entry has the plain `/orders` fallback.
+
+The right panel, selection-only semantics, automatic selected-order Detail GET,
+panel-local mutations/feedback and right-column reservation are absent. The
+six-column table fills the Orders workspace, with existing desktop/narrow
+overflow, long-text containment, workflow tabs, filters and pagination.
+Existing I09 **Create Label**, **Open Label**, **Complete Details** and **Open
+detail** remain; Open Label still makes a fresh authorized click-time Detail
+GET. Per-row pending protection, exact allocation/Vendor/execution/session
+checks, interruption protection and scoped invalidation remain. Detail create,
+existing-label open, retry, refresh, correction, tracking, diagnostics, Finance,
+Shopify, Activity and reassignment surfaces remain under existing authorization.
+No per-row Detail fan-out, direct list retry/refresh, bulk action, provider
+policy or backend change was added. The primary button retains approved
+`#ef8320` and white text, outlined shipment actions `#ef8320` border and
+`#a64b00` text, and **Open detail** remains neutral. White-on-orange contrast
+is 2.65:1; no WCAG text-contrast compliance is claimed.
+
+### P04 U1–U10 final acceptance matrix
+
+Original P04 evidence is distributed across the sections above, the
+[U4 closure record](P04_U4_CLOSURE.md) and I10 tests. Historical delivery-time
+“pending” wording is preserved; this matrix records merged-release acceptance.
+
+| Requirement | Approved scope and merged evidence | Acceptance |
+| --- | --- | --- |
+| U1 | Admin/Vendor shipment mutation authorization and Support/Finance read boundary (B1); interrupted label context (B2); ACTIVE create/retry (B3); I09/I10 row actions retain guards. | ACCEPTED_WITH_DOCUMENTED_LIMITATIONS |
+| U2 | Admin historical Vendor Integration snapshot remains readable in Detail under terminal stories; U2 tests cover role isolation and no mutation. | ACCEPTED |
+| U3 | Canonical refund-completion Activity uses only supplied event time; absent time remains undated. | ACCEPTED_WITH_DOCUMENTED_LIMITATIONS |
+| U4 | Native Activity identity, audience, cancellation, return, tracking and delivery corrections A1/B1/C1/D1/E1/F1–F4; formal U4 record and F5 no-change audit preserve provenance limits. | ACCEPTED_WITH_DOCUMENTED_LIMITATIONS |
+| U5 | Pending-reassignment Admin **Review allocation** guidance and existing ACTIVE mutation restrictions remain in Detail and surviving row actions. | ACCEPTED_WITH_DOCUMENTED_LIMITATIONS |
+| U6 | Frozen Vendor Integration protection and I01–I10 preserve panel-free shipment evidence, operations, ownership, authorization and Detail parity. | ACCEPTED_WITH_DOCUMENTED_LIMITATIONS |
+| U7 | Eight legacy aliases navigate directly to one authorized Detail allocation; pagination, conflict/unavailable handling and Finance fallback are tested. | ACCEPTED |
+| U8 | Browser Back/Forward and explicit return restore valid workflow/search/filter/quick-filter/page state; R1 invalidates interrupted Vendor owner. | ACCEPTED |
+| U9 | Loading, unavailable, denied, request-error/retry and delayed-context boundaries survive panel removal; denied/missing targets share generic wording. | ACCEPTED_WITH_DOCUMENTED_LIMITATIONS |
+| U10 | Panel-free six-column full-width Orders layout and desktop/narrow mock-browser coverage; approved styling retains known contrast limit. | ACCEPTED_WITH_DOCUMENTED_LIMITATIONS |
+
+### P04-U6 I01–I10 consolidated status
+
+| Stage | Accepted merged outcome | Status |
+| --- | --- | --- |
+| I01 | Vendor-scoped Orders cache invalidation and initiating context. | Accepted; existing scope limits retained. |
+| I02 | Shipment result separated from label-opening outcome; shared safe opener. | Accepted; PDF viewer/blocking limits retained. |
+| I03 | Retired-provider frontend operations removed, historical display preserved. | Accepted as part of I05/T13 closure. |
+| I04 | Retired backend execution/configuration writes guarded; historical evidence retained. | Accepted as part of I05/T13 closure. |
+| I05 | Explicit nullable/unconfigured provider and physical activation; no automatic replacement. | I05/T13 formally closed with documented limitations. |
+| I06 | Vendor-scoped execution identity, reassignment safety and migration. | I06/T06 formally closed with documented limitations. |
+| I07 | Narrow A/B/C new-outbound eligibility assessment and locked safeguards. | I07/T01/T07 formally closed with documented limitations. |
+| I08 | Bounded final-page Orders evidence and older-backend compatibility. | `I08_CLOSED_WITH_DOCUMENTED_OPERATIONAL_LIMITATIONS` on main. |
+| I09 | Direct row Create/Open/Complete Details and exact action context. | `I09_CLOSED_WITH_DOCUMENTED_OPERATIONAL_LIMITATIONS` on main. |
+| I10 | Authorized direct navigation, safe list restoration and panel-free full-width Orders; PR #115 and exact-head/post-merge CI accepted. | Proposed formal closure in this PR. |
+
+**Limits and handoff.** No live production shipment creation or label opening
+was performed for this acceptance. Browser fixtures established PDF popup
+creation, but PDF viewer content and actual browser-blocked null-return
+behavior remain unverified; a null `window.open` result alone is not proof of
+blocking. Production latency and occurrence of unusual shipment-evidence
+combinations remain UNKNOWN. The 2.65:1 primary contrast remains an accepted
+visual limitation. U4's `Shipment created` title/time does not prove physical
+carrier handover. I07's A/B/C assessment is deliberately narrow; it does not
+decide every legacy/tracking combination. These are documented operational or
+verification limits, not evidence of an unimplemented approved P04 panel-removal
+requirement. [Shopify discoveries](SHOPIFY_DISCOVERIES.md) leaves S01/T14
+existing-fulfillment tracking and S02/T15 external tracking freshness open;
+FIN-BUG-003 and other deferred operational work remain separate. The repository
+progress record does not establish detailed requirements for the owner-supplied
+future titles P05 Returns Full-width, P06 Cancelled Orders Screen, P07
+Cancellation Operations Stage 2, P08 Trendyol-style Navigation and P09 General
+UI Cleanup/Final Acceptance. No P05 work begins here.
