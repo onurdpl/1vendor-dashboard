@@ -2410,7 +2410,9 @@ CREATE TABLE public."ReturnRecord" (
     "shopifyClosedAt" timestamp(3) without time zone,
     "shopifyClosureStatus" text,
     "shopifyClosureVersion" bigint,
-    "shopifyClosureApiVersion" text
+    "shopifyClosureApiVersion" text,
+    "sourceShopifyReturnLineItemGid" text,
+    "requestedReturnQuantity" integer
 );
 
 

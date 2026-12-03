@@ -1364,6 +1364,8 @@ model ReturnRecord {
   sourceShopifyReturnId    String?
   sourceShopifyReturnGid   String?
   sourceShopifyLineItemId  String?
+  sourceShopifyReturnLineItemGid String?
+  requestedReturnQuantity  Int?
   returnLifecycleStatus    String?
   returnRequestSource      String?
   requestCreatedAt         DateTime?

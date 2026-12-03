@@ -339,6 +339,7 @@ export type FetchCanonicalShopifyReturnsForOrderResult = {
 
 export type ShopifyReturnLineItem = {
   returnLineItemGid: string;
+  requestedQuantity?: number | null;
   fulfillmentLineItemGid: string | null;
   lineItemGid: string | null;
   sku: string | null;
@@ -388,6 +389,7 @@ export type FetchShopifyReturnDetailsResult = {
   returnGid: string;
   orderGid: string;
   lineItems: ShopifyReturnLineItem[];
+  lineItemsComplete?: boolean;
   returnTracking: ShopifyReturnTrackingInfo | null;
   source: 'mock' | 'shopify_admin';
 };

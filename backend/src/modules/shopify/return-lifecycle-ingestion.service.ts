@@ -238,9 +238,20 @@ export async function ingestReturnRequestWebhook(
       let affectedRecordCount = 0;
       const affectedReturnRecordIds: string[] = [];
       const lifecycleStatus = mapLifecycleStatus('returns/request');
+      const localRecordIds = mappedItems.map((item) =>
+        `return-request-${identity.sourceShopifyReturnId}-${item.vendorId}-${item.sourceLineItemId}`);
 
-      for (const mappedItem of mappedItems) {
-        const id = `return-request-${identity.sourceShopifyReturnId}-${mappedItem.vendorId}-${mappedItem.sourceLineItemId}`;
+      for (const [index, mappedItem] of mappedItems.entries()) {
+        const id = localRecordIds[index];
+        const lineItemGid = mappedItem.lineItem.returnLineItemGid;
+        const requestedQuantity = mappedItem.lineItem.requestedQuantity;
+        const hasAuthoritativeItemEvidence = returnDetails.source === 'shopify_admin' &&
+          returnDetails.lineItemsComplete === true &&
+          localRecordIds.filter((recordId) => recordId === id).length === 1 &&
+          typeof lineItemGid === 'string' && lineItemGid.startsWith('gid://shopify/ReturnLineItem/') &&
+          Boolean(extractShopifyGidTail(lineItemGid)) &&
+          typeof requestedQuantity === 'number' &&
+          Number.isSafeInteger(requestedQuantity) && requestedQuantity > 0;
         const ownerResolution = await assertResolvedEconomicOwnerForMoneyMovement({
           vendorAllocationId: mappedItem.allocation.id,
           db: tx,
@@ -280,6 +291,8 @@ export async function ingestReturnRequestWebhook(
             sourceShopifyReturnId: identity.sourceShopifyReturnId,
             sourceShopifyReturnGid: identity.sourceShopifyReturnGid,
             sourceShopifyLineItemId: mappedItem.sourceLineItemId,
+            sourceShopifyReturnLineItemGid: null,
+            requestedReturnQuantity: null,
             returnLifecycleStatus: lifecycleStatus,
             returnRequestSource: 'shopify_return_request',
             requestCreatedAt: new Date(),
@@ -290,6 +303,25 @@ export async function ingestReturnRequestWebhook(
             ...returnTrackingUpdate,
           },
         });
+
+        if (hasAuthoritativeItemEvidence) {
+          const evidenceUpdate = await tx.returnRecord.updateMany({
+            where: {
+              id,
+              OR: [
+                { sourceShopifyReturnLineItemGid: null },
+                { sourceShopifyReturnLineItemGid: lineItemGid },
+              ],
+            },
+            data: {
+              sourceShopifyReturnLineItemGid: lineItemGid,
+              requestedReturnQuantity: requestedQuantity,
+            },
+          });
+          if (evidenceUpdate.count !== 1) {
+            throw new Error('Shopify ReturnLineItem identity conflicts with the existing Return record.');
+          }
+        }
 
         await persistReturnClosure(tx, returnDetails, returnDetails.orderGid);
 

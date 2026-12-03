@@ -19,10 +19,12 @@ describe('Shopify return tracking fetch', () => {
         id: 'gid://shopify/Return/231',
         order: { id: 'gid://shopify/Order/1028' },
         returnLineItems: {
+          pageInfo: { hasNextPage: false },
           edges: [
             {
               node: {
                 id: 'gid://shopify/ReturnLineItem/1',
+                quantity: 2,
                 customerNote: null,
                 returnReason: 'SIZE_TOO_LARGE',
                 returnReasonNote: 'Beden büyük geldi.',
@@ -68,17 +70,24 @@ describe('Shopify return tracking fetch', () => {
     const result = await createShopifyAdminService({
       SHOPIFY_SHOP_DOMAIN: 'example.myshopify.com',
       SHOPIFY_ADMIN_ACCESS_TOKEN: 'shpat_test',
-      SHOPIFY_API_VERSION: '2025-07',
+      SHOPIFY_API_VERSION: '2026-01',
     } as never).fetchReturnDetails('gid://shopify/Return/231');
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(String(init.body)) as { query: string };
     expect(body.query).toContain('reverseDeliveries');
     expect(body.query).toContain('ReverseDeliveryShippingDeliverable');
+    expect(body.query).toContain('pageInfo { hasNextPage }');
+    expect(body.query).toContain('quantity');
     expect(result.returnTracking).toEqual({
       carrierName: 'Yurtiçi Kargo',
       trackingNumber: 'returnkargo-123',
       trackingUrl: 'https://tracking.example/returnkargo-123',
+    });
+    expect(result.lineItemsComplete).toBe(true);
+    expect(result.lineItems[0]).toMatchObject({
+      returnLineItemGid: 'gid://shopify/ReturnLineItem/1', requestedQuantity: 2,
+      lineItemGid: 'gid://shopify/LineItem/99',
     });
   });
 

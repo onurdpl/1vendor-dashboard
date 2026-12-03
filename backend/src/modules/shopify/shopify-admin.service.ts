@@ -560,9 +560,11 @@ type ShopifyReturnQueryResponse = {
       id: string;
     } | null;
     returnLineItems: {
+      pageInfo?: { hasNextPage: boolean };
       edges: Array<{
         node: {
           id: string;
+          quantity?: number | null;
           customerNote?: string | null;
           returnReason?: string | null;
           returnReasonNote?: string | null;
@@ -2938,10 +2940,12 @@ export function createShopifyAdminService(env: AppEnv) {
                 closedAt
                 order { id }
                 returnLineItems(first: 20) {
+                  pageInfo { hasNextPage }
                   edges {
                     node {
                       id
                       ... on ReturnLineItem {
+                        ${env.SHOPIFY_API_VERSION === '2026-01' ? 'quantity' : ''}
                         customerNote
                         returnReason
                         returnReasonNote
@@ -3017,6 +3021,7 @@ export function createShopifyAdminService(env: AppEnv) {
     const inlineLineItems = (returnNode.returnLineItems.edges || [])
       .map<ShopifyReturnLineItem>((edge) => ({
         returnLineItemGid: edge.node.id,
+        requestedQuantity: edge.node.quantity ?? null,
         fulfillmentLineItemGid: edge.node.fulfillmentLineItem?.id ?? null,
         lineItemGid: edge.node.fulfillmentLineItem?.lineItem?.id ?? null,
         sku: edge.node.fulfillmentLineItem?.lineItem?.sku ?? null,
@@ -3030,6 +3035,7 @@ export function createShopifyAdminService(env: AppEnv) {
       (edge.node.lineItems.edges || [])
         .map<ShopifyReturnLineItem>((lineItemEdge) => ({
           returnLineItemGid: `fallback:${lineItemEdge.node.fulfillmentLineItem?.id ?? 'unknown'}`,
+          requestedQuantity: null,
           fulfillmentLineItemGid: lineItemEdge.node.fulfillmentLineItem?.id ?? null,
           lineItemGid: lineItemEdge.node.fulfillmentLineItem?.lineItem?.id ?? null,
           sku: lineItemEdge.node.fulfillmentLineItem?.lineItem?.sku ?? null,
@@ -3046,6 +3052,7 @@ export function createShopifyAdminService(env: AppEnv) {
       returnGid: returnNode.id,
       orderGid: returnNode.order.id,
       lineItems: inlineLineItems.length > 0 ? inlineLineItems : fallbackLineItems,
+      lineItemsComplete: returnNode.returnLineItems.pageInfo?.hasNextPage === false && inlineLineItems.length > 0,
       returnTracking: getReturnTrackingFromReverseFulfillmentOrders(returnNode.reverseFulfillmentOrders),
       source: 'shopify_admin',
     };

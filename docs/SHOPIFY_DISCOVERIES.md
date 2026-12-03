@@ -770,3 +770,11 @@ POST /fulfillments.json
 - Do not map return requests directly from refund data.
 - Do not create refund ledger entries for return requests until `refunds/create` occurs.
 - Keep return request state and refund state as separate lifecycle states.
+
+## P05-I03A Return item evidence (2026-12-03)
+
+The [Admin GraphQL 2026-01 ReturnLineItem](https://shopify.dev/docs/api/admin-graphql/2026-01/objects/ReturnLineItem) exposes a globally unique `id` and `quantity` (the quantity being returned), separately from processable, processed, refundable and refunded quantities. [Return](https://shopify.dev/docs/api/admin-graphql/2026-01/objects/Return) exposes return line items as a paginated connection. [FulfillmentLineItem](https://shopify.dev/docs/api/admin-graphql/2026-01/objects/FulfillmentLineItem) identifies the fulfillment line and its associated original order line; its quantity represents fulfilled units, not requested Return units.
+
+The application's Return detail read now requests `quantity` only for configured `2026-01`; the repository default remains `2024-01` and the currently deployed API version is **UNKNOWN**. Its first 20 Return line items are treated as complete for item-evidence storage only when Shopify explicitly reports `hasNextPage: false`. Fallback reverse-fulfillment identities have no authoritative ReturnLineItem ID or requested quantity. A complete canonical read with one ReturnLineItem per existing local Return record can store those two exact values. If multiple ReturnLineItem IDs map to one local record, the scalar fields remain null for a new record; no arbitrary item is chosen. A persisted conflicting identity causes ingestion to need attention. This does not resolve the existing local-record cardinality limit or establish native customer-account behavior from mocked fixtures.
+
+Historical missing item identity and quantity remain unknown; purchased, allocation and refunded quantities are not substitutes. No backfill, refund decision, return-shipping entitlement or Shopify mutation is part of I03A.

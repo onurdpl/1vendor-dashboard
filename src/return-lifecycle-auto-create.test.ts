@@ -143,6 +143,31 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
     ]);
   }
 
+  function queueOneLineRequest(returnLineItemGids: string[]) {
+    const lineItem = { id: 'order-line-1', sourceLineItemId: 'line-1', sku: 'SKU-1', originalVendorId: 'vendor-1' };
+    const allocation = {
+      id: 'allocation-1', originalVendorId: 'vendor-1', assignedVendorId: 'vendor-1', sourceShopifyOrderNumber: '#1',
+    };
+    shopifyAdminMock.fetchReturnDetails.mockResolvedValueOnce({
+      orderGid: 'gid://shopify/Order/order-1', source: 'shopify_admin',
+      returnTracking: null, lineItemsComplete: true,
+      lineItems: returnLineItemGids.map((returnLineItemGid) => ({
+        returnLineItemGid, requestedQuantity: 2, lineItemGid: 'gid://shopify/LineItem/line-1',
+        sku: 'SKU-1', returnReason: 'OTHER', returnReasonNote: null, customerNote: null,
+      })),
+    });
+    prismaMock.shopifyOrder.findUnique.mockResolvedValueOnce({
+      id: 'order-1', sourceShopifyOrderId: 'order-1', lineItems: [lineItem], allocations: [allocation],
+    });
+    for (const _ of returnLineItemGids) queueOwnershipResolution({ lineItem, allocation });
+    prismaMock.vendorAllocation.findUnique.mockResolvedValue({
+      id: 'allocation-1',
+      financeEntries: [{ id: 'sale-1', vendorId: 'vendor-1', entryType: 'sale', voidedAt: null }],
+      economicTransfers: [],
+    });
+    prismaMock.returnRecord.upsert.mockResolvedValue({});
+  }
+
   it('does not fall back to retired Navlungo when Kargonomi cannot auto-create an approved return', async () => {
     const result = await applyReturnLifecycleStatusWebhook(env, 'returns/approve', {
       event: {
@@ -413,9 +438,12 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
     };
     shopifyAdminMock.fetchReturnDetails.mockResolvedValueOnce({
       orderGid: 'gid://shopify/Order/order-1',
+      source: 'shopify_admin',
+      lineItemsComplete: laterStatus !== 'processed',
       returnTracking: null,
       lineItems: [{
         returnLineItemGid: 'gid://shopify/ReturnLineItem/return-line-1',
+        requestedQuantity: 2,
         lineItemGid: 'gid://shopify/LineItem/line-1',
         sku: 'SKU-1', returnReason: 'OTHER', returnReasonNote: null, customerNote: null,
       }],
@@ -455,10 +483,24 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
 
     expect(result).toMatchObject({ ok: true, affectedRecordCount: 1, navlungoReturnAutoCreateAttemptedCount: 0 });
     expect(updated).toMatchObject(existing);
+    const itemUpdate = prismaMock.returnRecord.upsert.mock.lastCall?.[0].update;
+    if (laterStatus === 'processed') {
+      expect(itemUpdate).not.toHaveProperty('sourceShopifyReturnLineItemGid');
+      expect(itemUpdate).not.toHaveProperty('requestedReturnQuantity');
+      expect(prismaMock.returnRecord.updateMany).not.toHaveBeenCalled();
+    } else {
+      expect(prismaMock.returnRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          sourceShopifyReturnLineItemGid: 'gid://shopify/ReturnLineItem/return-line-1',
+          requestedReturnQuantity: 2,
+        }),
+      }));
+    }
     expect(autoCreateKargonomiReturnShipmentForApprovedReturnMock).toHaveBeenCalledOnce();
   });
 
-  it('attaches mixed split return lines to their owning source and child allocations', async () => {
+  it.each(['sporjinal', 'vendor-child'])(
+    'attaches mixed return lines to their owning allocations with child Vendor %s', async (childVendorId) => {
     const sourceLineItem = {
       id: 'order-line-db-source',
       sourceLineItemId: 'line-source',
@@ -469,7 +511,7 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
       id: 'order-line-db-child',
       sourceLineItemId: 'line-child',
       sku: 'SKU-CHILD',
-      originalVendorId: 'sporjinal',
+      originalVendorId: childVendorId,
     };
     const sourceAllocation = {
       id: 'alloc-source',
@@ -479,17 +521,20 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
     };
     const childAllocation = {
       id: 'alloc-child',
-      originalVendorId: 'sporjinal',
-      assignedVendorId: 'sporjinal',
+      originalVendorId: childVendorId,
+      assignedVendorId: childVendorId,
       sourceShopifyOrderNumber: '#1096',
     };
 
     shopifyAdminMock.fetchReturnDetails.mockResolvedValueOnce({
       orderGid: 'gid://shopify/Order/split-order',
+      source: 'shopify_admin',
+      lineItemsComplete: true,
       returnTracking: null,
       lineItems: [
         {
           returnLineItemGid: 'gid://shopify/ReturnLineItem/source',
+          requestedQuantity: 1,
           lineItemGid: 'gid://shopify/LineItem/line-source',
           sku: 'SKU-SOURCE',
           returnReason: 'OTHER',
@@ -498,6 +543,7 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
         },
         {
           returnLineItemGid: 'gid://shopify/ReturnLineItem/child',
+          requestedQuantity: 3,
           lineItemGid: 'gid://shopify/LineItem/line-child',
           sku: 'SKU-CHILD',
           returnReason: 'OTHER',
@@ -540,7 +586,7 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
         financeEntries: [
           {
             id: 'fin-sporjinal-sale-split-order-alloc-child',
-            vendorId: 'sporjinal',
+            vendorId: childVendorId,
             entryType: 'sale',
             voidedAt: null,
           },
@@ -563,6 +609,12 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
       ok: true,
       affectedRecordCount: 2,
     });
+    expect(prismaMock.returnRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: { sourceShopifyReturnLineItemGid: 'gid://shopify/ReturnLineItem/source', requestedReturnQuantity: 1 },
+    }));
+    expect(prismaMock.returnRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: { sourceShopifyReturnLineItemGid: 'gid://shopify/ReturnLineItem/child', requestedReturnQuantity: 3 },
+    }));
     expect(prismaMock.returnRecord.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -572,21 +624,77 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
           vendorAllocationId: 'alloc-source',
           ownerVendorId: 'sporjinal',
           sourceShopifyLineItemId: 'line-source',
+          sourceShopifyReturnLineItemGid: null,
+          requestedReturnQuantity: null,
         }),
       }),
     );
     expect(prismaMock.returnRecord.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          id: 'return-request-23229399377-sporjinal-line-child',
+          id: `return-request-23229399377-${childVendorId}-line-child`,
         },
         create: expect.objectContaining({
           vendorAllocationId: 'alloc-child',
-          ownerVendorId: 'sporjinal',
+          ownerVendorId: childVendorId,
           sourceShopifyLineItemId: 'line-child',
+          sourceShopifyReturnLineItemGid: null,
+          requestedReturnQuantity: null,
         }),
       }),
     );
+  });
+
+  it('does not assign one arbitrary ReturnLineItem identity when two items map to one local record', async () => {
+    queueOneLineRequest(['gid://shopify/ReturnLineItem/a', 'gid://shopify/ReturnLineItem/b']);
+    const result = await ingestReturnRequestWebhook(env, {
+      event: { id: 'ambiguous-items' } as never,
+      payload: { id: 1, admin_graphql_api_id: 'gid://shopify/Return/1' },
+    });
+    expect(result).toMatchObject({ ok: true, affectedRecordCount: 2 });
+    expect(prismaMock.returnRecord.updateMany).not.toHaveBeenCalled();
+    for (const [call] of prismaMock.returnRecord.upsert.mock.calls) {
+      expect(call.update).not.toHaveProperty('sourceShopifyReturnLineItemGid');
+      expect(call.update).not.toHaveProperty('requestedReturnQuantity');
+      expect(call.create).toMatchObject({ sourceShopifyReturnLineItemGid: null, requestedReturnQuantity: null });
+    }
+  });
+
+  it('keeps distinct Return identities for two Returns on the same original order line', async () => {
+    queueOneLineRequest(['gid://shopify/ReturnLineItem/first']);
+    expect(await ingestReturnRequestWebhook(env, {
+      event: { id: 'first-return' } as never,
+      payload: { id: 1, admin_graphql_api_id: 'gid://shopify/Return/1' },
+    })).toMatchObject({ ok: true });
+
+    queueOneLineRequest(['gid://shopify/ReturnLineItem/second']);
+    expect(await ingestReturnRequestWebhook(env, {
+      event: { id: 'second-return' } as never,
+      payload: { id: 2, admin_graphql_api_id: 'gid://shopify/Return/2' },
+    })).toMatchObject({ ok: true });
+
+    expect(prismaMock.returnRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 'return-request-1-vendor-1-line-1' }),
+      data: { sourceShopifyReturnLineItemGid: 'gid://shopify/ReturnLineItem/first', requestedReturnQuantity: 2 },
+    }));
+    expect(prismaMock.returnRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 'return-request-2-vendor-1-line-1' }),
+      data: { sourceShopifyReturnLineItemGid: 'gid://shopify/ReturnLineItem/second', requestedReturnQuantity: 2 },
+    }));
+  });
+
+  it('rejects a conflicting persisted ReturnLineItem identity without replacing it', async () => {
+    queueOneLineRequest(['gid://shopify/ReturnLineItem/new']);
+    prismaMock.returnRecord.updateMany.mockResolvedValueOnce({ count: 0 });
+    const result = await ingestReturnRequestWebhook(env, {
+      event: { id: 'conflicting-item' } as never,
+      payload: { id: 1, admin_graphql_api_id: 'gid://shopify/Return/1' },
+    });
+    expect(result).toMatchObject({ ok: false, processingStatus: 'needs_attention' });
+    expect(prismaMock.returnRecord.upsert).toHaveBeenCalledOnce();
+    expect(prismaMock.returnRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 'return-request-1-vendor-1-line-1' }),
+    }));
   });
 
   it('fails return creation safely when economic owner cannot be resolved', async () => {
