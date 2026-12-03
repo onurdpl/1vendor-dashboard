@@ -233,6 +233,24 @@ GET /admin/api/2024-01/orders/{order_id}/metafields.json?namespace=custom&key=se
 - `refunds/create` fires when money refund is created, not when a customer initially opens a return request.
 - Vendor and admin operational flows should eventually show earlier pending return request visibility before refund creation.
 
+### P05-I01 reported Return API possibilities (not deployed behavior)
+
+The owner supplied Shopify AI findings for Admin GraphQL 2026-01: quantity-based
+Return operations and `returnableFulfillments` may provide returnable-quantity
+evidence; `returnApproveRequest` does not require a merchant-funded label;
+`returnProcess` is a candidate for Return-aware processing and refund execution;
+`Refund.return` and `Return.refunds` may link Refunds and Returns, while
+`Refund.return` may be null; and `RefundLineItem` has no direct ReturnLineItem
+relationship in that referenced version. These are **reported technical
+findings**, not verification of the deployed app, its installed scopes or this
+store's behavior. Native repeat self-service request behavior remains UNKNOWN.
+Before a P05 Shopify mutation strategy is selected, verify the deployed API
+version/scopes, store-specific quantity and relationship responses, mutation
+semantics, retry behavior, closure ordering and restocking effect against
+official documentation and safe store evidence. Product Panel inventory remains
+the established local inventory authority; no Shopify restocking or refund
+workflow change is authorized by this note.
+
 ### Admin GraphQL 2026-01 Monetary Refund Evidence
 
 - `RefundLineItem.lineItem.id` identifies the original Order LineItem, and `RefundLineItem.quantity` is the refunded quantity (Shopify GraphQL field semantics). For vendor merchandise finance, Shopify Support/team confirmed that `RefundLineItem.subtotalSet.shopMoney.amount` is the subtotal for that specific refunded quantity, already quantity-extended and after applicable line-level discounts; it excludes tax, shipping, and duties and is not cumulative across refunds. Official sample data is consistent with this interpretation, but the public field description does not explicitly state the quantity-extension rule. Use this canonical line subtotal as-is, without multiplying by quantity. Formal equivalence to `refunds/create` webhook `refund_line_items[].subtotal` remains UNKNOWN; webhook subtotal is not accepted vendor-finance authority.
