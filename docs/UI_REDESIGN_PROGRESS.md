@@ -2700,3 +2700,36 @@ webhook persistence checks. Backend typecheck, backend build, frontend build and
 `git diff --check` passed. This is a local commit on the existing P05 Draft PR
 branch; combined-package push, GitHub CI, merge and deployment remain pending
 owner authorization. The broader P05 decisions recorded above remain open.
+
+## P05-I02C — source-verified lifecycle topic and tracking safety (local validation, 2026-12-03)
+
+Official Shopify references and limitations are recorded in
+[Shopify discoveries](SHOPIFY_DISCOVERIES.md#p05-i02c-official-lifecycle-evidence-and-application-boundary-2026-12-03).
+Three focused mocked tests failed against the original lifecycle handler:
+an obsolete approve topic overwrote a freshly observed CLOSED Return, an
+obsolete close topic overwrote a freshly observed OPEN Return, and a matching
+topic with absent Shopify tracking wrote nulls over stored provider tracking.
+
+The lifecycle handler now recognizes only known, successful Shopify Admin
+Return statuses that contradict the delivered topic. It marks that obsolete
+delivery processed without changing Return operational status or invoking the
+approved-return shipment assessment. This is an application-level inference
+from a fresh canonical observation, not a Shopify-required general ordering
+rule. Missing/failed/unknown-status reads continue through the existing topic
+path. For a matching topic, absent Shopify tracking fields no longer clear
+stored provider tracking; non-null tracking updates retain their existing
+behavior. I02A request preservation and closure-observation version fencing
+remain unchanged. No new refund, provider call, subscription or reconciliation
+rank change was introduced.
+
+Unresolved: local `processed` refund status versus a matching later Shopify
+lifecycle status; legitimate reopening after a refund; whether the existing
+reconciliation rank guard should admit reopening; conflicting non-null tracking;
+and deployed API/scopes/subscriptions. No owner decision was made here.
+
+Local validation: the six connected mocked suites passed 88/88 (including the
+three original-source failing cases, unavailable-read preservation, I02A and
+refund/review regressions). Backend typecheck, backend build, frontend build and
+`git diff --check` passed. No live Shopify, provider or database operation was
+run. The accumulated I01/I02 commits remain local pending combined-package
+owner review and exact-head GitHub CI after an authorized push.

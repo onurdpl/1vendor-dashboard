@@ -70,6 +70,20 @@ function mapLifecycleStatus(topic: ReturnLifecycleTopic) {
   }
 }
 
+const SHOPIFY_RETURN_STATUS_FOR_TOPIC: Record<ReturnLifecycleTopic, string> = {
+  'returns/request': 'REQUESTED',
+  'returns/approve': 'OPEN',
+  'returns/decline': 'DECLINED',
+  'returns/close': 'CLOSED',
+  'returns/cancel': 'CANCELED',
+};
+
+function conflictsWithFreshShopifyReturnStatus(topic: ReturnLifecycleTopic, status: string | undefined) {
+  const normalized = status?.trim().toUpperCase();
+  return Boolean(normalized && Object.values(SHOPIFY_RETURN_STATUS_FOR_TOPIC).includes(normalized) &&
+    normalized !== SHOPIFY_RETURN_STATUS_FOR_TOPIC[topic]);
+}
+
 function deriveReasonFromPayload(payload: Record<string, unknown>) {
   const status = toIdString(payload.status);
   if (status) {
@@ -332,9 +346,11 @@ export async function applyReturnLifecycleStatusWebhook(
   try {
     const lifecycleStatus = mapLifecycleStatus(topic);
     const shopifyAdminService = createShopifyAdminService(env);
-    const returnTrackingUpdate = await observeReturnDetailClosure(() => shopifyAdminService.fetchReturnDetails(identity.sourceShopifyReturnGid), env.SHOPIFY_API_VERSION, identity.sourceShopifyReturnGid)
-      .then(toReturnTrackingUpdate)
-      .catch(() => ({}));
+    const returnDetails = await observeReturnDetailClosure(() => shopifyAdminService.fetchReturnDetails(identity.sourceShopifyReturnGid), env.SHOPIFY_API_VERSION, identity.sourceShopifyReturnGid)
+      .catch(() => null);
+    const returnTrackingUpdate = returnDetails ? toReturnTrackingUpdate(returnDetails) : null;
+    const obsoleteTopic = returnDetails?.source === 'shopify_admin' &&
+      conflictsWithFreshShopifyReturnStatus(topic, returnDetails.status);
     const updateResult = await prisma.$transaction(async (tx) => {
       await tx.webhookEvent.update({
         where: { id: input.event.id },
@@ -343,6 +359,14 @@ export async function applyReturnLifecycleStatusWebhook(
           errorMessage: null,
         },
       });
+
+      if (obsoleteTopic) {
+        await tx.webhookEvent.update({
+          where: { id: input.event.id },
+          data: { status: 'PROCESSED', processedAt: new Date(), errorMessage: null },
+        });
+        return { count: 0, returnRecordIds: [] };
+      }
 
       const updated = await tx.returnRecord.updateMany({
         where: {
@@ -355,7 +379,15 @@ export async function applyReturnLifecycleStatusWebhook(
           returnLifecycleStatus: lifecycleStatus,
           requestUpdatedAt: new Date(),
           status: lifecycleStatus,
-          ...returnTrackingUpdate,
+          ...(returnTrackingUpdate?.returnCarrierName != null
+            ? { returnCarrierName: returnTrackingUpdate.returnCarrierName }
+            : {}),
+          ...(returnTrackingUpdate?.returnTrackingNumber != null
+            ? { returnTrackingNumber: returnTrackingUpdate.returnTrackingNumber }
+            : {}),
+          ...(returnTrackingUpdate?.returnTrackingUrl != null
+            ? { returnTrackingUrl: returnTrackingUpdate.returnTrackingUrl }
+            : {}),
         },
       });
 

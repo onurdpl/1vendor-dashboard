@@ -211,6 +211,104 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
     expect(autoCreateNavlungoReturnPickupForApprovedReturnMock).not.toHaveBeenCalled();
   });
 
+  it('does not apply an obsolete approval topic when the fresh Shopify Return is closed', async () => {
+    shopifyAdminMock.fetchReturnDetails.mockResolvedValueOnce({
+      source: 'shopify_admin',
+      returnGid: 'gid://shopify/Return/23165600081',
+      orderGid: 'gid://shopify/Order/order-1',
+      status: 'CLOSED',
+      returnTracking: null,
+    });
+
+    const result = await applyReturnLifecycleStatusWebhook(env, 'returns/approve', {
+      event: { id: 'obsolete-approval' } as never,
+      payload: { id: 23165600081, admin_graphql_api_id: 'gid://shopify/Return/23165600081' },
+    });
+
+    expect(result).toMatchObject({ ok: true, affectedRecordCount: 0, navlungoReturnAutoCreateAttemptedCount: 0 });
+    expect(prismaMock.returnRecord.updateMany).not.toHaveBeenCalled();
+    expect(autoCreateKargonomiReturnShipmentForApprovedReturnMock).not.toHaveBeenCalled();
+    expect(prismaMock.webhookEvent.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'obsolete-approval' }, data: expect.objectContaining({ status: 'PROCESSED' }),
+    }));
+  });
+
+  it('does not apply an obsolete close topic when the fresh Shopify Return is open again', async () => {
+    shopifyAdminMock.fetchReturnDetails.mockResolvedValueOnce({
+      source: 'shopify_admin',
+      returnGid: 'gid://shopify/Return/23165600081',
+      orderGid: 'gid://shopify/Order/order-1',
+      status: 'OPEN',
+      returnTracking: null,
+    });
+
+    const result = await applyReturnLifecycleStatusWebhook(env, 'returns/close', {
+      event: { id: 'obsolete-close' } as never,
+      payload: { id: 23165600081, admin_graphql_api_id: 'gid://shopify/Return/23165600081' },
+    });
+
+    expect(result).toMatchObject({ ok: true, affectedRecordCount: 0 });
+    expect(prismaMock.returnRecord.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not erase stored provider tracking when a matching lifecycle read has no Shopify tracking', async () => {
+    shopifyAdminMock.fetchReturnDetails.mockResolvedValueOnce({
+      source: 'shopify_admin',
+      returnGid: 'gid://shopify/Return/23165600081',
+      orderGid: 'gid://shopify/Order/order-1',
+      status: 'OPEN',
+      returnTracking: null,
+    });
+
+    const result = await applyReturnLifecycleStatusWebhook(env, 'returns/approve', {
+      event: { id: 'matching-approval' } as never,
+      payload: { id: 23165600081, admin_graphql_api_id: 'gid://shopify/Return/23165600081' },
+    });
+
+    expect(result).toMatchObject({ ok: true, affectedRecordCount: 1 });
+    const updateData = prismaMock.returnRecord.updateMany.mock.calls[0]?.[0]?.data;
+    expect(updateData).not.toHaveProperty('returnCarrierName');
+    expect(updateData).not.toHaveProperty('returnTrackingNumber');
+    expect(updateData).not.toHaveProperty('returnTrackingUrl');
+    expect(updateData).not.toHaveProperty('sourceShopifyRefundId');
+  });
+
+  it('retains the existing topic update when Shopify Return details are unavailable', async () => {
+    shopifyAdminMock.fetchReturnDetails.mockRejectedValueOnce(new Error('Shopify read unavailable'));
+
+    const result = await applyReturnLifecycleStatusWebhook(env, 'returns/close', {
+      event: { id: 'unavailable-detail' } as never,
+      payload: { id: 23165600081, admin_graphql_api_id: 'gid://shopify/Return/23165600081' },
+    });
+
+    expect(result).toMatchObject({ ok: true, affectedRecordCount: 1 });
+    expect(prismaMock.returnRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ returnLifecycleStatus: 'closed', status: 'closed' }),
+    }));
+  });
+
+  it('retains non-null Shopify tracking updates for a matching lifecycle topic', async () => {
+    shopifyAdminMock.fetchReturnDetails.mockResolvedValueOnce({
+      source: 'shopify_admin',
+      returnGid: 'gid://shopify/Return/23165600081',
+      orderGid: 'gid://shopify/Order/order-1',
+      status: 'OPEN',
+      returnTracking: { carrierName: 'Carrier', trackingNumber: 'tracking-1', trackingUrl: 'https://example.test/track' },
+    });
+
+    const result = await applyReturnLifecycleStatusWebhook(env, 'returns/approve', {
+      event: { id: 'matching-tracking' } as never,
+      payload: { id: 23165600081, admin_graphql_api_id: 'gid://shopify/Return/23165600081' },
+    });
+
+    expect(result).toMatchObject({ ok: true, affectedRecordCount: 1 });
+    expect(prismaMock.returnRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        returnCarrierName: 'Carrier', returnTrackingNumber: 'tracking-1', returnTrackingUrl: 'https://example.test/track',
+      }),
+    }));
+  });
+
   it('snapshots return owner from the active economic owner after transfer', async () => {
     shopifyAdminMock.fetchReturnDetails.mockResolvedValueOnce({
       orderGid: 'gid://shopify/Order/7621834670417',
