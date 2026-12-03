@@ -2581,3 +2581,155 @@ progress record does not establish detailed requirements for the owner-supplied
 future titles P05 Returns Full-width, P06 Cancelled Orders Screen, P07
 Cancellation Operations Stage 2, P08 Trendyol-style Navigation and P09 General
 UI Cleanup/Final Acceptance. No P05 work begins here.
+
+## P05-I01 — Return scope consolidation and preservation baseline (2026-12-03)
+
+This documentation-only planning record follows the completed P05 discovery
+requests. It authorizes no implementation, migration, backfill, external
+operation or historical interpretation. P04 Orders and Order Detail remain the
+accepted baseline. Standalone P05-A01–A13 result artifacts (including A11B,
+A11C and A12B) were not found in this repository; their detailed conclusions
+are UNKNOWN here. The owner-supplied requirements and the P05-A14 result in
+the task conversation are distinguished from committed source below.
+
+### Existing system to preserve
+
+Shopify Return request/lifecycle ingestion maps original order lines to Vendor
+allocations; Return reads and actions retain allocation and actor checks.
+Existing Kargonomi Return creation, receipt confirmation, local approval or
+rejection, Support tickets, Returns and Return Detail, Orders/cancellation,
+canonical Shopify refund ingestion, Finance ledger, commission, settlement
+adjustments, Vendor debt, Product Panel inventory authority and Logo commission
+invoices remain in place. These components are improvement boundaries, not
+replacement candidates. The current Return review fields are shared by Admin
+and Vendor; current refund ingestion remains monetary authority.
+
+### Owner-approved P05 requirements
+
+Vendor and Admin need independent Return decisions, including separate
+evaluation of different products in one Return. Vendor approval alone must not
+start a refund. Admin controls final Shopify refund execution, limited to
+eligible accepted products, and subsequent Return closure must follow verified
+Shopify behavior. Both roles must see decisions and outcomes. One Return request
+for products from one Vendor within an order receives SPORGYM-funded Return
+shipping; subsequent separate Returns for that Vendor are customer-funded but
+remain recordable, receivable, reviewable and refundable where eligible.
+Vendors never pay Return shipping or have it deducted from balances or
+settlements. Existing Finance/Settlement authority remains. The Returns right
+panel is to be removed in favor of the existing full-page Return Detail flow.
+
+### Verified technical and historical boundary
+
+Committed `ReturnRecord` has one `vendorDecision`, reason and review time, with
+no decision actor/role history. Shopify ReturnLineItem identity and requested
+quantity are not persisted. Refund ingestion can select the latest matching
+request by allocation/order/original line without an exact Shopify Return
+identity. A delayed distinct Return request upsert can reset lifecycle/status
+to requested and clear the local refund association: a source-confirmed safety
+defect, with production occurrence UNKNOWN. Existing automatic and manual
+Kargonomi Return creation do not assess the approved one-free-request
+entitlement. Return payer and Return-linked actual expense are not established.
+Overwritten historical decisions and exact historical item/entitlement facts
+cannot be reconstructed from current records.
+
+P05-A14 independently verified a read-only PostgreSQL 18.4 database connection
+(`transaction_read_only=on`) at remote main
+`e18cebc2bad06b6761f8bb5c1668b06339811cbd`: 55 Return records, 30 with
+Shopify Return IDs representing 25 distinct Returns, 25 refund-only legacy
+records, 30 records with refund links, seven with some shipment/label/tracking
+evidence, eight receipt confirmations, five stored local approvals, three
+Return records with active linked Support tickets, 29 RefundRecords and eight
+SettlementRefundAdjustments. These are aggregate observations, not proof of
+historical actor identity, label usage, shipping payer, free entitlement use,
+or exact Return-to-refund attribution. No historical Vendor/Admin approval,
+item quantity, payer, entitlement or association may be fabricated or
+backfilled without a separate approved policy. Existing Return, refund,
+shipment, Support, Finance, settlement and Logo records must remain readable.
+
+### Bounded implementation sequence for owner review
+
+| Unit | Preserve and exact improvement | Expected components and evidence | Gate and acceptance; exclusions |
+| --- | --- | --- | --- |
+| 1. Lifecycle preservation | Preserve webhook ingestion/refund authority; prevent a delayed request from clearing an existing refund link or reopening later canonical lifecycle state. | Return lifecycle ingestion and focused replay/order tests; source-confirmed upsert defect above. | Prove delayed/duplicate/out-of-order cases preserve stored later evidence without changing unrelated Shopify semantics. No replay or migration in this unit. |
+| 2. Item evidence and independent decisions | Preserve allocation/Vendor checks, receipt, rejection reason and Support block; represent each verified product and separate Vendor/Admin decisions without promoting legacy shared decisions. | Existing Return models, Return service/API, Detail and safe disposable-database tests; current missing item identity/quantity and shared fields. | Owner must decide mixed decisions within one product's units, disagreement, amendments and legacy display. Verify deployed Shopify API/scopes and quantity evidence before external action. No historical backfill by inference. |
+| 3. Admin refund and close | Preserve canonical refund ingestion, Finance and existing external-attempt protections; allow Admin-only execution for accepted eligible products, then close using verified Shopify contract. | Existing Shopify client/Return and refund services, API/Detail, canonical finance regressions. | Verify actual store API version, scopes, `returnProcess`, Return/refund relationships, restocking and idempotent retry behavior first. No second Finance writer, Vendor-triggered refund or unverified Shopify mutation. |
+| 4. Return shipping entitlement | Preserve Kargonomi Return operations and outbound/return independence; add payer/entitlement assessment for approved free versus later customer-funded requests. | Existing Return shipping paths, historical evidence reads and Finance isolation tests. | Owner decisions required on consumption point, unused/failed/cancelled labels, customer-paid arrangement, physical grouping and historical handling. No automatic charge or Vendor deduction. |
+| 5. Returns workspace | Preserve Return Detail and role-specific information/actions; remove the Returns right panel after direct navigation and full-page parity are verified. | Existing Returns/Return Detail screens, navigation and browser regressions. | Owner decision required on final tabs, columns, counters and actions. No Orders redesign or speculative UI behavior. |
+
+The recommended first implementation unit is the narrow lifecycle preservation
+guard in row 1 because its current overwrite behavior is source-confirmed and
+can undermine later decision/refund history. Its acceptance requires a
+test-first delayed-event reproduction, source-scoped correction and replay
+regressions; it does not decide the future two-stage schema. Units 2–5 remain
+proposals, not approved implementation packages.
+
+### Open decisions and separate work
+
+Mixed decisions across units of one product, Admin/Vendor disagreement,
+decision amendments, rejected-item return shipping, attachments, new
+notifications, Support review-block changes, entitlement consumption,
+unused/failed/cancelled labels, customer-paid logistics, physical grouping,
+historical entitlement, Shopify restocking, final Returns layout and new
+accounting correction documents remain unresolved. FIN-BUG-007/008 remain
+separate; FIN-BUG-003 is not reopened. No P05 implementation or formal closure
+is claimed by this record.
+
+## P05-I02A — delayed Return request evidence preservation (local validation, 2026-12-03)
+
+The original `returns/request` upsert updated existing records with
+`sourceShopifyRefundId: null`, `status: requested`,
+`returnLifecycleStatus: requested`, fresh request timestamps and nullable
+tracking fields. A distinct delayed request could therefore erase a later
+refund association, regress local lifecycle state and replace stored tracking.
+Production occurrence remains UNKNOWN. Three focused mocked cases for existing
+approved, closed and refund-processed records failed against the original
+implementation with those exact overwrites.
+
+The existing-record update now leaves refund association, lifecycle/status and
+request timestamps untouched. It retains existing tracking when the canonical
+Return detail provides no replacement value. New-record creation still writes
+its initial requested state, null refund link and request timestamps. Allocation
+mapping, canonical closure persistence, receipt/review evidence and existing
+Kargonomi auto-create assessment remain in their current paths. No Shopify
+mutation, schema, Finance, Settlement or entitlement behavior was added.
+
+Local validation: the six focused/connected mocked test files passed 83/83,
+including the new three-case reproduction, initial-request creation,
+reconciliation, return review, refund reconciliation, auto-cancel protection and
+webhook persistence checks. Backend typecheck, backend build, frontend build and
+`git diff --check` passed. This is a local commit on the existing P05 Draft PR
+branch; combined-package push, GitHub CI, merge and deployment remain pending
+owner authorization. The broader P05 decisions recorded above remain open.
+
+## P05-I02C — source-verified lifecycle topic and tracking safety (local validation, 2026-12-03)
+
+Official Shopify references and limitations are recorded in
+[Shopify discoveries](SHOPIFY_DISCOVERIES.md#p05-i02c-official-lifecycle-evidence-and-application-boundary-2026-12-03).
+Three focused mocked tests failed against the original lifecycle handler:
+an obsolete approve topic overwrote a freshly observed CLOSED Return, an
+obsolete close topic overwrote a freshly observed OPEN Return, and a matching
+topic with absent Shopify tracking wrote nulls over stored provider tracking.
+
+The lifecycle handler now recognizes only known, successful Shopify Admin
+Return statuses that contradict the delivered topic. It marks that obsolete
+delivery processed without changing Return operational status or invoking the
+approved-return shipment assessment. This is an application-level inference
+from a fresh canonical observation, not a Shopify-required general ordering
+rule. Missing/failed/unknown-status reads continue through the existing topic
+path. For a matching topic, absent Shopify tracking fields no longer clear
+stored provider tracking; non-null tracking updates retain their existing
+behavior. I02A request preservation and closure-observation version fencing
+remain unchanged. No new refund, provider call, subscription or reconciliation
+rank change was introduced.
+
+Unresolved: local `processed` refund status versus a matching later Shopify
+lifecycle status; legitimate reopening after a refund; whether the existing
+reconciliation rank guard should admit reopening; conflicting non-null tracking;
+and deployed API/scopes/subscriptions. No owner decision was made here.
+
+Local validation: the six connected mocked suites passed 88/88 (including the
+three original-source failing cases, unavailable-read preservation, I02A and
+refund/review regressions). Backend typecheck, backend build, frontend build and
+`git diff --check` passed. No live Shopify, provider or database operation was
+run. The accumulated I01/I02 commits remain local pending combined-package
+owner review and exact-head GitHub CI after an authorized push.

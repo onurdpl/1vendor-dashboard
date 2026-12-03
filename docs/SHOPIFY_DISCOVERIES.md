@@ -233,6 +233,33 @@ GET /admin/api/2024-01/orders/{order_id}/metafields.json?namespace=custom&key=se
 - `refunds/create` fires when money refund is created, not when a customer initially opens a return request.
 - Vendor and admin operational flows should eventually show earlier pending return request visibility before refund creation.
 
+### P05-I01 reported Return API possibilities (not deployed behavior)
+
+The owner supplied Shopify AI findings for Admin GraphQL 2026-01: quantity-based
+Return operations and `returnableFulfillments` may provide returnable-quantity
+evidence; `returnApproveRequest` does not require a merchant-funded label;
+`returnProcess` is a candidate for Return-aware processing and refund execution;
+`Refund.return` and `Return.refunds` may link Refunds and Returns, while
+`Refund.return` may be null; and `RefundLineItem` has no direct ReturnLineItem
+relationship in that referenced version. These are **reported technical
+findings**, not verification of the deployed app, its installed scopes or this
+store's behavior. Native repeat self-service request behavior remains UNKNOWN.
+Before a P05 Shopify mutation strategy is selected, verify the deployed API
+version/scopes, store-specific quantity and relationship responses, mutation
+semantics, retry behavior, closure ordering and restocking effect against
+official documentation and safe store evidence. Product Panel inventory remains
+the established local inventory authority; no Shopify restocking or refund
+workflow change is authorized by this note.
+
+### P05-I02C official lifecycle evidence and application boundary (2026-12-03)
+
+- **Official Shopify documentation:** [webhook behavior](https://shopify.dev/docs/apps/build/webhooks/customize) says delivery order is not guaranteed within or across topics and recommends triggered/payload timestamps plus reconciliation. [Delivery headers](https://shopify.dev/docs/apps/build/webhooks/delivery-structure) define `X-Shopify-Triggered-At`; the current Return lifecycle writer does not use it as a status-order fence.
+- **Official versioned Return contract:** [Return](https://shopify.dev/docs/api/admin-graphql/2026-01/objects/Return) exposes lifecycle `status` separately from [Refund](https://shopify.dev/docs/api/admin-graphql/2026-01/objects/Refund) and its financial evidence. [ReturnLineItem](https://shopify.dev/docs/api/admin-graphql/2026-01/objects/ReturnLineItem) exposes requested, processable, processed and refundable quantities. These fields do not establish this application's refund eligibility or historical item quantities by themselves.
+- **Official reopening evidence:** [Return's 2026-01 mutation map](https://shopify.dev/docs/api/admin-graphql/2026-01/objects/Return) includes `returnReopen`; Shopify's [Return reopened trigger](https://help.shopify.com/en/manual/shopify-flow/reference/triggers/return-reopened) applies to a previously closed Return; the [2026-01 webhook topic enum](https://shopify.dev/docs/api/admin-graphql/2026-01/enums/WebhookSubscriptionTopic) defines `RETURNS_REOPEN`. The direct versioned `returnReopen` page was not accessible during this check. [Managing returns](https://help.shopify.com/en/manual/fulfillment/managing-orders/returns/processing-returns) describes opening, closing and refunding as distinct operations. Exact effects of reopening on already-refunded quantities and transactions remain UNKNOWN.
+- **Official tracking evidence:** [ReverseDeliveryShippingDeliverable](https://shopify.dev/docs/api/admin-graphql/2026-01/objects/ReverseDeliveryShippingDeliverable) has nullable label and tracking fields. An absent Shopify tracking value is not documented as an instruction to delete stored external provider tracking.
+- **Application inference, not Shopify mandate:** when a successful, identity-checked Shopify Return detail read has a recognized status inconsistent with a delivered lifecycle topic, that topic is obsolete for the current observation. The I02C handler records that delivery without applying its operational status or triggering its approved-return shipment assessment. It does not impose a universal lifecycle rank, use an unavailable read to infer state, or decide a refund/reopening policy.
+- **Deployment limitations:** source routes and registration script cover request, approve, decline, close and cancel paths as documented in the repository; no `returns/reopen` route or registration was found. Actual deployed API version, scopes and subscriptions are UNKNOWN from this source review. No subscription or Shopify mutation is added by I02C. Matching topic versus local refund-processed status, canonical reconciliation's rank guard, and conflicting non-null tracking values remain separate unresolved boundaries.
+
 ### Admin GraphQL 2026-01 Monetary Refund Evidence
 
 - `RefundLineItem.lineItem.id` identifies the original Order LineItem, and `RefundLineItem.quantity` is the refunded quantity (Shopify GraphQL field semantics). For vendor merchandise finance, Shopify Support/team confirmed that `RefundLineItem.subtotalSet.shopMoney.amount` is the subtotal for that specific refunded quantity, already quantity-extended and after applicable line-level discounts; it excludes tax, shipping, and duties and is not cumulative across refunds. Official sample data is consistent with this interpretation, but the public field description does not explicitly state the quantity-extension rule. Use this canonical line subtotal as-is, without multiplying by quantity. Formal equivalence to `refunds/create` webhook `refund_line_items[].subtotal` remains UNKNOWN; webhook subtotal is not accepted vendor-finance authority.
