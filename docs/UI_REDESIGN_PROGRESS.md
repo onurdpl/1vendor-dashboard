@@ -2673,3 +2673,30 @@ historical entitlement, Shopify restocking, final Returns layout and new
 accounting correction documents remain unresolved. FIN-BUG-007/008 remain
 separate; FIN-BUG-003 is not reopened. No P05 implementation or formal closure
 is claimed by this record.
+
+## P05-I02A — delayed Return request evidence preservation (local validation, 2026-12-03)
+
+The original `returns/request` upsert updated existing records with
+`sourceShopifyRefundId: null`, `status: requested`,
+`returnLifecycleStatus: requested`, fresh request timestamps and nullable
+tracking fields. A distinct delayed request could therefore erase a later
+refund association, regress local lifecycle state and replace stored tracking.
+Production occurrence remains UNKNOWN. Three focused mocked cases for existing
+approved, closed and refund-processed records failed against the original
+implementation with those exact overwrites.
+
+The existing-record update now leaves refund association, lifecycle/status and
+request timestamps untouched. It retains existing tracking when the canonical
+Return detail provides no replacement value. New-record creation still writes
+its initial requested state, null refund link and request timestamps. Allocation
+mapping, canonical closure persistence, receipt/review evidence and existing
+Kargonomi auto-create assessment remain in their current paths. No Shopify
+mutation, schema, Finance, Settlement or entitlement behavior was added.
+
+Local validation: the six focused/connected mocked test files passed 83/83,
+including the new three-case reproduction, initial-request creation,
+reconciliation, return review, refund reconciliation, auto-cancel protection and
+webhook persistence checks. Backend typecheck, backend build, frontend build and
+`git diff --check` passed. This is a local commit on the existing P05 Draft PR
+branch; combined-package push, GitHub CI, merge and deployment remain pending
+owner authorization. The broader P05 decisions recorded above remain open.

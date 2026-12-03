@@ -240,18 +240,21 @@ export async function ingestReturnRequestWebhook(
             vendorAllocationId: mappedItem.allocation.id,
             sourceShopifyOrderId,
             sourceShopifyOrderNumber: mappedItem.allocation.sourceShopifyOrderNumber,
-            sourceShopifyRefundId: null,
             sourceShopifyReturnId: identity.sourceShopifyReturnId,
             sourceShopifyReturnGid: identity.sourceShopifyReturnGid,
             sourceShopifyLineItemId: mappedItem.sourceLineItemId,
-            returnLifecycleStatus: lifecycleStatus,
             returnRequestSource: 'shopify_return_request',
-            requestCreatedAt: new Date(),
-            requestUpdatedAt: new Date(),
-            status: lifecycleStatus,
             reason: readReturnReason(mappedItem.lineItem.returnReason) ?? deriveReasonFromPayload(input.payload),
             returnReasonNote: resolveReturnReasonNote(mappedItem.lineItem),
-            ...returnTrackingUpdate,
+            ...(returnTrackingUpdate.returnCarrierName !== null
+              ? { returnCarrierName: returnTrackingUpdate.returnCarrierName }
+              : {}),
+            ...(returnTrackingUpdate.returnTrackingNumber !== null
+              ? { returnTrackingNumber: returnTrackingUpdate.returnTrackingNumber }
+              : {}),
+            ...(returnTrackingUpdate.returnTrackingUrl !== null
+              ? { returnTrackingUrl: returnTrackingUpdate.returnTrackingUrl }
+              : {}),
           },
           create: {
             id,

@@ -296,9 +296,68 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
         create: expect.objectContaining({
           vendorAllocationId: 'alloc-1029-yalispor',
           ownerVendorId: 'sporjinal',
+          sourceShopifyRefundId: null,
+          returnLifecycleStatus: 'requested',
+          status: 'requested',
+          requestCreatedAt: expect.any(Date),
+          requestUpdatedAt: expect.any(Date),
         }),
       }),
     );
+  });
+
+  it.each(['approved', 'closed', 'processed'])('preserves later %s lifecycle, refund and request evidence on a delayed distinct request', async (laterStatus) => {
+    const lineItem = {
+      id: 'order-line-1', sourceLineItemId: 'line-1', sku: 'SKU-1', originalVendorId: 'vendor-1',
+    };
+    const allocation = {
+      id: 'allocation-1', originalVendorId: 'vendor-1', assignedVendorId: 'vendor-1', sourceShopifyOrderNumber: '#1',
+    };
+    shopifyAdminMock.fetchReturnDetails.mockResolvedValueOnce({
+      orderGid: 'gid://shopify/Order/order-1',
+      returnTracking: null,
+      lineItems: [{
+        returnLineItemGid: 'gid://shopify/ReturnLineItem/return-line-1',
+        lineItemGid: 'gid://shopify/LineItem/line-1',
+        sku: 'SKU-1', returnReason: 'OTHER', returnReasonNote: null, customerNote: null,
+      }],
+    });
+    prismaMock.shopifyOrder.findUnique.mockResolvedValueOnce({
+      id: 'order-1', sourceShopifyOrderId: 'order-1', lineItems: [lineItem], allocations: [allocation],
+    });
+    queueOwnershipResolution({ lineItem, allocation });
+    prismaMock.vendor.findMany.mockResolvedValueOnce([{ id: 'vendor-1' }]);
+    prismaMock.vendorAllocation.findUnique.mockResolvedValueOnce({
+      id: 'allocation-1',
+      financeEntries: [{ id: 'sale-1', vendorId: 'vendor-1', entryType: 'sale', voidedAt: null }],
+      economicTransfers: [],
+    });
+
+    const originalRequestCreatedAt = new Date('2026-01-01T10:00:00.000Z');
+    const originalRequestUpdatedAt = new Date('2026-01-02T10:00:00.000Z');
+    const existing = {
+      sourceShopifyRefundId: 'refund-1', status: laterStatus,
+      returnLifecycleStatus: laterStatus === 'processed' ? 'closed' : laterStatus,
+      requestCreatedAt: originalRequestCreatedAt, requestUpdatedAt: originalRequestUpdatedAt,
+      vendorReceivedAt: new Date('2026-01-03T10:00:00.000Z'),
+      vendorDecision: 'approved', vendorReviewedAt: new Date('2026-01-04T10:00:00.000Z'),
+      returnProviderShipmentId: 'shipment-1', returnLabel: 'stored-label',
+      returnTrackingNumber: 'existing-tracking',
+    };
+    let updated = { ...existing };
+    prismaMock.returnRecord.upsert.mockImplementationOnce(async ({ update }: { update: Partial<typeof existing> }) => {
+      updated = { ...existing, ...update };
+      return updated;
+    });
+
+    const result = await ingestReturnRequestWebhook(env, {
+      event: { id: `delayed-request-${laterStatus}` } as never,
+      payload: { id: 1, admin_graphql_api_id: 'gid://shopify/Return/1' },
+    });
+
+    expect(result).toMatchObject({ ok: true, affectedRecordCount: 1, navlungoReturnAutoCreateAttemptedCount: 0 });
+    expect(updated).toMatchObject(existing);
+    expect(autoCreateKargonomiReturnShipmentForApprovedReturnMock).toHaveBeenCalledOnce();
   });
 
   it('attaches mixed split return lines to their owning source and child allocations', async () => {
