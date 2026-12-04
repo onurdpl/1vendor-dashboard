@@ -232,8 +232,20 @@ export async function ingestReturnRequestWebhook(
           allocation: ownership.allocation,
           vendorId: ownership.allocation.originalVendorId,
           sourceLineItemId,
+          authoritativeOrderLineItemId: matchedOrderLineItem.sourceLineItemId,
         });
       }
+
+      // Only a complete canonical page with exact Shopify identities and quantities
+      // can populate the new decision evidence. The legacy scalar path remains below.
+      const authoritativeItemEvidence = returnDetails.source === 'shopify_admin' &&
+        env.SHOPIFY_API_VERSION === '2026-01' && returnDetails.lineItemsComplete === true &&
+        mappedItems.length > 0 && mappedItems.every(({ lineItem, sourceLineItemId, authoritativeOrderLineItemId }) =>
+          lineItem.returnLineItemGid.startsWith('gid://shopify/ReturnLineItem/') &&
+          Boolean(extractShopifyGidTail(lineItem.returnLineItemGid)) &&
+          Boolean(authoritativeOrderLineItemId) && sourceLineItemId === authoritativeOrderLineItemId &&
+          Number.isSafeInteger(lineItem.requestedQuantity) && (lineItem.requestedQuantity ?? 0) > 0) &&
+        new Set(mappedItems.map(({ lineItem }) => lineItem.returnLineItemGid)).size === mappedItems.length;
 
       let affectedRecordCount = 0;
       const affectedReturnRecordIds: string[] = [];
@@ -304,6 +316,33 @@ export async function ingestReturnRequestWebhook(
           },
         });
 
+        if (authoritativeItemEvidence) {
+          const existingItem = await tx.returnItemEvidence.findUnique({
+            where: { sourceShopifyReturnLineItemGid: lineItemGid },
+          });
+          if (existingItem && (existingItem.returnRecordId !== id ||
+              existingItem.sourceShopifyLineItemId !== mappedItem.authoritativeOrderLineItemId)) {
+            throw new Error('Shopify ReturnLineItem identity conflicts with the existing Return item owner.');
+          }
+          if (existingItem) {
+            if (existingItem.requestedQuantity !== requestedQuantity) {
+              // The I04B trigger rejects a quantity change once a decision exists.
+              await tx.returnItemEvidence.update({
+                where: { id: existingItem.id }, data: { requestedQuantity: requestedQuantity! },
+              });
+            }
+          } else {
+            await tx.returnItemEvidence.create({
+              data: {
+                returnRecordId: id,
+                sourceShopifyReturnLineItemGid: lineItemGid,
+                sourceShopifyLineItemId: mappedItem.authoritativeOrderLineItemId!,
+                requestedQuantity: requestedQuantity!,
+              },
+            });
+          }
+        }
+
         if (hasAuthoritativeItemEvidence) {
           const evidenceUpdate = await tx.returnRecord.updateMany({
             where: {
@@ -327,6 +366,17 @@ export async function ingestReturnRequestWebhook(
 
         affectedRecordCount += 1;
         affectedReturnRecordIds.push(id);
+      }
+
+      if (authoritativeItemEvidence) {
+        const existingItems = await tx.returnItemEvidence.findMany({
+          where: { returnRecordId: { in: affectedReturnRecordIds } },
+          select: { sourceShopifyReturnLineItemGid: true },
+        });
+        const currentIds = new Set(mappedItems.map(({ lineItem }) => lineItem.returnLineItemGid));
+        if (existingItems.some(({ sourceShopifyReturnLineItemGid }) => !currentIds.has(sourceShopifyReturnLineItemGid))) {
+          throw new Error('Complete Shopify Return item evidence conflicts with previously stored item identity.');
+        }
       }
 
       await tx.webhookEvent.update({

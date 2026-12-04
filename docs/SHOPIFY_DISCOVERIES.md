@@ -779,6 +779,8 @@ The application's Return detail read now requests `quantity` only for configured
 
 Historical missing item identity and quantity remain unknown; purchased, allocation and refunded quantities are not substitutes. No backfill, refund decision, return-shipping entitlement or Shopify mutation is part of I03A.
 
+I04C local connection (2026-12-04): the existing canonical `returns/request` mapper stores related `ReturnItemEvidence` for every mapped exact Shopify ReturnLineItem only when the configured API version is `2026-01`, the direct page is explicitly complete, and every item has an exact original order-line ID and positive requested quantity. Incomplete pages, fallback identities and missing quantities remain without decision evidence. A complete later read that conflicts with stored identity needs attention; quantity changes after a decision are rejected by the I04B database trigger. The internal decision service is not exposed through a production route and does not issue a Shopify mutation. The deployed API version, Return pages beyond the first 20, and live customer-account response shapes remain UNKNOWN.
+
 ## P05-I03C — approved automation versus Shopify 2026-01 contract (2026-12-04)
 
 **Owner policy, not deployed behavior:** K01–K07 in `docs/UI_REDESIGN_PROGRESS.md`

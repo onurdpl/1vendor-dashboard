@@ -43,7 +43,7 @@ export class ReturnReviewError extends Error {
   }
 }
 
-const ACTIVE_RETURN_SUPPORT_TICKET_STATUSES = ['OPEN', 'IN_REVIEW', 'WAITING_FOR_VENDOR'] as const;
+export const ACTIVE_RETURN_SUPPORT_TICKET_STATUSES = ['OPEN', 'IN_REVIEW', 'WAITING_FOR_VENDOR'] as const;
 const ACTIVE_RETURN_SUPPORT_TICKET_BLOCK_MESSAGE = 'Return decision is blocked while a support ticket is active.';
 
 type TerminalRefundedReturnRecord = {
@@ -66,7 +66,7 @@ function hasTerminalReturnText(value: string | null | undefined) {
   return Boolean(value?.trim());
 }
 
-function isTerminalRefundedReturnRecord(record: TerminalRefundedReturnRecord) {
+export function isTerminalRefundedReturnRecord(record: TerminalRefundedReturnRecord) {
   const status = normalizeTerminalReturnValue(record.returnLifecycleStatus) || normalizeTerminalReturnValue(record.status);
   const refundRecords = record.vendorAllocation?.refundRecords ?? [];
   const hasRefundEvidence = hasTerminalReturnText(record.sourceShopifyRefundId) || refundRecords.length > 0;

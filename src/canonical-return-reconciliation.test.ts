@@ -228,6 +228,17 @@ describe('canonical Shopify return reconciliation', () => {
     }));
   });
 
+  it('recognizes new Vendor decision evidence as protected during canonical reconciliation', async () => {
+    prismaMock.returnRecord.findFirst.mockResolvedValue(localReturnRecord({ decisionSubmissions: [{ id: 'vendor-decision' }] }));
+    const result = await createCanonicalReturnReconciliationService(
+      buildEnv([canonicalReturn({ status: 'OPEN', requestApprovedAt: '2026-06-26T11:00:00.000Z' })]),
+    ).reconcileShopifyOrderReturns('order-1');
+    expect(result.returnRecordsRepaired).toBe(0);
+    expect(prismaMock.returnRecord.findFirst.mock.calls[0][0].include.decisionSubmissions).toEqual({
+      where: { actorRole: 'VENDOR' }, select: { id: true },
+    });
+  });
+
   it('creates a manual-review signal and does not write when local order is missing', async () => {
     prismaMock.shopifyOrder.findUnique.mockResolvedValueOnce(null);
 

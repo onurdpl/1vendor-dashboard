@@ -15,6 +15,12 @@ const prismaMock = vi.hoisted(() => ({
     findMany: vi.fn(),
     upsert: vi.fn(),
   },
+  returnItemEvidence: {
+    findUnique: vi.fn(),
+    findMany: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+  },
   shopifyOrder: {
     findUnique: vi.fn(),
   },
@@ -88,6 +94,10 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
     prismaMock.returnRecord.updateMany.mockReset();
     prismaMock.returnRecord.findMany.mockReset();
     prismaMock.returnRecord.upsert.mockReset();
+    prismaMock.returnItemEvidence.findUnique.mockReset();
+    prismaMock.returnItemEvidence.findMany.mockReset();
+    prismaMock.returnItemEvidence.create.mockReset();
+    prismaMock.returnItemEvidence.update.mockReset();
     prismaMock.shopifyOrder.findUnique.mockReset();
     prismaMock.vendor.findMany.mockReset();
     prismaMock.shopifyOrderLineItem.findMany.mockReset();
@@ -105,6 +115,9 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
     prismaMock.webhookEvent.update.mockResolvedValue({});
     prismaMock.returnRecord.updateMany.mockResolvedValue({ count: 1 });
     prismaMock.returnRecord.findMany.mockResolvedValue([{ id: 'return-request-1' }]);
+    prismaMock.returnItemEvidence.findUnique.mockResolvedValue(null);
+    prismaMock.returnItemEvidence.findMany.mockResolvedValue([]);
+    prismaMock.returnItemEvidence.create.mockResolvedValue({});
     shopifyAdminMock.fetchReturnDetails.mockResolvedValue({ returnTracking: null });
     shopifyAdminMock.fetchOrderSellerInfo.mockResolvedValue({ sellerInfo: null, source: 'shopify_admin' });
     autoCreateKargonomiReturnShipmentForApprovedReturnMock.mockResolvedValue({
@@ -653,6 +666,17 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
     });
     expect(result).toMatchObject({ ok: true, affectedRecordCount: 2 });
     expect(prismaMock.returnRecord.updateMany).not.toHaveBeenCalled();
+    expect(prismaMock.returnItemEvidence.create).toHaveBeenCalledTimes(2);
+    expect(prismaMock.returnItemEvidence.create).toHaveBeenCalledWith({ data: {
+      returnRecordId: 'return-request-1-vendor-1-line-1',
+      sourceShopifyReturnLineItemGid: 'gid://shopify/ReturnLineItem/a',
+      sourceShopifyLineItemId: 'line-1', requestedQuantity: 2,
+    } });
+    expect(prismaMock.returnItemEvidence.create).toHaveBeenCalledWith({ data: {
+      returnRecordId: 'return-request-1-vendor-1-line-1',
+      sourceShopifyReturnLineItemGid: 'gid://shopify/ReturnLineItem/b',
+      sourceShopifyLineItemId: 'line-1', requestedQuantity: 2,
+    } });
     for (const [call] of prismaMock.returnRecord.upsert.mock.calls) {
       expect(call.update).not.toHaveProperty('sourceShopifyReturnLineItemGid');
       expect(call.update).not.toHaveProperty('requestedReturnQuantity');
@@ -695,6 +719,77 @@ describe('return lifecycle Kargonomi-only auto-create trigger', () => {
     expect(prismaMock.returnRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ id: 'return-request-1-vendor-1-line-1' }),
     }));
+  });
+
+  it('does not store decision item evidence from an incomplete canonical page', async () => {
+    queueOneLineRequest(['gid://shopify/ReturnLineItem/first']);
+    shopifyAdminMock.fetchReturnDetails.mockReset();
+    shopifyAdminMock.fetchReturnDetails.mockResolvedValueOnce({
+      orderGid: 'gid://shopify/Order/order-1', source: 'shopify_admin', lineItemsComplete: false,
+      returnTracking: null,
+      lineItems: [{ returnLineItemGid: 'gid://shopify/ReturnLineItem/first', requestedQuantity: 2,
+        lineItemGid: 'gid://shopify/LineItem/line-1', sku: 'SKU-1', returnReason: 'OTHER',
+        returnReasonNote: null, customerNote: null }],
+    });
+    expect(await ingestReturnRequestWebhook(env, {
+      event: { id: 'incomplete-page' } as never,
+      payload: { id: 1, admin_graphql_api_id: 'gid://shopify/Return/1' },
+    })).toMatchObject({ ok: true });
+    expect(prismaMock.returnItemEvidence.create).not.toHaveBeenCalled();
+  });
+
+  it('does not store decision item evidence without an authoritative requested quantity', async () => {
+    queueOneLineRequest(['gid://shopify/ReturnLineItem/first']);
+    shopifyAdminMock.fetchReturnDetails.mockReset();
+    shopifyAdminMock.fetchReturnDetails.mockResolvedValueOnce({
+      orderGid: 'gid://shopify/Order/order-1', source: 'shopify_admin', lineItemsComplete: true,
+      returnTracking: null,
+      lineItems: [{ returnLineItemGid: 'gid://shopify/ReturnLineItem/first', requestedQuantity: null,
+        lineItemGid: 'gid://shopify/LineItem/line-1', sku: 'SKU-1', returnReason: 'OTHER',
+        returnReasonNote: null, customerNote: null }],
+    });
+    expect(await ingestReturnRequestWebhook(env, {
+      event: { id: 'missing-quantity' } as never,
+      payload: { id: 1, admin_graphql_api_id: 'gid://shopify/Return/1' },
+    })).toMatchObject({ ok: true });
+    expect(prismaMock.returnItemEvidence.create).not.toHaveBeenCalled();
+  });
+
+  it('fails a conflicting canonical item quantity instead of replacing decided evidence', async () => {
+    queueOneLineRequest(['gid://shopify/ReturnLineItem/first']);
+    prismaMock.returnItemEvidence.findUnique.mockResolvedValueOnce({ id: 'stored-item',
+      returnRecordId: 'return-request-1-vendor-1-line-1',
+      sourceShopifyLineItemId: 'line-1', requestedQuantity: 1 });
+    prismaMock.returnItemEvidence.update.mockRejectedValueOnce(new Error('Decided Return item quantity is immutable'));
+    expect(await ingestReturnRequestWebhook(env, {
+      event: { id: 'conflicting-quantity' } as never,
+      payload: { id: 1, admin_graphql_api_id: 'gid://shopify/Return/1' },
+    })).toMatchObject({ ok: false, processingStatus: 'needs_attention' });
+    expect(prismaMock.returnItemEvidence.update).toHaveBeenCalledWith({
+      where: { id: 'stored-item' }, data: { requestedQuantity: 2 },
+    });
+  });
+
+  it('fails when a complete canonical page omits an already recorded Return item', async () => {
+    queueOneLineRequest(['gid://shopify/ReturnLineItem/first']);
+    prismaMock.returnItemEvidence.findMany.mockResolvedValueOnce([
+      { sourceShopifyReturnLineItemGid: 'gid://shopify/ReturnLineItem/prior' },
+    ]);
+    expect(await ingestReturnRequestWebhook(env, {
+      event: { id: 'missing-prior-item' } as never,
+      payload: { id: 1, admin_graphql_api_id: 'gid://shopify/Return/1' },
+    })).toMatchObject({ ok: false, processingStatus: 'needs_attention' });
+  });
+
+  it('fails when an exact ReturnLineItem GID belongs to a different local Return', async () => {
+    queueOneLineRequest(['gid://shopify/ReturnLineItem/first']);
+    prismaMock.returnItemEvidence.findUnique.mockResolvedValueOnce({ id: 'other-item',
+      returnRecordId: 'another-return', sourceShopifyLineItemId: 'line-1', requestedQuantity: 2 });
+    expect(await ingestReturnRequestWebhook(env, {
+      event: { id: 'conflicting-owner' } as never,
+      payload: { id: 1, admin_graphql_api_id: 'gid://shopify/Return/1' },
+    })).toMatchObject({ ok: false, processingStatus: 'needs_attention' });
+    expect(prismaMock.returnItemEvidence.update).not.toHaveBeenCalled();
   });
 
   it('fails return creation safely when economic owner cannot be resolved', async () => {

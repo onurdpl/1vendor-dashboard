@@ -36,6 +36,7 @@ type ReturnAutoCancelRecord = {
   returnProviderSnapshot: Prisma.JsonValue | null;
   vendorReceivedAt: Date | null;
   vendorDecision: string | null;
+  decisionSubmissions?: Array<{ id: string }>;
   createdAt: Date;
   updatedAt: Date;
   vendorAllocation: {
@@ -300,6 +301,10 @@ function getLocalSkipReason(record: ReturnAutoCancelRecord, input: {
     return 'vendor_decision_exists';
   }
 
+  if (record.decisionSubmissions?.length) {
+    return 'vendor_decision_exists';
+  }
+
   if (hasLocalReturnShipmentEvidence(record)) {
     return 'return_shipment_evidence_exists';
   }
@@ -489,6 +494,7 @@ async function findRelatedReturnRecords(record: ReturnAutoCancelRecord) {
       OR: or,
     },
     include: {
+      decisionSubmissions: { where: { actorRole: 'VENDOR' }, select: { id: true } },
       vendorAllocation: {
         select: {
           assignedVendorId: true,
@@ -547,6 +553,7 @@ export async function findAbandonedApprovedReturnAutoCancelCandidates(options: {
         : {
             vendorReceivedAt: null,
             vendorDecision: null,
+            decisionSubmissions: { none: { actorRole: 'VENDOR' } },
             sourceShopifyRefundId: null,
             returnProviderShipmentId: null,
             returnTrackingNumber: null,
@@ -577,6 +584,7 @@ export async function findAbandonedApprovedReturnAutoCancelCandidates(options: {
       ],
     },
     include: {
+      decisionSubmissions: { where: { actorRole: 'VENDOR' }, select: { id: true } },
       vendorAllocation: {
         select: {
           assignedVendorId: true,

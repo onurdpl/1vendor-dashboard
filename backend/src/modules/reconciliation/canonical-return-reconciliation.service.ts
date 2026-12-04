@@ -51,6 +51,7 @@ type LocalReturnRecord = {
   returnReferenceId: string | null;
   vendorReceivedAt: Date | null;
   vendorDecision: string | null;
+  decisionSubmissions?: Array<{ id: string }>;
 };
 
 type ReconciledReturnRecord = {
@@ -232,6 +233,7 @@ function hasProtectedLocalReturnState(record: LocalReturnRecord | null) {
     record.sourceShopifyRefundId ||
     record.vendorReceivedAt ||
     record.vendorDecision ||
+    record.decisionSubmissions?.length ||
     record.returnProviderShipmentId ||
     record.returnLabel ||
     record.returnReferenceId,
@@ -295,6 +297,7 @@ async function findExistingReturnRecord(input: {
     orderBy: {
       createdAt: 'asc',
     },
+    include: { decisionSubmissions: { where: { actorRole: 'VENDOR' }, select: { id: true } } },
   }) as Promise<LocalReturnRecord | null>;
 }
 

@@ -150,6 +150,16 @@ describe('abandoned approved return auto-cancel', () => {
     });
   });
 
+  it('excludes and rechecks confirmed Vendor decision evidence before auto-cancel', async () => {
+    const shopifyService = buildShopifyService();
+    const record = buildReturnRecord({ decisionSubmissions: [{ id: 'vendor-decision' }] });
+    mockCandidateAndRelated(record);
+    const result = await runAbandonedApprovedReturnAutoCancel(env as never, { now, shopifyAdminService: shopifyService });
+    expect(prismaMock.returnRecord.findMany.mock.calls[0][0].where.decisionSubmissions).toEqual({ none: { actorRole: 'VENDOR' } });
+    expect(result.results[0]).toMatchObject({ status: 'skipped', skippedReason: 'vendor_decision_exists' });
+    expect(shopifyService.cancelReturn).not.toHaveBeenCalled();
+  });
+
   it('constructs a Shopify Return GID from legacy numeric return ids', async () => {
     const record = buildReturnRecord({ sourceShopifyReturnGid: null, sourceShopifyReturnId: '239' });
     const shopifyService = buildShopifyService();
