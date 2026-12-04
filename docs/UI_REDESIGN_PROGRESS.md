@@ -2606,6 +2606,11 @@ and Vendor; current refund ingestion remains monetary authority.
 
 ### Owner-approved P05 requirements
 
+**Historical decision record, superseded in part by P05-I03C below (2026-12-04).**
+The mandatory manual Admin approval and Admin-triggered refund in this paragraph
+and sequence row 3 are no longer the approved future workflow. The shipping,
+isolation, Finance-authority and panel-removal requirements remain in force.
+
 Vendor and Admin need independent Return decisions, including separate
 evaluation of different products in one Return. Vendor approval alone must not
 start a refund. Admin controls final Shopify refund execution, limited to
@@ -2739,3 +2744,61 @@ owner review and exact-head GitHub CI after an authorized push.
 Starting from merged P05-I01/I02 main `b30e90230e5f55afde932a69aad12c3a691d552b`, the existing Return detail query already read ReturnLineItem IDs but discarded requested quantity; `ReturnRecord` stored neither exact item ID nor requested Return quantity. Two nullable fields and one additive migration now retain those values only for a complete, unambiguous canonical 2026-01 item read. Repeated ingestion preserves evidence when the read is incomplete or ambiguous and rejects a conflicting persisted item identity. The existing original-order-line allocation mapping, lifecycle/refund protection, tracking, review, shipping and Finance paths remain unchanged.
 
 Official 2026-01 field semantics and remaining API-version limits are recorded in `docs/SHOPIFY_DISCOVERIES.md`. Historical records are left null with no inferred quantity or backfill. Multiple ReturnLineItem IDs mapping to one existing local Return record still require a separately approved representation if per-item evidence is needed. Production occurrence and deployed API version are **UNKNOWN**. Local focused tests passed 27/27 and connected Return/reconciliation/refund tests passed 76/76; backend typecheck/build and frontend build passed. On disposable PostgreSQL 18, a baseline-schema push followed by the additive SQL succeeded and both new columns were nullable. PostgreSQL 16 and 18 bootstrap snapshots/manifests were refreshed through the additive migration using the repository's isolated catalog validation. The historical migration chain cannot replay from zero; no production migration was run. GitHub CI, push and merge remain outside this local unit.
+
+## P05-I03C — approved Return automation and compatibility review (2026-12-04)
+
+**Status:** owner-approved policy and architecture review only; automation is not implemented. Baseline: local I03A `eb250364fc3db7aababc3d016eccfb27a480563f`, main `b30e90230e5f55afde932a69aad12c3a691d552b`. The earlier I01 mandatory manual Admin approval/refund proposal and sequence row 3 above are **superseded** for new decisions. I02 protections and unreleased I03A evidence remain separate.
+
+### Owner-approved rules K01–K07
+
+| Rule | Approved boundary |
+| --- | --- |
+| K01 Receipt | Authorized Admin or Vendor may confirm receipt; receipt alone is neither acceptance nor refund. Existing permissions remain. |
+| K02 Quantity | Products and units of one ReturnLineItem may differ in decision. Requested 3, accepted 2, rejected 1 permits refund only for eligible accepted 2. Never infer missing or historical quantities. |
+| K03 Automation | Newly confirmed Vendor-accepted quantities are automatically approved and submitted for eligible Shopify refund, without manual Admin approval or refund button. Vendor-rejected quantities retain the mandatory reason and go to Admin; Admin acceptance initiates eligible refund, rejection does not. Only canonically verified successful Shopify monetary evidence drives existing Refund/Finance/Settlement/Vendor-debt processing, including commission/VAT reversals and Logo references. Local approval is not payment proof; system decisions must not be attributed to a human Admin. |
+| K04 Immutability | Before confirmation, Vendor receives an irreversible-decision warning: acceptance names automatic refund processing, rejection names Admin review. Backend prevents amendment/overwrite after confirmation. Original Vendor decision/reason survive Admin review. Exact UI, Admin amendment policy and duplicate-response semantics are undecided. |
+| K05 Support | Existing active Return-linked OPEN, IN_REVIEW and WAITING_FOR_VENDOR tickets block both roles' accept/reject actions; resolved/closed tickets release the block. No mandatory ticket, new status/type or notification policy. |
+| K06 Reassignment | Owner excludes Vendor reassignment after shipment during Return operation as an intended business scenario; technical enforcement is assessed separately. No allocation-policy change; preserve Vendor isolation. |
+| K07 History | Preserve historical decisions, reasons and timestamps without inferring Admin/Vendor actor, replaying decisions or triggering automatic refunds. Automation applies only to newly submitted decisions. Historical presentation remains undecided. |
+
+The approved one-free-Return-shipment entitlement per original order/Vendor, SPORGYM funding for the first eligible shipment, customer funding for later separate Returns, no Vendor shipping charge, full-page Return Detail direction and Returns right-panel removal remain. Entitlement timing, payment implementation and final layout are undecided here.
+
+### Source compatibility and required boundaries
+
+`backend/prisma/schema.prisma:1357` has one `ReturnRecord` decision, reason and review time. I03A added nullable scalar `sourceShopifyReturnLineItemGid` and `requestedReturnQuantity`; `backend/src/modules/shopify/return-lifecycle-ingestion.service.ts:240-323` stores them only for a complete, unambiguous single-item mapping. Several ReturnLineItem IDs can map to one original-order-line record. One scalar decision cannot express accepted 2/rejected 1, distinct items or separate Vendor/Admin evidence. **MISSING_REQUIRED_CAPABILITY:** durable item-and-quantity identity, immutable Vendor decision, separate Admin review and exact accepted/refunded quantity tracking. Adding only another scalar decision is insufficient. A child item/decision relation supports relational constraints and audit but needs migration and reader/writer changes; structured per-item fields on ReturnRecord could reduce relations but need explicit uniqueness, query, concurrency and replay guarantees. No model is selected.
+
+`backend/src/modules/returns/returns.service.ts:1292-1435` shares receipt/review endpoints and decision fields across Admin/Vendor. It checks receipt, terminal refund, rejection reason and active Support tickets before an unconditional record update. Routes and current-Vendor scope exist; immutable per-quantity confirmation, actor lineage and write-time concurrency/Support revalidation do not. This is a source-confirmed **gap for the newly approved policy**, not a production incident. K06 is owner policy; current-allocation checks exist, but a universal post-shipment reassignment prohibition across all paths was not established here.
+
+`OperationalJob`/lease fields (`backend/prisma/schema.prisma:2618`) and `OutboundShopifyRefundAttempt` are reusable *patterns*. Existing Admin order-refund execution (`backend/src/modules/orders/orders.routes.ts:478-560`, `orders.service.ts:3087-3130`) is cancellation-oriented, rejects Return evidence or uses full allocation quantities, and cannot directly execute a Return refund. Return-specific durable accepted-quantity work identity, claim, canonical re-read, uncertain-outcome recovery and external-attempt linkage are needed before activation. Exact scheduling, retry and Shopify mutation sequence remain undecided. Existing canonical `backend/src/modules/shopify/refund-ingestion.service.ts:790-1425` verifies monetary transactions and writes RefundRecord, ledger, adjustments/debt; it must remain the sole Finance writer. Its latest matching Return request association at lines 1146-1177 can be ambiguous for repeated Returns on an original order line. Exact Return/item attribution and quantity/amount reconciliation require further design. `backend/src/modules/finance/settlement-return-hold.service.ts:29-55` allocation-wide refund-impact behavior remains FIN-RISK-001, a **potential** partial-Return hold issue, not a confirmed production defect. Product Panel inventory remains external authority; disposition/restocking needs clarification before Shopify mutation. Return Detail, list filters, guidance and real/mock API DTOs still consume a single shared decision and need scoped adaptation after the identity model is approved.
+
+### Sixteen safety scenarios (source review, no execution)
+
+`R` = current receipt/review, current-Vendor and Support checks in returns.service; `F` = canonical monetary ingestion and refund uniqueness; `J` = existing cancellation-job/attempt patterns, not a Return executor. Production occurrence is **UNKNOWN** for all scenarios.
+
+| # / scenario | Verified reuse | Missing boundary; consequence | Classification / clarification |
+| --- | --- | --- | --- |
+| 1 Entire Return accepted | R; F | No immutable quantity decision or Return-specific refund executor; acceptance cannot safely pay | Missing capability; mutation/amount required |
+| 2 Some products rejected | R reason/Support | Shared decision loses item separation; wrong units could be refunded | Missing capability; item representation |
+| 3 Same item 2 accepted, 1 rejected | I03A quantity when unambiguous | Scalar decision cannot express split/residual; overrefund risk | Missing capability; quantity ledger |
+| 4 Admin accepts rejected units | R Admin access | Original Vendor evidence and Admin review need separate lineage; duplicate refund risk | Missing capability; Admin amendment rule undecided |
+| 5 Duplicate confirmation | R record ID; F refund uniqueness | No immutable decision claim/response contract; duplicate external submission possible | Potential risk; duplicate response undecided |
+| 6 Backend restart | J lease/retry pattern | No Return refund job/attempt; accepted work may be lost | Missing capability; durable execution |
+| 7 Shopify receives request, local timeout | J pattern; F canonical read | No Return uncertain-outcome reconciliation; blind retry could double refund | Potential risk; store retry behavior UNKNOWN |
+| 8 Shopify rejects request | R record; F rejects noncanonical money | No Return attempt error state/recovery; accepted units may remain unpaid | Missing capability; error handling UNKNOWN |
+| 9 Shopify completes before response | F transaction gate | Correlation to exact decision required before retry | Potential risk; attribution UNKNOWN |
+| 10 External Admin refund first | F canonical ingestion | Must reread refundable quantity/ownership; duplicate payment risk | Potential risk; external ordering UNKNOWN |
+| 11 Late/out-of-order refund webhook | I02A/I02C; F idempotency | Decision-to-refund attribution and monotonic quantity absent | Potential risk; association design |
+| 12 Concurrent quantities | R prechecks; F refund identity | No per-item claim/quantity lock; total may exceed refundable | Potential risk; PostgreSQL/Shopify proof |
+| 13 Support-ticket race | R active-ticket check | Precheck and decision update not one guarded atomic boundary | Potential risk; write-time lock/recheck |
+| 14 Settlement pending/approved/paid | F adjustments and paid-Vendor debt | FIN-RISK-001 partial hold interaction needs proof; no second Finance writer | Potential risk; Finance regressions |
+| 15 Historical shared decision | K07; stored fields | Actor/quantity unknown; replay fabricates authority/payment | Owner forbids replay; presentation undecided |
+| 16 Missing item ID/quantity | I03A complete-only read | No safe selected-quantity mutation; preserve evidence and fail closed | Missing capability; canonical recovery |
+
+### Minimum safe implementation sequence (proposal, not authorization)
+
+1. Decide and prove durable per-ReturnLineItem/quantity representation, actor lineage, old-record compatibility and immutable Vendor write boundary. Current scalar fields cannot satisfy K02/K04.
+2. Add scoped API/Detail confirmation and Admin rejected-quantity review with K01/K05/current-Vendor checks; test double-submit, Support and reassignment races on disposable PostgreSQL before external execution.
+3. Design Return-specific durable execution/attempt reconciliation, canonical pre-submit quantity/money checks and uncertain-outcome handling. Keep canonical refund ingestion the only Finance writer; prove partial settlement/debt behavior.
+4. After store-specific Shopify scopes, partial processing, disposition, closure, association and retry questions are resolved, activate automatic accepted-quantity submission with controlled verification and connected Finance/Support/UI regressions. Shipping entitlement and panel removal stay separate.
+
+**Open owner/technical decisions:** item/decision representation; Admin amendment and duplicate-confirmation semantics; historical presentation; rejected-product physical handling and Product Panel restocking; Shopify processing/removal/closure sequence and uncertain outcomes; exact Return-specific Finance association in repeated Returns. This review chooses no mutation, retry schedule, notification or inventory rule. No tests, CI, provider calls or production queries were run.

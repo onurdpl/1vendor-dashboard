@@ -778,3 +778,36 @@ The [Admin GraphQL 2026-01 ReturnLineItem](https://shopify.dev/docs/api/admin-gr
 The application's Return detail read now requests `quantity` only for configured `2026-01`; the repository default remains `2024-01` and the currently deployed API version is **UNKNOWN**. Its first 20 Return line items are treated as complete for item-evidence storage only when Shopify explicitly reports `hasNextPage: false`. Fallback reverse-fulfillment identities have no authoritative ReturnLineItem ID or requested quantity. A complete canonical read with one ReturnLineItem per existing local Return record can store those two exact values. If multiple ReturnLineItem IDs map to one local record, the scalar fields remain null for a new record; no arbitrary item is chosen. A persisted conflicting identity causes ingestion to need attention. This does not resolve the existing local-record cardinality limit or establish native customer-account behavior from mocked fixtures.
 
 Historical missing item identity and quantity remain unknown; purchased, allocation and refunded quantities are not substitutes. No backfill, refund decision, return-shipping entitlement or Shopify mutation is part of I03A.
+
+## P05-I03C — approved automation versus Shopify 2026-01 contract (2026-12-04)
+
+**Owner policy, not deployed behavior:** K01–K07 in `docs/UI_REDESIGN_PROGRESS.md`
+supersede mandatory manual Admin approval/refund for newly submitted accepted
+Return quantities. Receipt alone is not acceptance or refund. Existing historical
+decisions are neither attributed to an actor nor replayed into automatic refunds.
+
+**Official schema verified:** [returnProcess](https://shopify.dev/docs/api/admin-graphql/2026-01/mutations/returnProcess)
+accepts selected ReturnLineItem IDs and quantities, confirms processing and
+disposition, and permits optional refund financial transfers. [ReturnLineItem](https://shopify.dev/docs/api/admin-graphql/2026-01/objects/ReturnLineItem)
+separately exposes `quantity`, `processableQuantity`, `processedQuantity`,
+`refundableQuantity` and `refundedQuantity`. The [2026-01 Return object](https://shopify.dev/docs/api/admin-graphql/2026-01/objects/Return)
+describes `removeFromReturn` with selected item IDs and quantities and
+`returnClose` as a separate completion mutation. Removal is not documented as
+a native rejection decision or reason. [Refund](https://shopify.dev/docs/api/admin-graphql/2026-01/objects/Refund)
+has nullable `return`; [RefundLineItem](https://shopify.dev/docs/api/admin-graphql/2026-01/objects/RefundLineItem)
+links to the original order LineItem, so neither field alone guarantees exact
+ReturnLineItem attribution in ambiguous cases. A Refund object alone does not
+prove a successful monetary transaction; the existing canonical transaction
+gate remains authoritative. The [2026-01 disposition input](https://shopify.dev/docs/api/admin-graphql/2026-01/input-objects/ReverseFulfillmentOrderDisposeInput)
+references the [ReverseFulfillmentOrderDispositionType enum](https://shopify.dev/docs/api/admin-graphql/2026-01/enums/ReverseFulfillmentOrderDispositionType),
+which includes `NOT_RESTOCKED`. This verifies schema support, not correct
+inventory treatment for our store.
+
+**Operational UNKNOWNs:** repeated partial processing in this store; safe
+removal of rejected residual quantities; Return-to-RefundLineItem attribution;
+timeout recovery and retry; atomicity of processing, disposition and money;
+automatic closure for partial or not-restocked Returns; exact closure/removal
+sequence; Product Panel inventory treatment; rejected-product physical handling;
+and live mutation scopes/permissions. The available schema does not select
+`returnProcess`, `removeFromReturn` or `returnClose` as the execution strategy.
+No live Shopify mutation or store-specific verification occurred in I03C.

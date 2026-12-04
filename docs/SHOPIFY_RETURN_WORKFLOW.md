@@ -1,5 +1,13 @@
 # Shopify Customer Return Workflow Plan
 
+**2026-12-04 supersession notice:** The historical manual refund and Admin
+inspection wording below is superseded by P05-I03C in
+`docs/UI_REDESIGN_PROGRESS.md`: newly confirmed accepted item quantities are
+approved and submitted for eligible automatic Shopify refund; Admin reviews
+Vendor-rejected quantities. This document remains historical planning, not
+runtime authority. A request or label creation alone still does not trigger a
+refund. Exact Shopify execution and closure sequencing remain unresolved.
+
 This document is planning-only. It defines how customer-initiated Shopify return requests should enter the marketplace return workflow. It does not authorize runtime implementation by itself.
 
 Sources reviewed:
