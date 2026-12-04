@@ -8,17 +8,17 @@
   },
   "schema": {
     "path": "../schema.prisma",
-    "sha256": "d2983d5a9319fdd121b7839a604996ca189f2871bbc7340ee713160fae4fdddc"
+    "sha256": "ad00d75a7567f5501bd01e195111f7b40fd24bd63080a002ec7f3052e7b9e845"
   },
   "snapshot": {
     "path": "current-schema.pg18.sql",
-    "sha256": "788b20e75e6cd3bbcd185e613ee117ee234945ff8634afe9bfcc93bc07fa806f"
+    "sha256": "0502c36957385d8fdf9316d1602c108ca25233e0dda31d4c77a10605664f07ed"
   },
   "catalog": {
-    "sha256": "04e14df49f0a75beff2be366d031f16944b65eac48b9f3ffa01eab33fb023217"
+    "sha256": "6a7169cd0ff462ae94ecc1b0d59b228789a62ac13066a7debc25288aa2ec4089"
   },
-  "migrationCutoff": "20261203120000_add_return_item_evidence",
-  "baselineMigrationFilesSha256": "46746a8b1bf5862ee4878a5c3522d6fbed415933e69e3274387134469004eb05",
+  "migrationCutoff": "20261204120000_add_return_decision_persistence",
+  "baselineMigrationFilesSha256": "61eb7148315b1e829b6c9aab8fd99466d1f19bf9358d53aa7e24a46b083eb99e",
   "baselineMigrations": [
     "20260511081144_init",
     "20260511081846_seed_identity_fields",
@@ -157,6 +157,7 @@
     "20261120120000_add_return_closure_evidence",
     "20261129120000_activate_nullable_shipping_provider",
     "20261130180000_vendor_scoped_shipment_execution_identity",
-    "20261203120000_add_return_item_evidence"
+    "20261203120000_add_return_item_evidence",
+    "20261204120000_add_return_decision_persistence"
   ]
 }

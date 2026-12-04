@@ -397,6 +397,16 @@ CREATE TYPE public."RefundTerminalEvidenceReviewStatus" AS ENUM (
 
 
 --
+-- Name: ReturnQuantityDecision; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public."ReturnQuantityDecision" AS ENUM (
+    'ACCEPTED',
+    'REJECTED'
+);
+
+
+--
 -- Name: SettlementApprovalLineType; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -849,6 +859,35 @@ $$;
 
 
 --
+-- Name: guard_return_item_evidence_rewrite(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.guard_return_item_evidence_rewrite() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF EXISTS (SELECT 1 FROM "ReturnDecisionLine" WHERE "returnItemEvidenceId" = OLD."id") THEN
+      RAISE EXCEPTION 'Decided Return item evidence cannot be deleted';
+    END IF;
+    RETURN OLD;
+  END IF;
+  IF NEW."id" IS DISTINCT FROM OLD."id"
+    OR NEW."returnRecordId" IS DISTINCT FROM OLD."returnRecordId"
+    OR NEW."sourceShopifyReturnLineItemGid" IS DISTINCT FROM OLD."sourceShopifyReturnLineItemGid"
+    OR NEW."sourceShopifyLineItemId" IS DISTINCT FROM OLD."sourceShopifyLineItemId" THEN
+    RAISE EXCEPTION 'Return item identity is immutable';
+  END IF;
+  IF EXISTS (SELECT 1 FROM "ReturnDecisionLine" WHERE "returnItemEvidenceId" = OLD."id")
+    AND NEW."requestedQuantity" IS DISTINCT FROM OLD."requestedQuantity" THEN
+    RAISE EXCEPTION 'Decided Return item quantity is immutable';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: payout_failure_resolution_immutable(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1021,6 +1060,19 @@ BEGIN
     RAISE EXCEPTION 'Settlement DRAFT creation origin is immutable';
   END IF;
   RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: reject_return_decision_rewrite(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.reject_return_decision_rewrite() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'Confirmed Return decision evidence is immutable';
 END;
 $$;
 
@@ -2369,6 +2421,56 @@ CREATE SEQUENCE public."ReturnClosureObservationVersion"
     NO MINVALUE
     NO MAXVALUE
     CACHE 1;
+
+
+--
+-- Name: ReturnDecisionLine; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ReturnDecisionLine" (
+    id text NOT NULL,
+    "returnRecordId" text NOT NULL,
+    "submissionId" text NOT NULL,
+    "returnItemEvidenceId" text NOT NULL,
+    decision public."ReturnQuantityDecision" NOT NULL,
+    quantity integer NOT NULL,
+    reason text,
+    "vendorRejectionDecisionLineId" text,
+    "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT "ReturnDecisionLine_quantity_check" CHECK ((quantity > 0))
+);
+
+
+--
+-- Name: ReturnDecisionSubmission; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ReturnDecisionSubmission" (
+    id text NOT NULL,
+    "returnRecordId" text NOT NULL,
+    "submissionKey" text NOT NULL,
+    "actorUserId" text NOT NULL,
+    "actorRole" public."UserRole" NOT NULL,
+    "actorVendorId" text,
+    "confirmedAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT "ReturnDecisionSubmission_key_check" CHECK ((length(btrim("submissionKey")) > 0)),
+    CONSTRAINT "ReturnDecisionSubmission_role_check" CHECK (((("actorRole" = 'ADMIN'::public."UserRole") AND ("actorVendorId" IS NULL)) OR (("actorRole" = 'VENDOR'::public."UserRole") AND ("actorVendorId" IS NOT NULL))))
+);
+
+
+--
+-- Name: ReturnItemEvidence; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ReturnItemEvidence" (
+    id text NOT NULL,
+    "returnRecordId" text NOT NULL,
+    "sourceShopifyReturnLineItemGid" text NOT NULL,
+    "sourceShopifyLineItemId" text NOT NULL,
+    "requestedQuantity" integer NOT NULL,
+    "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT "ReturnItemEvidence_requestedQuantity_check" CHECK (("requestedQuantity" > 0))
+);
 
 
 --
@@ -3752,6 +3854,30 @@ ALTER TABLE ONLY public."RefundTerminalEvidenceReviewEvent"
 
 ALTER TABLE ONLY public."RefundTerminalEvidenceReview"
     ADD CONSTRAINT "RefundTerminalEvidenceReview_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ReturnDecisionLine ReturnDecisionLine_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnDecisionLine"
+    ADD CONSTRAINT "ReturnDecisionLine_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ReturnDecisionSubmission ReturnDecisionSubmission_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnDecisionSubmission"
+    ADD CONSTRAINT "ReturnDecisionSubmission_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ReturnItemEvidence ReturnItemEvidence_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnItemEvidence"
+    ADD CONSTRAINT "ReturnItemEvidence_pkey" PRIMARY KEY (id);
 
 
 --
@@ -5248,6 +5374,76 @@ CREATE INDEX "RefundTerminalEvidenceReview_vendorAllocationId_idx" ON public."Re
 
 
 --
+-- Name: ReturnDecisionLine_id_returnItemEvidenceId_returnRecordId_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ReturnDecisionLine_id_returnItemEvidenceId_returnRecordId_key" ON public."ReturnDecisionLine" USING btree (id, "returnItemEvidenceId", "returnRecordId");
+
+
+--
+-- Name: ReturnDecisionLine_returnItemEvidenceId_returnRecordId_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ReturnDecisionLine_returnItemEvidenceId_returnRecordId_idx" ON public."ReturnDecisionLine" USING btree ("returnItemEvidenceId", "returnRecordId");
+
+
+--
+-- Name: ReturnDecisionLine_submissionId_returnRecordId_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ReturnDecisionLine_submissionId_returnRecordId_idx" ON public."ReturnDecisionLine" USING btree ("submissionId", "returnRecordId");
+
+
+--
+-- Name: ReturnDecisionSubmission_actorUserId_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ReturnDecisionSubmission_actorUserId_idx" ON public."ReturnDecisionSubmission" USING btree ("actorUserId");
+
+
+--
+-- Name: ReturnDecisionSubmission_id_returnRecordId_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ReturnDecisionSubmission_id_returnRecordId_key" ON public."ReturnDecisionSubmission" USING btree (id, "returnRecordId");
+
+
+--
+-- Name: ReturnDecisionSubmission_returnRecordId_submissionKey_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ReturnDecisionSubmission_returnRecordId_submissionKey_key" ON public."ReturnDecisionSubmission" USING btree ("returnRecordId", "submissionKey");
+
+
+--
+-- Name: ReturnItemEvidence_id_returnRecordId_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ReturnItemEvidence_id_returnRecordId_key" ON public."ReturnItemEvidence" USING btree (id, "returnRecordId");
+
+
+--
+-- Name: ReturnItemEvidence_returnRecordId_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ReturnItemEvidence_returnRecordId_idx" ON public."ReturnItemEvidence" USING btree ("returnRecordId");
+
+
+--
+-- Name: ReturnItemEvidence_sourceShopifyReturnLineItemGid_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ReturnItemEvidence_sourceShopifyReturnLineItemGid_key" ON public."ReturnItemEvidence" USING btree ("sourceShopifyReturnLineItemGid");
+
+
+--
+-- Name: ReturnRecord_id_sourceShopifyLineItemId_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ReturnRecord_id_sourceShopifyLineItemId_key" ON public."ReturnRecord" USING btree (id, "sourceShopifyLineItemId");
+
+
+--
 -- Name: ReturnRecord_ownerVendorId_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6389,6 +6585,27 @@ CREATE TRIGGER "PayoutR1ReviewCancellationAttestation_immutable" BEFORE DELETE O
 
 
 --
+-- Name: ReturnDecisionLine ReturnDecisionLine_no_rewrite; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "ReturnDecisionLine_no_rewrite" BEFORE DELETE OR UPDATE ON public."ReturnDecisionLine" FOR EACH ROW EXECUTE FUNCTION public.reject_return_decision_rewrite();
+
+
+--
+-- Name: ReturnDecisionSubmission ReturnDecisionSubmission_no_rewrite; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "ReturnDecisionSubmission_no_rewrite" BEFORE DELETE OR UPDATE ON public."ReturnDecisionSubmission" FOR EACH ROW EXECUTE FUNCTION public.reject_return_decision_rewrite();
+
+
+--
+-- Name: ReturnItemEvidence ReturnItemEvidence_identity_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "ReturnItemEvidence_identity_guard" BEFORE DELETE OR UPDATE ON public."ReturnItemEvidence" FOR EACH ROW EXECUTE FUNCTION public.guard_return_item_evidence_rewrite();
+
+
+--
 -- Name: SettlementApproval SettlementApproval_creationOrigin_immutable; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7504,6 +7721,62 @@ ALTER TABLE ONLY public."RefundTerminalEvidenceReview"
 
 ALTER TABLE ONLY public."RefundTerminalEvidenceReview"
     ADD CONSTRAINT "RefundTerminalEvidenceReview_vendorAllocationId_fkey" FOREIGN KEY ("vendorAllocationId") REFERENCES public."VendorAllocation"(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: ReturnDecisionLine ReturnDecisionLine_returnItemEvidenceId_returnRecordId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnDecisionLine"
+    ADD CONSTRAINT "ReturnDecisionLine_returnItemEvidenceId_returnRecordId_fkey" FOREIGN KEY ("returnItemEvidenceId", "returnRecordId") REFERENCES public."ReturnItemEvidence"(id, "returnRecordId") ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: ReturnDecisionLine ReturnDecisionLine_submissionId_returnRecordId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnDecisionLine"
+    ADD CONSTRAINT "ReturnDecisionLine_submissionId_returnRecordId_fkey" FOREIGN KEY ("submissionId", "returnRecordId") REFERENCES public."ReturnDecisionSubmission"(id, "returnRecordId") ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: ReturnDecisionLine ReturnDecisionLine_vendorRejectionDecisionLineId_returnIte_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnDecisionLine"
+    ADD CONSTRAINT "ReturnDecisionLine_vendorRejectionDecisionLineId_returnIte_fkey" FOREIGN KEY ("vendorRejectionDecisionLineId", "returnItemEvidenceId", "returnRecordId") REFERENCES public."ReturnDecisionLine"(id, "returnItemEvidenceId", "returnRecordId") ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: ReturnDecisionSubmission ReturnDecisionSubmission_actorUserId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnDecisionSubmission"
+    ADD CONSTRAINT "ReturnDecisionSubmission_actorUserId_fkey" FOREIGN KEY ("actorUserId") REFERENCES public."User"(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: ReturnDecisionSubmission ReturnDecisionSubmission_actorVendorId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnDecisionSubmission"
+    ADD CONSTRAINT "ReturnDecisionSubmission_actorVendorId_fkey" FOREIGN KEY ("actorVendorId") REFERENCES public."Vendor"(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: ReturnDecisionSubmission ReturnDecisionSubmission_returnRecordId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnDecisionSubmission"
+    ADD CONSTRAINT "ReturnDecisionSubmission_returnRecordId_fkey" FOREIGN KEY ("returnRecordId") REFERENCES public."ReturnRecord"(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: ReturnItemEvidence ReturnItemEvidence_returnRecordId_sourceShopifyLineItemId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnItemEvidence"
+    ADD CONSTRAINT "ReturnItemEvidence_returnRecordId_sourceShopifyLineItemId_fkey" FOREIGN KEY ("returnRecordId", "sourceShopifyLineItemId") REFERENCES public."ReturnRecord"(id, "sourceShopifyLineItemId") ON UPDATE CASCADE ON DELETE RESTRICT;
 
 
 --

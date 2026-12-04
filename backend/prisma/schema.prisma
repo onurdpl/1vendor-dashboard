@@ -14,6 +14,11 @@ enum UserRole {
   FINANCE
 }
 
+enum ReturnQuantityDecision {
+  ACCEPTED
+  REJECTED
+}
+
 enum AllocationStatus {
   ACTIVE
   VENDOR_BLOCKED
@@ -468,6 +473,7 @@ model User {
   r1CashlessCompletions                  PayoutR1CashlessCompletion[]
   passwordResetsAsActor                  VendorPasswordResetAudit[] @relation("passwordResetActor")
   passwordResetsAsTarget                 VendorPasswordResetAudit[] @relation("passwordResetTarget")
+  returnDecisionSubmissions              ReturnDecisionSubmission[]
 }
 
 model Vendor {
@@ -481,6 +487,7 @@ model Vendor {
   updatedAt                    DateTime                      @updatedAt
   users                        UserVendorAccess[]
   passwordResetAudits          VendorPasswordResetAudit[]
+  returnDecisionSubmissions    ReturnDecisionSubmission[]
   originalAllocations          VendorAllocation[]            @relation("originalVendor")
   assignedAllocations          VendorAllocation[]            @relation("assignedVendor")
   financeEntries               FinanceLedgerEntry[]
@@ -1395,11 +1402,66 @@ model ReturnRecord {
   vendorAllocation         VendorAllocation @relation(fields: [vendorAllocationId], references: [id], onDelete: Cascade)
   ownerVendor              Vendor?          @relation("returnOwnerVendor", fields: [ownerVendorId], references: [id], onDelete: SetNull)
   operationalJobs          OperationalJob[]
+  itemEvidence             ReturnItemEvidence[]
+  decisionSubmissions      ReturnDecisionSubmission[]
 
   @@index([sourceShopifyReturnGid])
   @@index([sourceShopifyReturnId])
   @@index([ownerVendorId])
   @@index([vendorAllocationId, createdAt])
+  @@unique([id, sourceShopifyLineItemId])
+}
+
+model ReturnItemEvidence {
+  id                             String @id @default(cuid())
+  returnRecordId                 String
+  sourceShopifyReturnLineItemGid String @unique
+  sourceShopifyLineItemId        String
+  requestedQuantity             Int
+  createdAt                     DateTime @default(now())
+  returnRecord                   ReturnRecord @relation(fields: [returnRecordId, sourceShopifyLineItemId], references: [id, sourceShopifyLineItemId], onDelete: Restrict)
+  decisionLines                  ReturnDecisionLine[]
+
+  @@unique([id, returnRecordId])
+  @@index([returnRecordId])
+}
+
+model ReturnDecisionSubmission {
+  id             String @id @default(cuid())
+  returnRecordId String
+  submissionKey  String
+  actorUserId    String
+  actorRole      UserRole
+  actorVendorId  String?
+  confirmedAt    DateTime @default(now())
+  returnRecord   ReturnRecord @relation(fields: [returnRecordId], references: [id], onDelete: Restrict)
+  actorUser      User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  actorVendor    Vendor? @relation(fields: [actorVendorId], references: [id], onDelete: Restrict)
+  decisionLines  ReturnDecisionLine[]
+
+  @@unique([returnRecordId, submissionKey])
+  @@unique([id, returnRecordId])
+  @@index([actorUserId])
+}
+
+model ReturnDecisionLine {
+  id                              String @id @default(cuid())
+  returnRecordId                  String
+  submissionId                    String
+  returnItemEvidenceId            String
+  decision                        ReturnQuantityDecision
+  quantity                        Int
+  reason                          String?
+  vendorRejectionDecisionLineId   String?
+  createdAt                       DateTime @default(now())
+  submission                      ReturnDecisionSubmission @relation(fields: [submissionId, returnRecordId], references: [id, returnRecordId], onDelete: Restrict)
+  returnItemEvidence              ReturnItemEvidence @relation(fields: [returnItemEvidenceId, returnRecordId], references: [id, returnRecordId], onDelete: Restrict)
+  vendorRejectionDecisionLine     ReturnDecisionLine? @relation("ReturnAdminReviewVendorRejection", fields: [vendorRejectionDecisionLineId, returnItemEvidenceId, returnRecordId], references: [id, returnItemEvidenceId, returnRecordId], onDelete: Restrict)
+  adminReviewLines                ReturnDecisionLine[] @relation("ReturnAdminReviewVendorRejection")
+
+  @@unique([id, returnItemEvidenceId, returnRecordId])
+  @@index([submissionId, returnRecordId])
+  @@index([returnItemEvidenceId, returnRecordId])
 }
 
 model RefundRecord {
