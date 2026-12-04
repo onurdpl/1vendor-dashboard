@@ -630,6 +630,31 @@ CREATE TYPE public."ShippingProvider" AS ENUM (
 
 
 --
+-- Name: ShopifyReturnCancellationAttemptState; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public."ShopifyReturnCancellationAttemptState" AS ENUM (
+    'PREPARED',
+    'SUBMITTING',
+    'CONFIRMED_CANCELLED',
+    'RECONCILIATION_REQUIRED',
+    'CONFIRMED_NOT_CANCELLED'
+);
+
+
+--
+-- Name: ShopifyReturnCancellationRequestOutcome; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public."ShopifyReturnCancellationRequestOutcome" AS ENUM (
+    'NOT_SUBMITTED',
+    'RESPONSE_CANCELLED',
+    'RESPONSE_REJECTED',
+    'UNKNOWN'
+);
+
+
+--
 -- Name: SopyoDeliveredSyncStatus; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -889,6 +914,37 @@ $$;
 
 
 --
+-- Name: guard_return_operation_control_identity(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.guard_return_operation_control_identity() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NEW."id" IS DISTINCT FROM OLD."id"
+    OR NEW."shopDomain" IS DISTINCT FROM OLD."shopDomain"
+    OR NEW."sourceShopifyReturnGid" IS DISTINCT FROM OLD."sourceShopifyReturnGid" THEN
+    RAISE EXCEPTION 'Shopify Return operation control identity is immutable';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: guard_return_physical_arrival_rewrite(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.guard_return_physical_arrival_rewrite() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'Recorded Return physical arrival evidence is immutable';
+END;
+$$;
+
+
+--
 -- Name: payout_failure_resolution_immutable(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1074,6 +1130,19 @@ CREATE FUNCTION public.reject_return_decision_rewrite() RETURNS trigger
     AS $$
 BEGIN
   RAISE EXCEPTION 'Confirmed Return decision evidence is immutable';
+END;
+$$;
+
+
+--
+-- Name: reject_return_operation_evidence_delete(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.reject_return_operation_evidence_delete() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'Return operation evidence cannot be deleted';
 END;
 $$;
 
@@ -2475,6 +2544,22 @@ CREATE TABLE public."ReturnItemEvidence" (
 
 
 --
+-- Name: ReturnPhysicalArrivalEvidence; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ReturnPhysicalArrivalEvidence" (
+    id text NOT NULL,
+    "returnRecordId" text NOT NULL,
+    "operationControlId" text NOT NULL,
+    "sourceShopifyReturnGid" text NOT NULL,
+    "cancellationAttemptId" text,
+    "recordedByUserId" text NOT NULL,
+    "arrivedAt" timestamp(3) without time zone NOT NULL,
+    "recordedAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
 -- Name: ReturnRecord; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2910,6 +2995,46 @@ CREATE TABLE public."ShopifyRefundLineItem" (
     subtotal numeric(10,2),
     "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     "updatedAt" timestamp(3) without time zone NOT NULL
+);
+
+
+--
+-- Name: ShopifyReturnCancellationAttempt; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ShopifyReturnCancellationAttempt" (
+    id text NOT NULL,
+    "operationControlId" text NOT NULL,
+    generation integer NOT NULL,
+    state public."ShopifyReturnCancellationAttemptState" NOT NULL,
+    "requestOutcome" public."ShopifyReturnCancellationRequestOutcome" DEFAULT 'NOT_SUBMITTED'::public."ShopifyReturnCancellationRequestOutcome" NOT NULL,
+    "preparedAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "submittingAt" timestamp(3) without time zone,
+    "resolvedAt" timestamp(3) without time zone,
+    "responseReceivedAt" timestamp(3) without time zone,
+    "responseStatus" text,
+    "lastObservedShopifyStatus" text,
+    "lastObservedAt" timestamp(3) without time zone,
+    "errorCode" text,
+    "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp(3) without time zone NOT NULL,
+    CONSTRAINT "ShopifyReturnCancellationAttempt_generation_check" CHECK ((generation > 0))
+);
+
+
+--
+-- Name: ShopifyReturnOperationControl; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ShopifyReturnOperationControl" (
+    id text NOT NULL,
+    "shopDomain" text NOT NULL,
+    "sourceShopifyReturnGid" text NOT NULL,
+    "lastObservedShopifyStatus" text,
+    "lastObservedAt" timestamp(3) without time zone,
+    "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp(3) without time zone NOT NULL,
+    CONSTRAINT "ShopifyReturnOperationControl_identity_check" CHECK ((("shopDomain" = lower(btrim("shopDomain"))) AND (length("shopDomain") > 0) AND ("sourceShopifyReturnGid" ~ '^gid://shopify/Return/[^[:space:]/]+$'::text)))
 );
 
 
@@ -3882,6 +4007,14 @@ ALTER TABLE ONLY public."ReturnItemEvidence"
 
 
 --
+-- Name: ReturnPhysicalArrivalEvidence ReturnPhysicalArrivalEvidence_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnPhysicalArrivalEvidence"
+    ADD CONSTRAINT "ReturnPhysicalArrivalEvidence_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: ReturnRecord ReturnRecord_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4015,6 +4148,22 @@ ALTER TABLE ONLY public."ShopifyRefundLineItem"
 
 ALTER TABLE ONLY public."ShopifyRefund"
     ADD CONSTRAINT "ShopifyRefund_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ShopifyReturnCancellationAttempt ShopifyReturnCancellationAttempt_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ShopifyReturnCancellationAttempt"
+    ADD CONSTRAINT "ShopifyReturnCancellationAttempt_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ShopifyReturnOperationControl ShopifyReturnOperationControl_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ShopifyReturnOperationControl"
+    ADD CONSTRAINT "ShopifyReturnOperationControl_pkey" PRIMARY KEY (id);
 
 
 --
@@ -5438,10 +5587,38 @@ CREATE UNIQUE INDEX "ReturnItemEvidence_sourceShopifyReturnLineItemGid_key" ON p
 
 
 --
+-- Name: ReturnPhysicalArrivalEvidence_operationControlId_recordedAt_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ReturnPhysicalArrivalEvidence_operationControlId_recordedAt_idx" ON public."ReturnPhysicalArrivalEvidence" USING btree ("operationControlId", "recordedAt");
+
+
+--
+-- Name: ReturnPhysicalArrivalEvidence_recordedByUserId_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ReturnPhysicalArrivalEvidence_recordedByUserId_idx" ON public."ReturnPhysicalArrivalEvidence" USING btree ("recordedByUserId");
+
+
+--
+-- Name: ReturnPhysicalArrivalEvidence_returnRecordId_recordedAt_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ReturnPhysicalArrivalEvidence_returnRecordId_recordedAt_idx" ON public."ReturnPhysicalArrivalEvidence" USING btree ("returnRecordId", "recordedAt");
+
+
+--
 -- Name: ReturnRecord_id_sourceShopifyLineItemId_key; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX "ReturnRecord_id_sourceShopifyLineItemId_key" ON public."ReturnRecord" USING btree (id, "sourceShopifyLineItemId");
+
+
+--
+-- Name: ReturnRecord_id_sourceShopifyReturnGid_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ReturnRecord_id_sourceShopifyReturnGid_key" ON public."ReturnRecord" USING btree (id, "sourceShopifyReturnGid");
 
 
 --
@@ -5897,6 +6074,48 @@ CREATE UNIQUE INDEX "ShopifyRefundLineItem_shopifyRefundId_sourceRefundLineItemI
 --
 
 CREATE UNIQUE INDEX "ShopifyRefund_sourceShopifyRefundId_key" ON public."ShopifyRefund" USING btree ("sourceShopifyRefundId");
+
+
+--
+-- Name: ShopifyReturnCancellationAttempt_id_operationControlId_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ShopifyReturnCancellationAttempt_id_operationControlId_key" ON public."ShopifyReturnCancellationAttempt" USING btree (id, "operationControlId");
+
+
+--
+-- Name: ShopifyReturnCancellationAttempt_one_unresolved_per_control_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ShopifyReturnCancellationAttempt_one_unresolved_per_control_key" ON public."ShopifyReturnCancellationAttempt" USING btree ("operationControlId") WHERE (state = ANY (ARRAY['PREPARED'::public."ShopifyReturnCancellationAttemptState", 'SUBMITTING'::public."ShopifyReturnCancellationAttemptState", 'RECONCILIATION_REQUIRED'::public."ShopifyReturnCancellationAttemptState"]));
+
+
+--
+-- Name: ShopifyReturnCancellationAttempt_operationControlId_created_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "ShopifyReturnCancellationAttempt_operationControlId_created_idx" ON public."ShopifyReturnCancellationAttempt" USING btree ("operationControlId", "createdAt");
+
+
+--
+-- Name: ShopifyReturnCancellationAttempt_operationControlId_generat_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ShopifyReturnCancellationAttempt_operationControlId_generat_key" ON public."ShopifyReturnCancellationAttempt" USING btree ("operationControlId", generation);
+
+
+--
+-- Name: ShopifyReturnOperationControl_id_sourceShopifyReturnGid_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ShopifyReturnOperationControl_id_sourceShopifyReturnGid_key" ON public."ShopifyReturnOperationControl" USING btree (id, "sourceShopifyReturnGid");
+
+
+--
+-- Name: ShopifyReturnOperationControl_shopDomain_sourceShopifyRetur_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "ShopifyReturnOperationControl_shopDomain_sourceShopifyRetur_key" ON public."ShopifyReturnOperationControl" USING btree ("shopDomain", "sourceShopifyReturnGid");
 
 
 --
@@ -6607,10 +6826,38 @@ CREATE TRIGGER "ReturnItemEvidence_identity_guard" BEFORE DELETE OR UPDATE ON pu
 
 
 --
+-- Name: ReturnPhysicalArrivalEvidence ReturnPhysicalArrivalEvidence_no_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "ReturnPhysicalArrivalEvidence_no_delete" BEFORE DELETE ON public."ReturnPhysicalArrivalEvidence" FOR EACH ROW EXECUTE FUNCTION public.reject_return_operation_evidence_delete();
+
+
+--
+-- Name: ReturnPhysicalArrivalEvidence ReturnPhysicalArrivalEvidence_no_rewrite; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "ReturnPhysicalArrivalEvidence_no_rewrite" BEFORE UPDATE ON public."ReturnPhysicalArrivalEvidence" FOR EACH ROW EXECUTE FUNCTION public.guard_return_physical_arrival_rewrite();
+
+
+--
 -- Name: SettlementApproval SettlementApproval_creationOrigin_immutable; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER "SettlementApproval_creationOrigin_immutable" BEFORE UPDATE ON public."SettlementApproval" FOR EACH ROW EXECUTE FUNCTION public."protectSettlementDraftCreationOrigin"();
+
+
+--
+-- Name: ShopifyReturnCancellationAttempt ShopifyReturnCancellationAttempt_no_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "ShopifyReturnCancellationAttempt_no_delete" BEFORE DELETE ON public."ShopifyReturnCancellationAttempt" FOR EACH ROW EXECUTE FUNCTION public.reject_return_operation_evidence_delete();
+
+
+--
+-- Name: ShopifyReturnOperationControl ShopifyReturnOperationControl_identity_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "ShopifyReturnOperationControl_identity_guard" BEFORE UPDATE ON public."ShopifyReturnOperationControl" FOR EACH ROW EXECUTE FUNCTION public.guard_return_operation_control_identity();
 
 
 --
@@ -7781,6 +8028,38 @@ ALTER TABLE ONLY public."ReturnItemEvidence"
 
 
 --
+-- Name: ReturnPhysicalArrivalEvidence ReturnPhysicalArrivalEvidence_cancellationAttemptId_operat_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnPhysicalArrivalEvidence"
+    ADD CONSTRAINT "ReturnPhysicalArrivalEvidence_cancellationAttemptId_operat_fkey" FOREIGN KEY ("cancellationAttemptId", "operationControlId") REFERENCES public."ShopifyReturnCancellationAttempt"(id, "operationControlId") ON UPDATE RESTRICT ON DELETE RESTRICT;
+
+
+--
+-- Name: ReturnPhysicalArrivalEvidence ReturnPhysicalArrivalEvidence_operationControlId_sourceSho_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnPhysicalArrivalEvidence"
+    ADD CONSTRAINT "ReturnPhysicalArrivalEvidence_operationControlId_sourceSho_fkey" FOREIGN KEY ("operationControlId", "sourceShopifyReturnGid") REFERENCES public."ShopifyReturnOperationControl"(id, "sourceShopifyReturnGid") ON UPDATE RESTRICT ON DELETE RESTRICT;
+
+
+--
+-- Name: ReturnPhysicalArrivalEvidence ReturnPhysicalArrivalEvidence_recordedByUserId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnPhysicalArrivalEvidence"
+    ADD CONSTRAINT "ReturnPhysicalArrivalEvidence_recordedByUserId_fkey" FOREIGN KEY ("recordedByUserId") REFERENCES public."User"(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: ReturnPhysicalArrivalEvidence ReturnPhysicalArrivalEvidence_returnRecordId_sourceShopify_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ReturnPhysicalArrivalEvidence"
+    ADD CONSTRAINT "ReturnPhysicalArrivalEvidence_returnRecordId_sourceShopify_fkey" FOREIGN KEY ("returnRecordId", "sourceShopifyReturnGid") REFERENCES public."ReturnRecord"(id, "sourceShopifyReturnGid") ON UPDATE RESTRICT ON DELETE RESTRICT;
+
+
+--
 -- Name: ReturnRecord ReturnRecord_ownerVendorId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8050,6 +8329,14 @@ ALTER TABLE ONLY public."ShopifyRefundLineItem"
 
 ALTER TABLE ONLY public."ShopifyRefund"
     ADD CONSTRAINT "ShopifyRefund_shopifyOrderId_fkey" FOREIGN KEY ("shopifyOrderId") REFERENCES public."ShopifyOrder"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: ShopifyReturnCancellationAttempt ShopifyReturnCancellationAttempt_operationControlId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ShopifyReturnCancellationAttempt"
+    ADD CONSTRAINT "ShopifyReturnCancellationAttempt_operationControlId_fkey" FOREIGN KEY ("operationControlId") REFERENCES public."ShopifyReturnOperationControl"(id) ON UPDATE CASCADE ON DELETE RESTRICT;
 
 
 --

@@ -19,6 +19,21 @@ enum ReturnQuantityDecision {
   REJECTED
 }
 
+enum ShopifyReturnCancellationAttemptState {
+  PREPARED
+  SUBMITTING
+  CONFIRMED_CANCELLED
+  RECONCILIATION_REQUIRED
+  CONFIRMED_NOT_CANCELLED
+}
+
+enum ShopifyReturnCancellationRequestOutcome {
+  NOT_SUBMITTED
+  RESPONSE_CANCELLED
+  RESPONSE_REJECTED
+  UNKNOWN
+}
+
 enum AllocationStatus {
   ACTIVE
   VENDOR_BLOCKED
@@ -474,6 +489,7 @@ model User {
   passwordResetsAsActor                  VendorPasswordResetAudit[] @relation("passwordResetActor")
   passwordResetsAsTarget                 VendorPasswordResetAudit[] @relation("passwordResetTarget")
   returnDecisionSubmissions              ReturnDecisionSubmission[]
+  returnPhysicalArrivals                  ReturnPhysicalArrivalEvidence[]
 }
 
 model Vendor {
@@ -1404,12 +1420,72 @@ model ReturnRecord {
   operationalJobs          OperationalJob[]
   itemEvidence             ReturnItemEvidence[]
   decisionSubmissions      ReturnDecisionSubmission[]
+  physicalArrivals         ReturnPhysicalArrivalEvidence[]
 
   @@index([sourceShopifyReturnGid])
   @@index([sourceShopifyReturnId])
   @@index([ownerVendorId])
   @@index([vendorAllocationId, createdAt])
   @@unique([id, sourceShopifyLineItemId])
+  @@unique([id, sourceShopifyReturnGid])
+}
+
+model ShopifyReturnOperationControl {
+  id                         String @id @default(cuid())
+  shopDomain                 String
+  sourceShopifyReturnGid     String
+  lastObservedShopifyStatus  String?
+  lastObservedAt             DateTime?
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+  attempts                   ShopifyReturnCancellationAttempt[]
+  physicalArrivals           ReturnPhysicalArrivalEvidence[]
+
+  @@unique([shopDomain, sourceShopifyReturnGid])
+  @@unique([id, sourceShopifyReturnGid])
+}
+
+model ShopifyReturnCancellationAttempt {
+  id                        String @id @default(cuid())
+  operationControlId        String
+  generation                Int
+  state                     ShopifyReturnCancellationAttemptState
+  requestOutcome            ShopifyReturnCancellationRequestOutcome @default(NOT_SUBMITTED)
+  preparedAt                DateTime @default(now())
+  submittingAt              DateTime?
+  resolvedAt                DateTime?
+  responseReceivedAt        DateTime?
+  responseStatus            String?
+  lastObservedShopifyStatus String?
+  lastObservedAt            DateTime?
+  errorCode                 String?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+  operationControl          ShopifyReturnOperationControl @relation(fields: [operationControlId], references: [id], onDelete: Restrict)
+  physicalArrivals          ReturnPhysicalArrivalEvidence[]
+
+  @@unique([operationControlId, generation])
+  @@unique([id, operationControlId])
+  @@index([operationControlId, createdAt])
+}
+
+model ReturnPhysicalArrivalEvidence {
+  id                        String @id @default(cuid())
+  returnRecordId            String
+  operationControlId        String
+  sourceShopifyReturnGid    String
+  cancellationAttemptId     String?
+  recordedByUserId          String
+  arrivedAt                 DateTime
+  recordedAt                DateTime @default(now())
+  returnRecord              ReturnRecord @relation(fields: [returnRecordId, sourceShopifyReturnGid], references: [id, sourceShopifyReturnGid], onDelete: Restrict, onUpdate: Restrict)
+  operationControl          ShopifyReturnOperationControl @relation(fields: [operationControlId, sourceShopifyReturnGid], references: [id, sourceShopifyReturnGid], onDelete: Restrict, onUpdate: Restrict)
+  cancellationAttempt       ShopifyReturnCancellationAttempt? @relation(fields: [cancellationAttemptId, operationControlId], references: [id, operationControlId], onDelete: Restrict, onUpdate: Restrict)
+  recordedBy                User @relation(fields: [recordedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([returnRecordId, recordedAt])
+  @@index([operationControlId, recordedAt])
+  @@index([recordedByUserId])
 }
 
 model ReturnItemEvidence {
