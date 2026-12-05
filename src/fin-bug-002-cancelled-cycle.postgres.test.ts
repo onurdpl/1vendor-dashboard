@@ -2462,4 +2462,130 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     expect(await db.settlementApproval.count({ where: { vendorId: f.vendorId } })).toBe(1);
     expect(await db.payoutBatch.count({ where: { vendorId: f.vendorId } })).toBe(0);
   });
+
+  // V03A-01: use the existing real refund/Finance fixture as the base for
+  // an exact-item Return decision in the same disposable database.
+  async function combinedReturnFixture() {
+    const f = await cancelledFixture();
+    const orderId = f.allocationId.replace(/-allocation$/, '-order');
+    const order = await db.shopifyOrder.findUniqueOrThrow({ where: { id: orderId } });
+    const lineId = `${f.allocationId}-line`;
+    await db.shopifyOrderLineItem.create({ data: {
+      id: lineId, shopifyOrderId: orderId, sourceLineItemId: lineId,
+      sku: `${f.allocationId}-sku`, quantity: 2, unitPrice: '100.00',
+    } });
+    await db.vendorAllocationLineItem.create({ data: {
+      vendorAllocationId: f.allocationId, shopifyLineItemId: lineId, quantity: 2, lineAmount: '200.00',
+    } });
+    const returnRecordId = `${f.allocationId}-return`;
+    const returnGid = `gid://shopify/Return/${returnRecordId}`;
+    const itemGid = `gid://shopify/ReturnLineItem/${returnRecordId}`;
+    const actorUserId = `${f.vendorId}-decision-actor`;
+    await db.user.create({ data: {
+      id: actorUserId, email: `${actorUserId}@example.invalid`, name: 'Synthetic decision actor',
+      role: 'VENDOR', passwordHash: 'synthetic',
+    } });
+    await db.userVendorAccess.create({ data: { userId: actorUserId, vendorId: f.vendorId } });
+    await db.returnRecord.create({ data: {
+      id: returnRecordId, vendorAllocationId: f.allocationId,
+      sourceShopifyOrderId: order.sourceShopifyOrderId,
+      sourceShopifyOrderNumber: order.sourceShopifyOrderNumber,
+      sourceShopifyReturnId: returnRecordId, sourceShopifyReturnGid: returnGid,
+      sourceShopifyLineItemId: lineId, status: 'requested',
+      returnRequestSource: 'shopify_return_request', vendorReceivedAt: new Date(),
+    } });
+    const item = await db.returnItemEvidence.create({ data: {
+      returnRecordId, sourceShopifyReturnLineItemGid: itemGid,
+      sourceShopifyLineItemId: lineId, requestedQuantity: 1,
+    } });
+    const { confirmReturnDecisionEvidence } = await import('../backend/src/modules/returns/return-decision-evidence.service.js');
+    const decide = (submissionKey: string) => confirmReturnDecisionEvidence({
+      returnRecordId, submissionKey, actor: { userId: actorUserId, role: 'vendor', vendorId: f.vendorId },
+      lines: [{ returnItemEvidenceId: item.id, decision: 'ACCEPTED', quantity: 1 }],
+    });
+    return { f, returnRecordId, item, decide };
+  }
+
+  async function holdTestAdvisoryLock(key: number) {
+    let release!: () => void;
+    let acquired!: (pid: number) => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const ready = new Promise<number>((resolve) => { acquired = resolve; });
+    const holding = db.$transaction(async (tx) => {
+      const [row] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${key})::text`;
+      acquired(row.pid);
+      await gate;
+    }, { timeout: 10_000 });
+    const pid = await ready;
+    return { pid, release: async () => { release(); await holding; } };
+  }
+
+  async function waitForBarrier(pid: number) {
+    await vi.waitFor(async () => {
+      const [row] = await db.$queryRaw<Array<{ blocked: boolean }>>`
+        SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))) AS blocked
+      `;
+      expect(row.blocked).toBe(true);
+    }, { timeout: 2_000, interval: 25 });
+  }
+
+  it('V03A-01 combined fixture: actual Return decision persists exact quantity', async () => {
+    process.env.SHOPIFY_SHOP_DOMAIN = 'v03a01-synthetic.myshopify.com';
+    const { f, returnRecordId, item, decide } = await combinedReturnFixture();
+    const independent = await combinedReturnFixture();
+    expect(independent.f.vendorId).not.toBe(f.vendorId);
+    expect(independent.f.allocationId).not.toBe(f.allocationId);
+    const saved = await decide(`${returnRecordId}-decision`);
+    expect(saved.decisionLines).toMatchObject([{ returnItemEvidenceId: item.id, quantity: 1 }]);
+    expect(await db.returnDecisionSubmission.count({ where: { returnRecordId } })).toBe(1);
+  });
+
+  it('V03A-01 combined fixture: actual canonical refund persists financial evidence', async () => {
+    const { f } = await combinedReturnFixture();
+    const evidence = await ingestAcceptedTestRefund(f, 'v03a01-smoke', '10.00');
+    expect(await db.refundRecord.count({ where: { id: evidence.refundRecordId } })).toBe(1);
+    expect(await db.financeLedgerEntry.count({ where: { id: evidence.refundFinanceLedgerEntryId } })).toBe(1);
+  });
+
+  it('V03A-01 combined fixture: actual decision reaches a held transaction barrier', async () => {
+    process.env.SHOPIFY_SHOP_DOMAIN = 'v03a01-synthetic.myshopify.com';
+    const { returnRecordId, decide } = await combinedReturnFixture();
+    const key = 740301;
+    await db.$executeRawUnsafe(`CREATE FUNCTION v03a01_pause_decision() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(${key}); RETURN NEW; END $$`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER v03a01_pause_decision AFTER INSERT ON "ReturnDecisionSubmission" FOR EACH ROW WHEN (NEW."submissionKey" LIKE 'v03a01-sync-%') EXECUTE FUNCTION v03a01_pause_decision()`);
+    const held = await holdTestAdvisoryLock(key);
+    const decision = decide(`v03a01-sync-${returnRecordId}`);
+    void decision.catch(() => undefined);
+    try { await waitForBarrier(held.pid); }
+    finally {
+      await held.release();
+      await decision.catch(() => undefined);
+      await db.$executeRawUnsafe('DROP TRIGGER v03a01_pause_decision ON "ReturnDecisionSubmission"');
+      await db.$executeRawUnsafe('DROP FUNCTION v03a01_pause_decision()');
+    }
+    expect((await decision).decisionLines).toHaveLength(1);
+    expect(await db.returnDecisionSubmission.count({ where: { returnRecordId } })).toBe(1);
+  });
+
+  it('V03A-01 combined fixture: actual refund reaches a held transaction barrier', async () => {
+    const { f } = await combinedReturnFixture();
+    const key = 740302;
+    await db.$executeRawUnsafe(`CREATE FUNCTION v03a01_pause_refund() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(${key}); RETURN NEW; END $$`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER v03a01_pause_refund AFTER INSERT ON "RefundRecord" FOR EACH ROW WHEN (NEW."sourceShopifyRefundId" LIKE '%v03a01-sync%') EXECUTE FUNCTION v03a01_pause_refund()`);
+    const held = await holdTestAdvisoryLock(key);
+    const refund = ingestAcceptedTestRefund(f, 'v03a01-sync', '10.00');
+    void refund.catch(() => undefined);
+    try { await waitForBarrier(held.pid); }
+    finally {
+      await held.release();
+      await refund.catch(() => undefined);
+      await db.$executeRawUnsafe('DROP TRIGGER v03a01_pause_refund ON "RefundRecord"');
+      await db.$executeRawUnsafe('DROP FUNCTION v03a01_pause_refund()');
+    }
+    const evidence = await refund;
+    expect(await db.refundRecord.count({ where: { id: evidence.refundRecordId } })).toBe(1);
+    expect(await db.financeLedgerEntry.count({ where: { id: evidence.refundFinanceLedgerEntryId } })).toBe(1);
+  });
 });
