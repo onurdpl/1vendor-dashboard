@@ -217,22 +217,27 @@ describe.skipIf(!url)('public Support reply integrity on disposable PostgreSQL 1
     expect(await read(open.id)).toEqual({ ...open, replies: [] });
   });
 
-  // The existing Admin status service uses this delegate. Run its actual
-  // write through a transaction and pause before commit so PostgreSQL can
-  // prove the competing request is blocked on that exact transaction.
+  // Pause the actual Admin status transaction after its ticket write and
+  // before commit. The competing request must then wait on that row lock.
   async function withPendingStatus<T>(id: string, status: string, compete: () => Promise<T>) {
     let release!: () => void;
     const hold = new Promise<void>((done) => { release = done; });
     let acquired!: (pid: number) => void;
     const locked = new Promise<number>((done) => { acquired = done; });
-    const spy = vi.spyOn(db.supportTicket, 'update').mockImplementationOnce(((args: Parameters<typeof db.supportTicket.update>[0]) =>
-      db.$transaction(async (tx) => {
+    const originalTransaction = db.$transaction.bind(db);
+    const spy = vi.spyOn(db, '$transaction').mockImplementationOnce(((callback: (tx: PrismaClient) => Promise<unknown>, options: object) =>
+      originalTransaction(async (tx) => {
         const [session] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
-        const updated = await tx.supportTicket.update(args);
-        acquired(session.pid);
-        await hold;
-        return updated;
-      }, { timeout: 8_000 })) as never);
+        const originalUpdate = tx.supportTicket.update.bind(tx.supportTicket);
+        const updateSpy = vi.spyOn(tx.supportTicket, 'update').mockImplementationOnce((async (args) => {
+          const updated = await originalUpdate(args);
+          acquired(session.pid);
+          await hold;
+          return updated;
+        }) as never);
+        try { return await callback(tx as unknown as PrismaClient); }
+        finally { updateSpy.mockRestore(); }
+      }, options)) as never);
     const writer = request('POST', `/admin/support/tickets/${id}/status`, 'admin', { status });
     let other: Promise<T> | undefined;
     try {
