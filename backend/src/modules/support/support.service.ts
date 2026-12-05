@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
+import { lockReturnAllocation, lockReturnRecord } from '../returns/return-decision-coordination.service.js';
 import type { AuthUserContext } from '../auth/auth.types.js';
 import type { RequestVendorContext } from '../vendor-access/vendor-access.types.js';
 import { logDashboardTiming, startDashboardTimer, withDashboardTiming } from '../../lib/dashboard-timing.js';
@@ -527,13 +528,13 @@ export function sanitizeSupportContextSnapshot(value: unknown): Prisma.InputJson
   return sanitizeSnapshotValue(value) as Prisma.InputJsonValue;
 }
 
-async function assertContextBelongsToVendor(contextType: SupportTicketContextType, contextId: string | null, vendorId: string) {
+async function assertContextBelongsToVendor(contextType: SupportTicketContextType, contextId: string | null, vendorId: string, db: Prisma.TransactionClient | typeof prisma = prisma) {
   if (!contextId || contextType === 'general') {
     return;
   }
 
   if (contextType === 'order') {
-    const allocation = await prisma.vendorAllocation.findFirst({
+    const allocation = await db.vendorAllocation.findFirst({
       where: {
         id: contextId,
         assignedVendorId: vendorId,
@@ -547,7 +548,7 @@ async function assertContextBelongsToVendor(contextType: SupportTicketContextTyp
   }
 
   if (contextType === 'return') {
-    const returnRecord = await prisma.returnRecord.findFirst({
+    const returnRecord = await db.returnRecord.findFirst({
       where: {
         id: contextId,
         vendorAllocation: {
@@ -563,7 +564,7 @@ async function assertContextBelongsToVendor(contextType: SupportTicketContextTyp
   }
 
   if (contextType === 'shipment') {
-    const shipment = await prisma.shipmentExecution.findFirst({
+    const shipment = await db.shipmentExecution.findFirst({
       where: {
         id: contextId,
         vendorId,
@@ -573,6 +574,28 @@ async function assertContextBelongsToVendor(contextType: SupportTicketContextTyp
     if (!shipment) {
       throw new SupportTicketError('Support context is not available for this vendor.', 403);
     }
+  }
+}
+
+async function lockReturnTicketContext(tx: Prisma.TransactionClient, returnRecordId: string) {
+  const record = await tx.returnRecord.findUnique({ where: { id: returnRecordId }, select: { vendorAllocationId: true } });
+  if (!record) throw new SupportTicketError('Support context is not available for this vendor.', 403);
+  if ((await lockReturnAllocation(tx, record.vendorAllocationId)).length !== 1 ||
+      (await lockReturnRecord(tx, returnRecordId)).length !== 1) {
+    throw new SupportTicketError('Support context is not available for this vendor.', 403);
+  }
+  const current = await tx.returnRecord.findUnique({ where: { id: returnRecordId }, select: { vendorAllocationId: true } });
+  if (current?.vendorAllocationId !== record.vendorAllocationId) {
+    throw new SupportTicketError('Support context changed.', 409);
+  }
+}
+
+async function lockReturnContextForTicket(tx: Prisma.TransactionClient, ticketId: string) {
+  const ticket = await tx.supportTicket.findUnique({ where: { id: ticketId }, select: { contextType: true, contextId: true } });
+  if (ticket?.contextType === 'return' && ticket.contextId) {
+    // Historical orphaned tickets remain manageable; no decision can target an absent Return.
+    if (!await tx.returnRecord.findUnique({ where: { id: ticket.contextId }, select: { id: true } })) return;
+    await lockReturnTicketContext(tx, ticket.contextId);
   }
 }
 
@@ -899,9 +922,11 @@ export async function createSupportTicket(
   const contextId = readOptionalText(input.contextId, 160);
   const category = deriveCategory(contextType, input.category);
 
-  await assertContextBelongsToVendor(contextType, contextId, vendorContext.vendorId);
+  if (contextType !== 'return' || !contextId) {
+    await assertContextBelongsToVendor(contextType, contextId, vendorContext.vendorId);
+  }
 
-  const ticket = await prisma.supportTicket.create({
+  const createTicket = (db: Prisma.TransactionClient | typeof prisma) => db.supportTicket.create({
     data: {
       createdByUserId: authUser.id,
       createdByRole: authUser.role,
@@ -922,6 +947,13 @@ export async function createSupportTicket(
       },
     },
   });
+  const ticket = contextType === 'return' && contextId
+    ? await prisma.$transaction(async (tx) => {
+        await lockReturnTicketContext(tx, contextId);
+        await assertContextBelongsToVendor(contextType, contextId, vendorContext.vendorId, tx);
+        return createTicket(tx);
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted })
+    : await createTicket(prisma);
 
   return mapVendorTicket(ticket);
 }
@@ -1177,7 +1209,9 @@ export async function getVendorSupportTicket(ticketId: string, vendorId: string)
 export async function updateAdminSupportTicketStatus(ticketId: string, input: UpdateSupportTicketStatusInput): Promise<SupportTicketDto> {
   const status = readRequiredStatus(input.status);
   const now = new Date();
-  const ticket = await prisma.supportTicket.update({
+  const ticket = await prisma.$transaction(async (tx) => {
+    await lockReturnContextForTicket(tx, ticketId);
+    return tx.supportTicket.update({
     where: { id: ticketId },
     data: {
       status,
@@ -1199,7 +1233,8 @@ export async function updateAdminSupportTicketStatus(ticketId: string, input: Up
         orderBy: { createdAt: 'asc' },
       },
     },
-  });
+    });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
   return mapAdminTicket(ticket, { includeNotes: true, includeReplies: true, includeSla: true });
 }
@@ -1345,6 +1380,7 @@ export async function addAdminSupportTicketReply(
   const message = readText(input.message, 'Reply', 2000);
   const requestedStatus = readStatus(input.status);
   return writePublicReply(async (tx) => {
+    await lockReturnContextForTicket(tx, ticketId);
     const ticket = await lockSupportTicketState(tx, ticketId);
     const currentStatus = normalizeStatus(ticket.status);
     if (currentStatus === 'CLOSED') {

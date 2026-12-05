@@ -48,6 +48,7 @@ import {
 import { synchronizeCanonicalShopifyOrderFinancialStatus } from './shopify-order-financial-status.service.js';
 import { acquireShopifyOrderTransactionLock } from './orders-create-ownership.service.js';
 import { classifyPersistedRefundFinanceEvidence } from './refund-persisted-finance-classifier.js';
+import { lockReturnAllocation } from '../returns/return-decision-coordination.service.js';
 
 const CANCEL_REFUND_REVIEW_RESOLVABLE_STATUS_SET = new Set<string>(CANCEL_REFUND_REVIEW_BLOCKING_STATUSES);
 
@@ -1011,6 +1012,13 @@ async function ingestShopifyRefundWebhookInternal(
           SELECT "id" FROM "Vendor" WHERE "id" = ${vendorId} FOR UPDATE
         `);
         if (locked.length !== 1) throw new Error('Refund economic vendor is unavailable.');
+      }
+
+      // Decision confirmations hold compatible allocation SHARE locks. A canonical
+      // refund takes the conflicting row lock before creating Return/refund evidence.
+      for (const allocationId of [...new Set(resolvedLineItems.map((item) => item.vendorAllocationId))].sort()) {
+        const locked = await lockReturnAllocation(tx, allocationId, true);
+        if (locked.length !== 1) throw new Error('Refund allocation is unavailable.');
       }
 
       const shopifyRefund = await tx.shopifyRefund.upsert({

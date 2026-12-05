@@ -23,6 +23,7 @@ const prismaMock = vi.hoisted(() => ({
   },
   returnRecord: {
     findFirst: vi.fn(),
+    findUnique: vi.fn(),
   },
   shipmentExecution: {
     findFirst: vi.fn(),
@@ -122,10 +123,13 @@ describe('support tickets', () => {
       typeof operation === 'function' ? operation(prismaMock) : Promise.all(operation));
     prismaMock.vendorAllocation.findFirst.mockReset();
     prismaMock.returnRecord.findFirst.mockReset();
+    prismaMock.returnRecord.findUnique.mockReset();
     prismaMock.shipmentExecution.findFirst.mockReset();
   });
 
   it('lets a vendor create a support ticket from own return context', async () => {
+    prismaMock.returnRecord.findUnique.mockResolvedValue({ vendorAllocationId: 'allocation-1' });
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'return-1' }]);
     prismaMock.returnRecord.findFirst.mockResolvedValueOnce({ id: 'return-1' });
     prismaMock.supportTicket.create.mockResolvedValueOnce(ticketRecord());
 
@@ -169,6 +173,8 @@ describe('support tickets', () => {
   });
 
   it('blocks vendor context spoofing against another vendor return', async () => {
+    prismaMock.returnRecord.findUnique.mockResolvedValue({ vendorAllocationId: 'allocation-1' });
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'return-other' }]);
     prismaMock.returnRecord.findFirst.mockResolvedValueOnce(null);
 
     await expect(createSupportTicket(authUser, vendorContext, {

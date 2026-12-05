@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { Prisma, type ReturnQuantityDecision } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
+import { normalizeShopifyShopDomain } from '../shopify/webhook.service.js';
+import { lockReturnAllocation, lockReturnRecord, lockReturnVendorAuthorization } from './return-decision-coordination.service.js';
 import {
   ACTIVE_RETURN_SUPPORT_TICKET_STATUSES,
   isTerminalRefundedReturnRecord,
@@ -44,29 +47,35 @@ export async function confirmReturnDecisionEvidence(input: ConfirmReturnDecision
   return prisma.$transaction(async (tx) => {
     const preliminary = await tx.returnRecord.findUnique({
       where: { id: input.returnRecordId },
-      select: { vendorAllocation: { select: { assignedVendorId: true } } },
+      select: { vendorAllocationId: true, sourceShopifyReturnGid: true,
+        returnRequestSource: true, vendorAllocation: { select: { assignedVendorId: true } } },
     });
     if (!preliminary) throw new ReturnReviewError('Return record not found.', 404);
     const vendorId = preliminary.vendorAllocation.assignedVendorId;
+    await lockReturnVendorAuthorization(tx, vendorId);
+    const shopDomain = normalizeShopifyShopDomain(process.env.SHOPIFY_SHOP_DOMAIN);
+    if (!shopDomain || preliminary.returnRequestSource !== 'shopify_return_request' ||
+        !/^gid:\/\/shopify\/Return\/[^/\s]+$/.test(preliminary.sourceShopifyReturnGid ?? '')) {
+      throw new ReturnReviewError('Authoritative Shopify Return shop and request identity are required.', 409);
+    }
+    await tx.$executeRaw(Prisma.sql`
+      INSERT INTO "ShopifyReturnOperationControl" ("id", "shopDomain", "sourceShopifyReturnGid", "updatedAt")
+      VALUES (${randomUUID()}, ${shopDomain}, ${preliminary.sourceShopifyReturnGid}, CURRENT_TIMESTAMP)
+      ON CONFLICT ("shopDomain", "sourceShopifyReturnGid") DO NOTHING
+    `);
+    await tx.$queryRaw(Prisma.sql`
+      SELECT "id" FROM "ShopifyReturnOperationControl"
+      WHERE "shopDomain" = ${shopDomain} AND "sourceShopifyReturnGid" = ${preliminary.sourceShopifyReturnGid}
+      FOR SHARE
+    `);
+    const lockedAllocation = await lockReturnAllocation(tx, preliminary.vendorAllocationId);
+    if (lockedAllocation.length !== 1) throw new ReturnReviewError('Return allocation is unavailable.', 409);
+    const lockedReturn = await lockReturnRecord(tx, input.returnRecordId);
+    if (lockedReturn.length !== 1) throw new ReturnReviewError('Return record not found.', 404);
     const lockedVendor = await tx.$queryRaw<Array<{ id: string; status: string }>>(Prisma.sql`
-      SELECT "id", "status" FROM "Vendor" WHERE "id" = ${vendorId} FOR UPDATE
+      SELECT "id", "status" FROM "Vendor" WHERE "id" = ${vendorId}
     `);
     if (lockedVendor.length !== 1) throw new ReturnReviewError('Return Vendor is unavailable.', 409);
-    // Canonical refund ingestion locks the Vendor before writing refund records.
-    // The ticket/refund locks then make concurrent blockers complete before the
-    // decision checks or wait for this transaction. Activation must review the
-    // global ticket-write contention and possible deadlock aborts.
-    await tx.$executeRawUnsafe('LOCK TABLE "SupportTicket" IN SHARE MODE');
-    await tx.$executeRawUnsafe('LOCK TABLE "RefundRecord" IN SHARE MODE');
-    const lockedReturn = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "ReturnRecord" WHERE "id" = ${input.returnRecordId} FOR UPDATE
-    `);
-    if (lockedReturn.length !== 1) throw new ReturnReviewError('Return record not found.', 404);
-    await tx.$queryRaw(Prisma.sql`
-      SELECT "id" FROM "VendorAllocation"
-      WHERE "id" = (SELECT "vendorAllocationId" FROM "ReturnRecord" WHERE "id" = ${input.returnRecordId})
-      FOR UPDATE
-    `);
 
     const record = await tx.returnRecord.findUniqueOrThrow({
       where: { id: input.returnRecordId },
@@ -76,7 +85,9 @@ export async function confirmReturnDecisionEvidence(input: ConfirmReturnDecision
         itemEvidence: { include: { decisionLines: { include: { submission: true } } } },
       },
     });
-    if (record.vendorAllocation.assignedVendorId !== vendorId) {
+    if (record.vendorAllocation.assignedVendorId !== vendorId ||
+        record.vendorAllocationId !== preliminary.vendorAllocationId ||
+        record.sourceShopifyReturnGid !== preliminary.sourceShopifyReturnGid) {
       throw new ReturnReviewError('Return ownership changed during decision confirmation.', 409);
     }
     const allocationLines = await tx.$queryRaw<Array<{ sourceLineItemId: string }>>(Prisma.sql`

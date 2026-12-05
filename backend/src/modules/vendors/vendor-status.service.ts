@@ -5,6 +5,7 @@ import {
   type VendorProfileAuditActor,
 } from './vendor-profile-audit-log.service.js';
 import { isVendorRestrictedStatus } from '../vendor-access/restricted-vendor.js';
+import { lockReturnVendorAuthorization } from '../returns/return-decision-coordination.service.js';
 
 const SUPPORTED_VENDOR_STATUSES = new Set(['active', 'inactive']);
 const MAX_STATUS_REASON_LENGTH = 500;
@@ -177,6 +178,7 @@ export async function updateVendorStatus(
   });
   const updated = status === 'active' && isVendorRestrictedStatus(existing.status)
     ? await prisma.$transaction(async (tx) => {
+        await lockReturnVendorAuthorization(tx, vendorId, true);
         await tx.$queryRaw`SELECT "id" FROM "Vendor" WHERE "id" = ${vendorId} FOR UPDATE`;
         const shipping = await tx.vendorShippingConfig.findUnique({
           where: { vendorId },
@@ -205,7 +207,10 @@ export async function updateVendorStatus(
         }
         return update(tx);
       })
-    : await update(prisma);
+    : await prisma.$transaction(async (tx) => {
+        await lockReturnVendorAuthorization(tx, vendorId, true);
+        return update(tx);
+      });
 
   await auditVendorProfileChanges({
     vendorId,

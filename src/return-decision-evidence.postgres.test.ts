@@ -12,6 +12,7 @@ describe.skipIf(!url)('I04C guarded Return decision service on disposable Postgr
   const adminActor = { userId: 'i04c-admin-user', role: 'admin' as const };
 
   beforeAll(async () => {
+    process.env.SHOPIFY_SHOP_DOMAIN = 'i04c-synthetic.myshopify.com';
     const target = new URL(url!);
     if (process.env.I04C_TEST_DATABASE_ISOLATED !== '1' || process.env.GITHUB_ACTIONS === 'true' ||
         target.protocol !== 'postgresql:' || target.hostname !== '127.0.0.1' ||
@@ -204,6 +205,7 @@ describe.skipIf(!url)('I04C guarded Return decision service on disposable Postgr
     const ready = new Promise<void>((resolve) => { signalReady = resolve; });
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const reopening = db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "ReturnRecord" WHERE "id" = ${returnRecordId} FOR UPDATE`;
       await tx.supportTicket.update({ where: { id: ticket.id }, data: { status: 'OPEN' } });
       signalReady();
       await gate;
@@ -217,6 +219,229 @@ describe.skipIf(!url)('I04C guarded Return decision service on disposable Postgr
     expect(await db.returnDecisionSubmission.count({ where: { returnRecordId } })).toBe(0);
   });
 
+  it('uses the participating Support status service to reopen a Return-linked ticket before decision confirmation', async () => {
+    const { returnRecordId, item } = await freshReturn(1);
+    const ticket = await db.supportTicket.create({ data: {
+      createdByUserId: vendorActor.userId, createdByRole: 'VENDOR', vendorId: vendorActor.vendorId,
+      subject: 'Synthetic', message: 'Synthetic', contextType: 'return', contextId: returnRecordId,
+      status: 'RESOLVED',
+    } });
+    const { updateAdminSupportTicketStatus } = await import('../backend/src/modules/support/support.service.js');
+    await updateAdminSupportTicketStatus(ticket.id, { status: 'OPEN' });
+    await expect(submit(returnRecordId, vendorActor, [line(item.id, 1, 'ACCEPTED')])).rejects.toThrow();
+  });
+
+  it('lets an independent same-Vendor Return decision complete while another Return row is held', async () => {
+    const first = await freshReturn(1);
+    const second = await freshReturn(1);
+    let release!: () => void;
+    let ready!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const locked = new Promise<void>((resolve) => { ready = resolve; });
+    const holding = db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "ReturnRecord" WHERE "id" = ${first.returnRecordId} FOR UPDATE`;
+      ready();
+      await gate;
+    });
+    await locked;
+    const waiting = submit(first.returnRecordId, vendorActor, [line(first.item.id, 1, 'ACCEPTED')]);
+    try {
+      const independent = submit(second.returnRecordId, vendorActor, [line(second.item.id, 1, 'ACCEPTED')]);
+      const completed = await Promise.race([independent.then(() => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), 2000))]);
+      expect(completed).toBe(true);
+      await independent;
+    } finally {
+      release();
+      await holding;
+      await waiting;
+    }
+  });
+
+  it('lets a Return-linked Support creation for an independent Return complete during a decision wait', async () => {
+    const first = await freshReturn(1);
+    const second = await freshReturn(1);
+    const { createSupportTicket } = await import('../backend/src/modules/support/support.service.js');
+    let release!: () => void;
+    let ready!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const locked = new Promise<void>((resolve) => { ready = resolve; });
+    const holding = db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "ReturnRecord" WHERE "id" = ${first.returnRecordId} FOR UPDATE`;
+      ready();
+      await gate;
+    });
+    await locked;
+    const waiting = submit(first.returnRecordId, vendorActor, [line(first.item.id, 1, 'ACCEPTED')]);
+    try {
+      const ticket = createSupportTicket(
+        { id: vendorActor.userId, email: 'i04c-vendor-user@example.invalid', name: 'Synthetic Vendor', role: 'vendor', status: 'active' },
+        { vendorId: vendorActor.vendorId, vendorName: 'Synthetic Vendor', role: 'vendor', accessScope: 'vendor' },
+        { subject: 'Independent Return', message: 'Synthetic', contextType: 'return', contextId: second.returnRecordId },
+      );
+      const completed = await Promise.race([ticket.then(() => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), 2000))]);
+      expect(completed).toBe(true);
+      expect((await ticket).contextId).toBe(second.returnRecordId);
+    } finally {
+      release();
+      await holding;
+      await waiting;
+    }
+  });
+
+  it('lets separate local ReturnRecords under one canonical Shopify Return decide independently', async () => {
+    const first = await freshReturn(1);
+    const original = await db.returnRecord.findUniqueOrThrow({ where: { id: first.returnRecordId } });
+    const secondReturnRecordId = id();
+    await db.returnRecord.create({ data: {
+      id: secondReturnRecordId, vendorAllocationId: original.vendorAllocationId,
+      sourceShopifyOrderId: original.sourceShopifyOrderId,
+      sourceShopifyOrderNumber: original.sourceShopifyOrderNumber,
+      sourceShopifyReturnId: original.sourceShopifyReturnId,
+      sourceShopifyReturnGid: original.sourceShopifyReturnGid,
+      sourceShopifyLineItemId: original.sourceShopifyLineItemId,
+      status: 'requested', returnRequestSource: 'shopify_return_request', vendorReceivedAt: new Date(),
+    } });
+    const secondItem = await db.returnItemEvidence.create({ data: {
+      returnRecordId: secondReturnRecordId, sourceShopifyReturnLineItemGid: `gid://shopify/ReturnLineItem/${id()}`,
+      sourceShopifyLineItemId: 'i04c-original-line', requestedQuantity: 1,
+    } });
+    await db.shopifyReturnOperationControl.create({ data: {
+      shopDomain: 'i04c-synthetic.myshopify.com', sourceShopifyReturnGid: original.sourceShopifyReturnGid!,
+    } });
+    let release!: () => void;
+    let ready!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const locked = new Promise<void>((resolve) => { ready = resolve; });
+    const holding = db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "ReturnRecord" WHERE "id" = ${first.returnRecordId} FOR UPDATE`;
+      ready();
+      await gate;
+    });
+    await locked;
+    const waiting = submit(first.returnRecordId, vendorActor, [line(first.item.id, 1, 'ACCEPTED')]);
+    try {
+      const independent = submit(secondReturnRecordId, vendorActor, [line(secondItem.id, 1, 'ACCEPTED')]);
+      const completed = await Promise.race([independent.then(() => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), 2000))]);
+      expect(completed).toBe(true);
+      await independent;
+    } finally {
+      release();
+      await holding;
+      await waiting;
+    }
+    expect(await db.shopifyReturnOperationControl.count({ where: { sourceShopifyReturnGid: original.sourceShopifyReturnGid! } })).toBe(1);
+  });
+
+  it('lets another Vendor decide an unrelated Return while the first Vendor Return row is held', async () => {
+    const first = await freshReturn(1);
+    const otherAllocationId = id();
+    await db.vendorAllocation.create({ data: {
+      id: otherAllocationId, sourceShopifyOrderId: 'i04c-order', sourceShopifyOrderNumber: '#I04C',
+      originalVendorId: 'i04c-other-vendor', assignedVendorId: 'i04c-other-vendor',
+    } });
+    await db.vendorAllocationLineItem.create({ data: {
+      vendorAllocationId: otherAllocationId, shopifyLineItemId: 'i04c-order-line', quantity: 1,
+    } });
+    const otherReturnRecordId = id();
+    await db.returnRecord.create({ data: {
+      id: otherReturnRecordId, vendorAllocationId: otherAllocationId,
+      sourceShopifyOrderId: 'i04c-external-order', sourceShopifyOrderNumber: '#I04C',
+      sourceShopifyReturnId: id(), sourceShopifyReturnGid: `gid://shopify/Return/${id()}`,
+      sourceShopifyLineItemId: 'i04c-original-line', status: 'requested',
+      returnRequestSource: 'shopify_return_request', vendorReceivedAt: new Date(),
+    } });
+    const otherItem = await db.returnItemEvidence.create({ data: {
+      returnRecordId: otherReturnRecordId, sourceShopifyReturnLineItemGid: `gid://shopify/ReturnLineItem/${id()}`,
+      sourceShopifyLineItemId: 'i04c-original-line', requestedQuantity: 1,
+    } });
+    let release!: () => void;
+    let ready!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const locked = new Promise<void>((resolve) => { ready = resolve; });
+    const holding = db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "ReturnRecord" WHERE "id" = ${first.returnRecordId} FOR UPDATE`;
+      ready();
+      await gate;
+    });
+    await locked;
+    const waiting = submit(first.returnRecordId, vendorActor, [line(first.item.id, 1, 'ACCEPTED')]);
+    try {
+      const independent = submit(otherReturnRecordId,
+        { userId: 'i04c-other-user', role: 'vendor', vendorId: 'i04c-other-vendor' },
+        [line(otherItem.id, 1, 'ACCEPTED')]);
+      const completed = await Promise.race([independent.then(() => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), 2000))]);
+      expect(completed).toBe(true);
+      await independent;
+    } finally {
+      release();
+      await holding;
+      await waiting;
+    }
+  });
+
+  it('does not wait on unrelated Support and Refund table ROW EXCLUSIVE locks', async () => {
+    const { returnRecordId, item } = await freshReturn(1);
+    let release!: () => void;
+    let ready!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const locked = new Promise<void>((resolve) => { ready = resolve; });
+    const holding = db.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe('LOCK TABLE "SupportTicket" IN ROW EXCLUSIVE MODE');
+      await tx.$executeRawUnsafe('LOCK TABLE "RefundRecord" IN ROW EXCLUSIVE MODE');
+      const locks = await tx.$queryRaw<Array<{ relation: string; mode: string }>>`
+        SELECT relation::regclass::text AS relation, mode FROM pg_locks
+        WHERE pid = pg_backend_pid() AND relation IN ('"SupportTicket"'::regclass, '"RefundRecord"'::regclass)
+      `;
+      expect(locks.filter((lock) => lock.mode === 'RowExclusiveLock')).toHaveLength(2);
+      ready();
+      await gate;
+    });
+    await locked;
+    try {
+      const decision = submit(returnRecordId, vendorActor, [line(item.id, 1, 'ACCEPTED')]);
+      const completed = await Promise.race([decision.then(() => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), 2000))]);
+      expect(completed).toBe(true);
+      await decision;
+    } finally {
+      release();
+      await holding;
+    }
+  });
+
+  it('lets an unrelated RefundRecord insertion finish while a Return decision waits on its own row', async () => {
+    const first = await freshReturn(1);
+    const unrelatedAllocationId = id();
+    await db.vendorAllocation.create({ data: {
+      id: unrelatedAllocationId, sourceShopifyOrderId: 'i04c-order', sourceShopifyOrderNumber: '#I04C',
+      originalVendorId: 'i04c-other-vendor', assignedVendorId: 'i04c-other-vendor',
+    } });
+    let release!: () => void;
+    let ready!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const locked = new Promise<void>((resolve) => { ready = resolve; });
+    const holding = db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "ReturnRecord" WHERE "id" = ${first.returnRecordId} FOR UPDATE`;
+      ready();
+      await gate;
+    });
+    await locked;
+    const waiting = submit(first.returnRecordId, vendorActor, [line(first.item.id, 1, 'ACCEPTED')]);
+    try {
+      const unrelated = db.refundRecord.create({ data: {
+        id: id(), vendorAllocationId: unrelatedAllocationId,
+        sourceShopifyOrderId: 'i04c-external-order', sourceShopifyOrderNumber: '#I04C',
+        sourceShopifyRefundId: id(), status: 'processed',
+      } });
+      const completed = await Promise.race([unrelated.then(() => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), 2000))]);
+      expect(completed).toBe(true);
+      await unrelated;
+    } finally {
+      release();
+      await holding;
+      await waiting;
+    }
+  });
+
   it('waits for concurrent terminal refund evidence before confirming a decision', async () => {
     const { returnRecordId, item } = await freshReturn(1);
     let signalReady!: () => void;
@@ -224,9 +449,13 @@ describe.skipIf(!url)('I04C guarded Return decision service on disposable Postgr
     const ready = new Promise<void>((resolve) => { signalReady = resolve; });
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const refundEvidence = db.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe('LOCK TABLE "RefundRecord" IN ROW EXCLUSIVE MODE');
+      await tx.$queryRaw`SELECT "id" FROM "VendorAllocation" WHERE "id" = ${'i04c-allocation'} FOR NO KEY UPDATE`;
       await tx.returnRecord.update({ where: { id: returnRecordId }, data: {
         status: 'closed', returnLifecycleStatus: 'closed', sourceShopifyRefundId: 'synthetic-concurrent-refund',
+      } });
+      await tx.refundRecord.create({ data: {
+        id: id(), vendorAllocationId: 'i04c-allocation', sourceShopifyOrderId: 'i04c-external-order',
+        sourceShopifyOrderNumber: '#I04C', sourceShopifyRefundId: 'synthetic-concurrent-refund', status: 'processed',
       } });
       signalReady();
       await gate;
@@ -277,11 +506,64 @@ describe.skipIf(!url)('I04C guarded Return decision service on disposable Postgr
     expect(await db.returnDecisionSubmission.count({ where: { returnRecordId } })).toBe(2);
   });
 
+  it('uses the participating Vendor status service to restrict later decisions', async () => {
+    const { returnRecordId, item } = await freshReturn(1);
+    const { updateVendorStatus } = await import('../backend/src/modules/vendors/vendor-status.service.js');
+    await updateVendorStatus('i04c-vendor', { status: 'inactive', reason: 'Synthetic restriction' });
+    try {
+      await expect(submit(returnRecordId, vendorActor, [line(item.id, 1, 'ACCEPTED')])).rejects.toThrow();
+    } finally {
+      await db.vendor.update({ where: { id: 'i04c-vendor' }, data: { status: 'active' } });
+    }
+  });
+
+  it('orders a concurrent Vendor restriction before a waiting decision through the authorization gate', async () => {
+    const { returnRecordId, item } = await freshReturn(1);
+    const { updateVendorStatus } = await import('../backend/src/modules/vendors/vendor-status.service.js');
+    let release!: () => void;
+    let ready!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const locked = new Promise<void>((resolve) => { ready = resolve; });
+    const holding = db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${'return-vendor-authorization:i04c-vendor'}, 0))::text`;
+      ready();
+      await gate;
+    });
+    await locked;
+    const restricting = updateVendorStatus('i04c-vendor', { status: 'inactive', reason: 'Synthetic concurrent restriction' });
+    try {
+      let blocked = false;
+      for (let attempt = 0; attempt < 30 && !blocked; attempt += 1) {
+        const [observation] = await db.$queryRaw<Array<{ count: bigint }>>`
+          SELECT count(*) AS count FROM pg_stat_activity
+          WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock'
+            AND query LIKE '%pg_advisory_xact_lock%'
+            AND array_length(pg_blocking_pids(pid), 1) > 0
+        `;
+        blocked = Number(observation.count) > 0;
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(blocked).toBe(true);
+      const decision = submit(returnRecordId, vendorActor, [line(item.id, 1, 'ACCEPTED')]);
+      release();
+      await holding;
+      await restricting;
+      await expect(decision).rejects.toThrow();
+      expect(await db.returnDecisionSubmission.count({ where: { returnRecordId } })).toBe(0);
+    } finally {
+      release();
+      await holding;
+      await restricting.catch(() => undefined);
+      await db.vendor.update({ where: { id: 'i04c-vendor' }, data: { status: 'active' } });
+    }
+  });
+
   it('does not convert a historical shared decision into a new submission', async () => {
     const { returnRecordId, item } = await freshReturn();
+    const refundCountBefore = await db.refundRecord.count();
     await db.returnRecord.update({ where: { id: returnRecordId }, data: { vendorDecision: 'approved', vendorDecisionReason: 'Historical' } });
     await expect(submit(returnRecordId, vendorActor, [line(item.id, 1, 'ACCEPTED')])).rejects.toThrow();
     expect(await db.returnDecisionSubmission.count({ where: { returnRecordId } })).toBe(0);
-    expect(await db.refundRecord.count()).toBe(0);
+    expect(await db.refundRecord.count()).toBe(refundCountBefore);
   });
 });
