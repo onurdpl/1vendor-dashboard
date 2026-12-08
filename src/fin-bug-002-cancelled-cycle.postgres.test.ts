@@ -180,7 +180,7 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     return { ...f, originalId };
   }
 
-  async function ingestAcceptedTestRefund(f: Awaited<ReturnType<typeof cancelledFixture>>, suffix: string,
+  async function ingestAcceptedTestRefund(f: Awaited<ReturnType<typeof fixture>>, suffix: string,
     amount: string, lineAmount = amount, diagnostic?: {
       alignLedgerCreatedAt?: boolean;
       alignLedgerCreatedAtBeforeCommit?: boolean;
@@ -2465,8 +2465,15 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
 
   // V03A-01: use the existing real refund/Finance fixture as the base for
   // an exact-item Return decision in the same disposable database.
-  async function combinedReturnFixture() {
-    const f = await cancelledFixture();
+  async function combinedReturnFixture(sharedVendorId?: string) {
+    const f = await fixture();
+    if (sharedVendorId) {
+      await db.vendorAllocation.update({ where: { id: f.allocationId }, data: {
+        originalVendorId: sharedVendorId, assignedVendorId: sharedVendorId,
+      } });
+      await db.financeLedgerEntry.update({ where: { id: f.ledgerId }, data: { vendorId: sharedVendorId } });
+    }
+    const economicVendorId = sharedVendorId ?? f.vendorId;
     const orderId = f.allocationId.replace(/-allocation$/, '-order');
     const order = await db.shopifyOrder.findUniqueOrThrow({ where: { id: orderId } });
     const lineId = `${f.allocationId}-line`;
@@ -2485,7 +2492,7 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
       id: actorUserId, email: `${actorUserId}@example.invalid`, name: 'Synthetic decision actor',
       role: 'VENDOR', passwordHash: 'synthetic',
     } });
-    await db.userVendorAccess.create({ data: { userId: actorUserId, vendorId: f.vendorId } });
+    await db.userVendorAccess.create({ data: { userId: actorUserId, vendorId: economicVendorId } });
     await db.returnRecord.create({ data: {
       id: returnRecordId, vendorAllocationId: f.allocationId,
       sourceShopifyOrderId: order.sourceShopifyOrderId,
@@ -2500,10 +2507,10 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     } });
     const { confirmReturnDecisionEvidence } = await import('../backend/src/modules/returns/return-decision-evidence.service.js');
     const decide = (submissionKey: string) => confirmReturnDecisionEvidence({
-      returnRecordId, submissionKey, actor: { userId: actorUserId, role: 'vendor', vendorId: f.vendorId },
+      returnRecordId, submissionKey, actor: { userId: actorUserId, role: 'vendor', vendorId: economicVendorId },
       lines: [{ returnItemEvidenceId: item.id, decision: 'ACCEPTED', quantity: 1 }],
     });
-    return { f, returnRecordId, item, decide };
+    return { f: { ...f, vendorId: economicVendorId }, returnRecordId, item, decide };
   }
 
   async function holdTestAdvisoryLock(key: number) {
@@ -2587,5 +2594,98 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     const evidence = await refund;
     expect(await db.refundRecord.count({ where: { id: evidence.refundRecordId } })).toBe(1);
     expect(await db.financeLedgerEntry.count({ where: { id: evidence.refundFinanceLedgerEntryId } })).toBe(1);
+  });
+
+  async function heldIndependentOperation(kind: 'decision' | 'refund', target: Awaited<ReturnType<typeof combinedReturnFixture>>) {
+    const key = kind === 'decision' ? 740311 : 740312;
+    const trigger = `v03a02_pause_${kind}`;
+    const table = kind === 'decision' ? 'ReturnDecisionSubmission' : 'RefundRecord';
+    const condition = kind === 'decision'
+      ? `NEW."submissionKey" LIKE 'v03a02-sync-%'`
+      : `NEW."sourceShopifyRefundId" LIKE '%v03a02-sync%'`;
+    await db.$executeRawUnsafe(`CREATE FUNCTION ${trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(${key}); RETURN NEW; END $$`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER ${trigger} AFTER INSERT ON "${table}" FOR EACH ROW WHEN (${condition}) EXECUTE FUNCTION ${trigger}()`);
+    const held = await holdTestAdvisoryLock(key);
+    const operation = kind === 'decision'
+      ? target.decide(`v03a02-sync-${target.returnRecordId}`)
+      : ingestAcceptedTestRefund(target.f, 'v03a02-sync', '10.00');
+    void operation.catch(() => undefined);
+    try { await waitForBarrier(held.pid); }
+    catch (error) {
+      await held.release();
+      await operation.catch(() => undefined);
+      await db.$executeRawUnsafe(`DROP TRIGGER ${trigger} ON "${table}"`);
+      await db.$executeRawUnsafe(`DROP FUNCTION ${trigger}()`);
+      throw error;
+    }
+    return { operation, release: async () => {
+      await held.release();
+      await operation.catch(() => undefined);
+      await db.$executeRawUnsafe(`DROP TRIGGER ${trigger} ON "${table}"`);
+      await db.$executeRawUnsafe(`DROP FUNCTION ${trigger}()`);
+    } };
+  }
+
+  async function completesWhileHeld<T>(operation: Promise<T>) {
+    const outcome = await Promise.race([
+      operation.then((value) => ({ completed: true as const, value })),
+      new Promise<{ completed: false }>((resolve) => setTimeout(() => resolve({ completed: false }), 2_000)),
+    ]);
+    if (!outcome.completed) {
+      const waits = await db.$queryRaw<Array<{ pid: number; blockers: number[]; waitEvent: string | null; query: string }>>`
+        SELECT pid, pg_blocking_pids(pid) AS blockers, wait_event AS "waitEvent", query
+        FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'
+      `;
+      throw new Error(`Independent service did not complete before release: ${JSON.stringify(waits)}`);
+    }
+    return outcome.value;
+  }
+
+  it.each([
+    ['different Vendors, decision first', 'decision', false],
+    ['different Vendors, refund first', 'refund', false],
+    ['same Vendor separate allocations, decision first', 'decision', true],
+    ['same Vendor separate allocations, refund first', 'refund', true],
+  ] as const)('V03A-02 independent %s', async (_name, firstKind, sameVendor) => {
+    process.env.SHOPIFY_SHOP_DOMAIN = 'v03a01-synthetic.myshopify.com';
+    const first = await combinedReturnFixture();
+    const second = await combinedReturnFixture(sameVendor ? first.f.vendorId : undefined);
+    const held = await heldIndependentOperation(firstKind, first);
+    try {
+      if (firstKind === 'decision') {
+        const evidence = await completesWhileHeld(ingestAcceptedTestRefund(second.f, 'v03a02-independent', '10.00'));
+        expect(await db.refundRecord.count({ where: { id: evidence.refundRecordId } })).toBe(1);
+        expect(await db.financeLedgerEntry.findUniqueOrThrow({ where: { id: evidence.refundFinanceLedgerEntryId } }))
+          .toMatchObject({ vendorId: second.f.vendorId, entryType: 'refund' });
+      } else {
+        const decision = await completesWhileHeld(second.decide(`v03a02-independent-${second.returnRecordId}`));
+        expect(decision.decisionLines).toMatchObject([{ returnItemEvidenceId: second.item.id, quantity: 1 }]);
+      }
+    } finally { await held.release(); }
+    const heldResult = await held.operation;
+    if (firstKind === 'decision') expect(heldResult).toMatchObject({
+      decisionLines: [{ returnItemEvidenceId: first.item.id, quantity: 1 }],
+    });
+    else expect(await db.refundEvidenceSnapshot.count({ where: { refundRecordId: (heldResult as { refundRecordId: string }).refundRecordId } })).toBe(1);
+    if (firstKind === 'decision') expect(await db.returnDecisionSubmission.count({ where: { returnRecordId: first.returnRecordId } })).toBe(1);
+    else expect(await db.refundRecord.count({ where: { vendorAllocationId: first.f.allocationId } })).toBe(1);
+  });
+
+  it('V03A-02 multiple independent decisions finish during an unrelated held refund', async () => {
+    process.env.SHOPIFY_SHOP_DOMAIN = 'v03a01-synthetic.myshopify.com';
+    const refundTarget = await combinedReturnFixture();
+    const decisions = await Promise.all([combinedReturnFixture(), combinedReturnFixture()]);
+    const held = await heldIndependentOperation('refund', refundTarget);
+    try {
+      const results = await completesWhileHeld(Promise.all(decisions.map((target) =>
+        target.decide(`v03a02-multiple-${target.returnRecordId}`))));
+      expect(results).toHaveLength(2);
+      for (let index = 0; index < decisions.length; index += 1) {
+        expect(results[index].decisionLines).toMatchObject([{ returnItemEvidenceId: decisions[index].item.id, quantity: 1 }]);
+      }
+    } finally { await held.release(); }
+    const refundEvidence = await held.operation as { refundRecordId: string };
+    expect(await db.refundEvidenceSnapshot.count({ where: { refundRecordId: refundEvidence.refundRecordId } })).toBe(1);
+    expect(await db.refundRecord.count({ where: { vendorAllocationId: refundTarget.f.allocationId } })).toBe(1);
   });
 });
