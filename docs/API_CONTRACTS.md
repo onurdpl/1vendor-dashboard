@@ -1265,3 +1265,20 @@ Current-Vendor reuse and the create response shape are unchanged. New
 replacement executions receive a new UUID-based ID; existing IDs are not
 rewritten. This contract does not accept Admin attestation or a generic FAILED
 status as proof of external absence.
+
+
+## Admin automatic Approval recovery history projection
+
+Existing GET `/admin/finance/settlement-auto-approval-attempts`,GET `/admin/finance/settlement-auto-approval-attempts/:id/events`,and GET `/admin/finance/settlement-auto-approval-operational-errors` remain authenticated Admin-only. No recovery mutation route or replay/budget-reset action is provided. Existing Vendor/Settlement filters,cursor validation and bounds remain:attempt list1–50,events1–100. Admin role retains its existing global review authority;non-Admin access is403 and unauthenticated access401.
+
+Attempt summaries and the event-page attempt envelope add nullable `recovery`. This is a validated allowlisted projection,not raw reasonDetail. It separates current financial status/result,evidence completeness,chain status,root/parent/successor/position,consideration eligibility,next technical eligibility,technical expiry,allocation,known supported error category/SQLSTATE,retirement and separate interruption grant. `executionTimeKnown` is alwaysfalse;allocation.observed isnull because authorization events do not prove execution. No current owner is inferred or queried per row.
+
+`TIME_REACHED_LIVE_CHECKS_REQUIRED` means the technical eligibility time has arrived,not that a worker is guaranteed to run or that financial eligibility/ownership is currently valid. `OUTCOME_AND_OWNERSHIP_CHECKS_REQUIRED` is not replay permission. ALLOCATION_EXHAUSTED/TECHNICAL_AGE_EXPIRED are derived read-only explanations,not new durable outcomes. The60-minute expiry is not applied as a blanket interruption deadline.
+
+Only validated supported provenance yields SQLSTATE;generic DATABASE_TRANSACTION_FAILED/UNCLASSIFIED_FAILURE does not establish a permanent failure or specific transport origin. Exact automatic success requires header/attempt/event agreement,and applicable replacement obligations. Known financial success can remain established while unsupported lineage is explicitly unavailable. Historical incomplete/unmanaged/contradictory records never become eligible through this projection.
+
+Projection reads are consistent database-enforced READ ONLY snapshots. One batch handles at most50 Settlement identities,200 attempts,2,000 events,and200 replacement evidence records per batch. Sentinel overflow marks projection evidence INCOMPLETE;it must never be treated as a definitive chain. Existing event pagination remains available without exposing raw payloads. Event DTOs may add an allowlisted authorizationNumber only for a valid deterministic slot event. The frontend maps event semantics by code/validated authorization,not timeline position.
+
+Owner approval of the unchanged numeric policy is recorded in BACKEND_ARCHITECTURE.md. The wire identifier remains unchanged;no new persisted financial states,policy variables or manual intervention rules were introduced.
+
+Final architecture and defined-scope recovery closure are recorded in [decision D](FINANCE_HOTFIX_ARCHITECTURE_DECISION_D_DRAFT.md). This documentation decision adds no route, response field or recovery permission.

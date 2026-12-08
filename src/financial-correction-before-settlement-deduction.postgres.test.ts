@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
@@ -175,7 +176,7 @@ describeWithPostgres('before-settlement financial correction deduction with isol
     ({ preparePayoutBatch, cancelPayoutBatch, markPayoutBatchReview, markPayoutBatchPaid } = await import('../backend/src/modules/finance/finance.service.js'));
     ({ recordVerifiedDeliveredObservation } = await import('../backend/src/modules/shipping/allocation-delivered-observation.service.js'));
     ({ evaluateSaleSettlementDelay } = await import('../backend/src/modules/finance/settlement-delay-eligibility.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: testDatabaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: testDatabaseUrl }) });
     await db.$connect();
     if (package4Target) {
       const [identity] = await db.$queryRaw<Array<{ databaseName: string; port: number; version: string;

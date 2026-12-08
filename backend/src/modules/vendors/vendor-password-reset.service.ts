@@ -1,3 +1,4 @@
+import { observePostgresOperation, confirmedPostgresAbort } from '../../db/postgres-operation.js';
 import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
@@ -71,7 +72,7 @@ export async function resetVendorUserPassword(input: {
   const passwordHash = await hashPasswordArgon2id(temporaryPassword);
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await observePostgresOperation({owner:'vendor-password-reset',operationId:input.operationId,vendorId:input.vendorId},()=>prisma.$transaction(async (tx) => {
       const previous = await tx.vendorPasswordResetAudit.findUnique({
         where: { operationId: input.operationId }, select: { operationId: true },
       });
@@ -120,12 +121,13 @@ export async function resetVendorUserPassword(input: {
       });
       return { operationId: input.operationId, vendorId: input.vendorId, targetUserId: target.id,
         credentialVersion: updated.credentialVersion, createdAt: audit.createdAt };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
     return { ...result, temporaryPassword };
   } catch (error) {
     if (error instanceof VendorPasswordResetError) throw error;
     const known = error instanceof Prisma.PrismaClientKnownRequestError ? error : null;
-    const concurrencyAbort = known?.code === 'P2034' ||
+    const observed = confirmedPostgresAbort(error, 'vendor-password-reset');
+    const concurrencyAbort = observed?.sqlState === '40001' || known?.code === 'P2034' ||
       (known?.code === 'P2010' && known.meta?.code === '40001');
     if (known?.code === 'P2002' || concurrencyAbort) {
       try {

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppEnv } from '../backend/src/config/env.js';
 import type { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseName = 'a2_vendor_directory_pg18_20261024_8c2e4b91';
 const ciDatabaseName = 'a2_vendor_directory_ci_validation';
@@ -74,7 +75,7 @@ describe.skipIf(!url)('Admin Vendor directory pagination on disposable PostgreSQ
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = url;
     const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js');
-    db = new PrismaClient({ datasources: { db: { url } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     await db.$connect();
     const [identity] = await db.$queryRaw<Array<{
       database: string; owner: string; databaseOwner: string; address: string;

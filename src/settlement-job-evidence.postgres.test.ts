@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -24,7 +25,7 @@ describeWithPostgres('scheduled job evidence with isolated PostgreSQL 16 or 18',
     process.env.DATABASE_URL = databaseUrl;
     ({ getSettlementScheduleAutoDraftJobStatus: getStatus, runSettlementScheduleAutoDraftJob: runJob } =
       await import('../backend/src/modules/finance/settlement-schedule-job.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     const [{ version, name }] = await db.$queryRaw<Array<{ version: string; name: string }>>`
       SELECT current_setting('server_version_num') AS version, current_database() AS name

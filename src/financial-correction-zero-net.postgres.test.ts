@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
@@ -145,7 +146,7 @@ describeWithPostgres('zero-net financial correction with isolated PostgreSQL', (
     ({ normalizeRefundEvidence } = await import('../backend/src/modules/finance/refund-evidence-normalizer.service.js'));
     ({ previewTerminalFinancialCorrection } = await import('../backend/src/modules/finance/financial-correction-preview.service.js'));
     ({ acknowledgeZeroNetReconciliation } = await import('../backend/src/modules/finance/financial-correction-zero-net-acknowledgement.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: testDatabaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: testDatabaseUrl }) });
     await db.$connect();
   });
 

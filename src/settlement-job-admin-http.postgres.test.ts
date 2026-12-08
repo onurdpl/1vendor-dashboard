@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import type { SettlementScheduleAutoDraftJobStatusResponse } from './lib/api/contracts.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
@@ -40,7 +41,7 @@ suite('Admin scheduled settlement status over real HTTP and isolated PostgreSQL 
     process.env.KARGONOMI_BASE_URL = 'http://127.0.0.1:1';
     process.env.KARGONOMI_API_TOKEN = 'disposable-http-test-only';
 
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     const [{ version, name, owner }] = await db.$queryRaw<Array<{ version: string; name: string; owner: string }>>`
       SELECT current_setting('server_version_num') AS version, current_database() AS name, current_user AS owner

@@ -1,5 +1,7 @@
+import { AsyncResource } from 'node:async_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma, PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -150,7 +152,7 @@ describeWithPostgres('approved-settlement financial correction deduction with is
       await import('../backend/src/modules/finance/financial-correction-approved-settlement-credit.service.js'));
     ({ recordVerifiedDeliveredObservation } = await import('../backend/src/modules/shipping/allocation-delivered-observation.service.js'));
     ({ evaluateSaleSettlementDelay } = await import('../backend/src/modules/finance/settlement-delay-eligibility.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     const accepted = normalized('50.00');
     const incoming = normalized('150.00');
@@ -686,6 +688,7 @@ describeWithPostgres('approved-settlement financial correction deduction with is
     const transaction = prisma.$transaction.bind(prisma);
     const attemptedPayoutIds: string[] = [];
     const rolledBackCodes: string[] = [];
+    const independentApply = new AsyncResource('test-independent-correction');
     const spy = vi.spyOn(prisma, '$transaction').mockImplementation(async (callback, options) => {
       if (typeof callback !== 'function') throw new Error('Expected interactive payout transaction');
       try {
@@ -701,11 +704,11 @@ describeWithPostgres('approved-settlement financial correction deduction with is
         }, options);
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError) ||
-            error.code !== 'P2010' || error.meta?.code !== '40001') throw error;
-        rolledBackCodes.push(error.meta.code);
+            error.code !== 'P2010' || error.meta?.driverAdapterError?.cause?.originalCode !== '40001') throw error;
+        rolledBackCodes.push(error.meta.driverAdapterError.cause.originalCode);
         if (rolledBackCodes.length === 1) {
           // Commit Apply before the service starts its second transaction.
-          await applyDeduction(input, db as never);
+          await independentApply.runInAsyncScope(() => applyDeduction(input, db as never));
         }
         throw error;
       }

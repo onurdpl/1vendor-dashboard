@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { recordVerifiedSopyoShipmentIntent } from '../backend/src/modules/vendor-integration/sopyo-shipment-intent.service.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
@@ -17,7 +18,7 @@ describeWithPostgres('Sopyo shipment intent on isolated PostgreSQL', () => {
         target.pathname.slice(1) !== 'sopyo_shipment_intent_validation') {
       throw new Error('Sopyo shipment intent tests require isolated local sopyo_shipment_intent_validation.');
     }
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
   });
 

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const url = process.env.TEST_DATABASE_URL?.trim();
 const suite = url ? describe : describe.skip;
@@ -24,7 +25,7 @@ suite('R1 Phase 1 payout offset authority (PostgreSQL 16)', () => {
     }
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = url;
-    db = new PrismaClient({ datasources: { db: { url } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     await db.$connect();
     const [identity] = await db.$queryRaw<Array<{ version: string; name: string; owner: string; port: number }>>`
       SELECT current_setting('server_version_num') AS version, current_database() AS name,

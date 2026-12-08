@@ -1,4 +1,5 @@
 import { PrismaClient } from '../../../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../../../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { upsertSeedUser } from '../../../backend/prisma/seed-user-utils.js';
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
@@ -15,7 +16,7 @@ const { createSettlementRefundAdjustmentForRefundLedger } = await import('../../
 const { recordVerifiedDeliveredObservation } = await import('../../../backend/src/modules/shipping/allocation-delivered-observation.service.js');
 const { createDraftApproval, approveSettlementApproval } = await import('../../../backend/src/modules/finance/settlement-approval.service.js');
 const { POST_APPROVAL_REFUND_ADJUSTMENT_REQUIRED_REASON } = await import('../../../backend/src/modules/finance/refund-offset.service.js');
-const db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
 
 async function createCandidate(name: string, capacityMinor: number, refundMinor: number, adminId: string) {
   const vendorId = `r1-browser-${name}`;

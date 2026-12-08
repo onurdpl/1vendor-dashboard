@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -25,7 +26,7 @@ describeWithPostgres('Sopyo order push intent on isolated PostgreSQL', () => {
     }
     process.env.DATABASE_URL = databaseUrl;
     ({ ingestShopifyOrderWebhook: ingest } = await import('../backend/src/modules/shopify/order-ingestion.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     await db.vendor.createMany({ data: vendorIds.map((id) => ({ id, name: id })) });
     await db.vendorShippingConfig.createMany({ data: vendorIds.map((vendorId, index) => ({

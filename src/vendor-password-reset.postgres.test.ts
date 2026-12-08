@@ -3,6 +3,7 @@ import jwt from '../backend/node_modules/jsonwebtoken/index.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppEnv } from '../backend/src/config/env.js';
 import type { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const url = process.env.TEST_DATABASE_URL?.trim();
 const enabled = Boolean(url);
@@ -46,7 +47,7 @@ describe.skipIf(!enabled)('Admin password reset on isolated PostgreSQL', () => {
     }
     process.env.DATABASE_URL = url;
     const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js');
-    db = new PrismaClient({ datasources: { db: { url } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     await db.$connect();
     const [identity] = await db.$queryRaw<Array<{ database: string; owner: string; port: number; version: string;
       directory: string; systemId: bigint; comment: string | null }>>`

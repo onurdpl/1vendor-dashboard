@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -23,7 +24,7 @@ describeWithPostgres('FIN-BUG-003 Phase 2 allocation outbound snapshot on isolat
     ({ upsertVendorShippingConfig: save } = await import('../backend/src/modules/shipping/shipping-execution.service.js'));
     ({ getVendorShippingConfig: read } = await import('../backend/src/modules/shipping/shipping-execution.service.js'));
     ({ resolveAllocationOutboundSnapshot: resolve } = await import('../backend/src/modules/orders/allocation-outbound-snapshot.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     vendorId = `snapshot-${process.pid}-${Date.now()}`;
     const order = await db.shopifyOrder.create({ data: {

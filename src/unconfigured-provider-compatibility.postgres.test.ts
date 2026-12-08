@@ -35,7 +35,7 @@ describe.skipIf(!enabled).sequential('I05-B application compatibility on disposa
       throw new Error('I05-B requires a dedicated loopback vendor_dashboard_i05b_* database.');
     }
     const { Prisma } = await import('../backend/node_modules/@prisma/client/index.js');
-    expect(Prisma.prismaVersion.client).toBe('6.19.3');
+    expect(Prisma.prismaVersion.client).toBe('7.10.1');
     process.env.DATABASE_URL = url;
     ({ prisma: db } = await import('../backend/src/db/prisma.js'));
     const [identity] = await db.$queryRaw<Array<{ name: string; user: string; owner: string; version: number;
@@ -249,7 +249,7 @@ describe.skipIf(!enabled).sequential('I05-B application compatibility on disposa
     // Historical title retained for the mandatory 37-case CI inventory. Exact B
     // recovery is separately exercised against an applied C migration.
     it('keeps the B migration tree deployable without reversing expanded schema', async () => {
-      execFileSync(process.execPath, ['backend/node_modules/prisma/build/index.js', 'migrate', 'deploy', '--schema', 'backend/prisma/schema.prisma'],
+      execFileSync(process.execPath, ['backend/node_modules/prisma/build/index.js', 'migrate', 'deploy', '--config', 'backend/prisma.config.ts'],
         { cwd: process.cwd(), env: { ...process.env, DATABASE_URL: url }, stdio: 'pipe' });
       expect(await physical()).toEqual({ is_nullable: 'YES', column_default: null });
     }, 30_000);

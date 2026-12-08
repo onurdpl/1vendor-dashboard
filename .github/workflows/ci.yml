@@ -35,7 +35,7 @@ jobs:
           test "$(git rev-parse '603505b87bb504250fb7f9d9045ce52aba3f72df^{commit}')" = 603505b87bb504250fb7f9d9045ce52aba3f72df
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24.14.1
           cache: npm
       - name: Install dependencies and generate Prisma Client
         run: |
@@ -62,7 +62,7 @@ jobs:
         run: |
           PGPASSWORD=postgres createdb --host=127.0.0.1 --username=postgres vendor_dashboard_pg18_bootstrap
           npm run backend:db:bootstrap:fresh
-          npm --prefix backend exec -- prisma migrate status --schema backend/prisma/schema.prisma
+          npm --prefix backend run db:status
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vendor_dashboard_pg18_bootstrap?schema=public
       - name: Test I08B bounded Orders evidence on PostgreSQL 18
@@ -543,7 +543,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24.14.1
           cache: npm
 
       - name: Install dependencies
@@ -582,7 +582,7 @@ jobs:
         run: |
           PGPASSWORD=postgres createdb --host=127.0.0.1 --username=postgres vendor_dashboard_fresh_bootstrap
           npm run backend:db:bootstrap:fresh
-          npm --prefix backend exec -- prisma migrate status --schema backend/prisma/schema.prisma
+          npm --prefix backend run db:status
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vendor_dashboard_fresh_bootstrap?schema=public
 

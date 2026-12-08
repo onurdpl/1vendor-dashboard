@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 
@@ -26,7 +27,7 @@ describe.skipIf(!databaseUrl)('I06-D1 execution identity compatibility on dispos
       throw new Error('I06-D1 requires its task-owned disposable loopback database.');
     }
     process.env.DATABASE_URL = databaseUrl;
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     expect(await db.vendor.count()).toBe(0);
     expect(await db.vendorAllocation.count()).toBe(0);

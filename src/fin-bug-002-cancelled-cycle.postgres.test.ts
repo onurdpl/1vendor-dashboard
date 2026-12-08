@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const suite = databaseUrl ? describe : describe.skip;
@@ -32,7 +33,7 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     }
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = databaseUrl;
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     const [identity] = await db.$queryRaw<Array<{ version: string; name: string; owner: string; port: number }>>`
       SELECT current_setting('server_version_num') AS version, current_database() AS name,
@@ -184,6 +185,7 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     amount: string, lineAmount = amount, diagnostic?: {
       alignLedgerCreatedAt?: boolean;
       alignLedgerCreatedAtBeforeCommit?: boolean;
+      useServerLedgerClockBeforeCommit?: boolean;
       beforeAlignment?: (evidence: { refundFinanceLedgerEntryId: string; refundRecordId: string;
         capturedAt: Date }) => Promise<void>;
     }) {
@@ -218,6 +220,13 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
             subtotalAmount: lineAmount, subtotalAmountProvenance: 'OBSERVED', subtotalCurrency: 'TRY' }] },
         canonicalFinancialStatus: 'PARTIALLY_REFUNDED', targetVendorAllocationId: f.allocationId,
       });
+      if (diagnostic?.useServerLedgerClockBeforeCommit) {
+        // Prisma7 adapter @default(now()) uses the simulated application clock.
+        // This one diagnostic explicitly exercises the prior server-clock timeline.
+        await tx.$executeRaw`UPDATE "FinanceLedgerEntry" SET "createdAt" = clock_timestamp() AT TIME ZONE 'UTC'
+          WHERE "id" IN (SELECT "refundFinanceLedgerEntryId" FROM "RefundEvidenceSnapshot"
+            WHERE "sourceShopifyRefundId" = ${refundId} AND "vendorAllocationId" = ${f.allocationId})`;
+      }
       if (diagnostic?.alignLedgerCreatedAtBeforeCommit) {
         // The simulated application clock is ahead of PostgreSQL's real clock.
         // Keep the synthetic ledger and accepted snapshot coherent before either
@@ -1335,6 +1344,7 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     const attemptId = `${created.replacementSettlementApprovalId}-timeline-unaligned-sequential`;
     let approvalError: unknown;
     const evidence = await ingestAcceptedTestRefund(f, 'timeline-unaligned-sequential', '10.00', '10.00', {
+      useServerLedgerClockBeforeCommit: true,
       beforeAlignment: async (snapshot) => {
         const raw = await db.financeLedgerEntry.findUniqueOrThrow({
           where: { id: snapshot.refundFinanceLedgerEntryId }, select: { createdAt: true },
@@ -2421,7 +2431,7 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     const persisted = await db.settlementApproval.findUniqueOrThrow({ where: { id }, include: { lines: true } });
     expect(outcome.status).toBe('rejected');
     if (outcome.status === 'rejected') expect(outcome.reason).toMatchObject({
-      code: 'P2010', meta: { code: '40001' },
+      code: 'P2010', meta: { driverAdapterError: { cause: { kind: 'TransactionWriteConflict', originalCode: '40001' } } },
     });
     expect(persisted).toMatchObject({ status: 'APPROVED', cancelledFromStatus: null,
       cancelledBy: null, cancelledAt: null,

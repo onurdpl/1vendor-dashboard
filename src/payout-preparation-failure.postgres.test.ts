@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import type { AppEnv } from '../backend/src/config/env.js';
 const url = process.env.TEST_DATABASE_URL;
 const databaseName = 'p5_06c1_failure_validation';
 const appEnv = { NODE_ENV: 'test', JWT_SECRET: 'disposable-c1-jwt-key', JWT_EXPIRES_IN: '1h', LOGIN_RATE_LIMIT_MAX_ATTEMPTS: 20, LOGIN_RATE_LIMIT_WINDOW_SECONDS: 60 } as AppEnv;
 const vendorA = 'c1-original-a', vendorB = 'c1-original-b';
+import { createObservedPostgresPool } from '../backend/src/db/postgres-operation.js';
+const ciPostgresPort = process.env.FIN_AUTO_CI_TEST_PORT ?? '5432';
+if (!/^[0-9]+$/.test(ciPostgresPort) || Number(ciPostgresPort) < 1024 || Number(ciPostgresPort) > 65535) throw new Error('Invalid isolated test PostgreSQL port.');
 
 describe.skipIf(!url)('durable payout failure history on disposable PostgreSQL 16/18', () => {
   let db: PrismaClient;
@@ -18,7 +22,7 @@ describe.skipIf(!url)('durable payout failure history on disposable PostgreSQL 1
     const cluster = process.env.FIN_AUTO_CI_CLUSTER_ID;
     const ciMajor = process.env.FIN_AUTO_CI_PG_MAJOR;
     const ciTarget = process.env.P5_06C1_CI_MODE === '1' && process.env.GITHUB_ACTIONS === 'true' &&
-      process.env.CI === 'true' && target.port === '5432' && target.password === 'postgres' &&
+      process.env.CI === 'true' && target.port === ciPostgresPort && target.password === 'postgres' &&
       ['16', '18'].includes(ciMajor ?? '') && /^[a-f0-9]{64}$/.test(proof ?? '') && /^\d+$/.test(cluster ?? '');
     const localTarget = process.env.P5_06C1_CI_MODE === undefined && process.env.GITHUB_ACTIONS !== 'true' &&
       ['55483', '55484'].includes(target.port);
@@ -28,7 +32,7 @@ describe.skipIf(!url)('durable payout failure history on disposable PostgreSQL 1
         !(ciTarget || localTarget)) throw new Error('Unverified disposable database target.');
     process.env.NODE_ENV = 'test'; process.env.DATABASE_URL = url;
     const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js');
-    db = new PrismaClient({ datasources: { db: { url } } });
+    db = new PrismaClient({ adapter: new PrismaPg(createObservedPostgresPool({ connectionString: url, max: 21, connectionTimeoutMillis: 5000, idleTimeoutMillis: 300000, query_timeout: 0, allowExitOnIdle: true }), { disposeExternalPool: true }) });
     const [identity] = await db.$queryRaw<Array<{ name: string; address: string; port: number; major: number;
       owner: string; databaseOwner: string; systemId: bigint; comment: string | null }>>`
       SELECT current_database() AS name, host(inet_server_addr()) AS address, inet_server_port() AS port,
@@ -38,7 +42,7 @@ describe.skipIf(!url)('durable payout failure history on disposable PostgreSQL 1
       FROM pg_database d WHERE d.datname = current_database()`;
     if (ciTarget) {
       expect(identity).toMatchObject({ name: databaseName, owner: 'postgres', databaseOwner: 'postgres',
-        port: 5432, major: Number(ciMajor), comment: `fin-auto-ci:${proof}` });
+        port: Number(target.port), major: Number(ciMajor), comment: `fin-auto-ci:${proof}` });
       expect(String(identity.systemId)).toBe(cluster);
     } else {
       expect(identity).toMatchObject({ name: databaseName, address: '127.0.0.1', port: Number(target.port),

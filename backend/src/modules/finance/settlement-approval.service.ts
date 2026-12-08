@@ -1,3 +1,5 @@
+import {assertPresentServerOwner,rejectStaleExecutionOwner,assertCanonicalManagedOwner} from './settlement-execution-ownership.js';
+import { observePostgresOperation, observeReplacementBridge } from '../../db/postgres-operation.js';
 import { matchesSettlementSearch, settlementSummaryPeriodLabel } from './settlement-search-presentation.js';
 import {
   Prisma,
@@ -42,6 +44,7 @@ import { activeFinanceLedgerWhere, isLedgerVoided } from './active-ledger-policy
 import { findBlockingFinanceIntegrityAlerts } from './finance-integrity-alert.service.js';
 import { createSettlementRefundAdjustmentForRefundLedger } from './settlement-refund-adjustment.service.js';
 import { reconcilePayoutOffsetAuthorityInTransaction } from './payout-offset-authority-diagnostics.service.js';
+import { lockAvailableRefundAdjustmentAuthority, assertRefundAdjustmentAuthorityConserved } from './refund-adjustment-authority.service.js';
 import { verifyReplacementLateRefundBridges } from './settlement-replacement-late-refund.service.js';
 import {
   CANCEL_REFUND_REVIEW_HOLD_REASON,
@@ -2629,7 +2632,7 @@ async function createDraftApprovalWithOrigin(
 ): Promise<SettlementApprovalDto> {
   assertScheduledDraftMetadata(input);
   return prisma.$transaction((tx) => createDraftApprovalInTransaction(input, tx, undefined, origin), {
-    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
   });
 }
 
@@ -2662,6 +2665,7 @@ async function createDraftApprovalInTransaction(
       await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT "id" FROM "Vendor" WHERE "id" = ${input.vendorId} FOR UPDATE
       `);
+      await lockAvailableRefundAdjustmentAuthority(tx, input.vendorId);
       const preview = await buildApprovalPreview(input, tx);
       if (preview.lines.length === 0 && preview.correctionCredits.length === 0) {
         if (preview.pendingRefundAdjustments.pendingAdjustmentCount > 0) {
@@ -2949,6 +2953,9 @@ async function createDraftApprovalInTransaction(
         });
       }
 
+      await assertRefundAdjustmentAuthorityConserved(tx, input.vendorId,
+        preview.pendingRefundAdjustments.records.map((record) => record.adjustmentId));
+
       const refreshedApproval = await tx.settlementApproval.findUnique({
         where: { id: approval.id },
         include: { lines: true, correctionCreditLines: true, correctionDeductionLines: true },
@@ -2973,6 +2980,7 @@ export async function approveSettlementApprovalAsTrustedSystem(input: {
   if (!input.settlementApprovalId?.trim() || !input.expectedVendorId?.trim() || !input.attemptId?.trim()) {
     throw new Error('System settlement approval requires exact settlement, vendor and attempt identities.');
   }
+  await assertCanonicalManagedOwner(prisma,input.attemptId,input.expectedVendorId);
   return executeCanonicalSettlementApproval({
     id: input.settlementApprovalId,
     expectedVendorId: input.expectedVendorId,
@@ -2991,7 +2999,7 @@ async function executeCanonicalSettlementApproval(input: {
   const replacementLocator = await prisma.settlementApproval.findUnique({
     where: { id }, select: { vendorId: true, replacesSettlementApprovalId: true },
   });
-  return prisma.$transaction(
+  return observePostgresOperation({ owner: 'settlement-approval', operationId: id, vendorId: expectedVendorId ?? replacementLocator?.vendorId, attemptId: systemAttemptId }, () => prisma.$transaction(
     async (tx) => {
       if (replacementLocator?.replacesSettlementApprovalId) {
         await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -3090,10 +3098,10 @@ async function executeCanonicalSettlementApproval(input: {
         // A Serializable transaction can retain the snapshot taken while waiting
         // for the Vendor row lock. Re-run the same authority check in a fresh
         // transaction after the lock is held; a mismatch must fail closed.
-        const fresh = await prisma.$transaction((freshTx) => verifyReplacementLateRefundBridges(freshTx, {
+        const fresh = await observeReplacementBridge(() => prisma.$transaction((freshTx) => verifyReplacementLateRefundBridges(freshTx, {
           vendorId: existing.vendorId, cutoff: frozenCutoff, saleLedgerIds: saleIds,
           allocationIds: [...new Set(saleLedgers.map((row) => row.vendorAllocationId as string))],
-        }), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        }), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
         const bridgeKeys = (result: typeof checked) => result.bridges
           .map((bridge) => JSON.stringify([bridge.refundFinanceLedgerEntryId, bridge.refundRecordId,
             bridge.historicalSaleFinanceLedgerEntryId])).sort();
@@ -3182,6 +3190,8 @@ async function executeCanonicalSettlementApproval(input: {
       }
 
       if (systemAttemptId) {
+        rejectStaleExecutionOwner();
+        await assertPresentServerOwner(tx);
         await tx.settlementAutoApprovalAttempt.update({
           where: { id: systemAttemptId },
           data: { outcome: 'APPROVED', completedAt: new Date() },
@@ -3189,6 +3199,8 @@ async function executeCanonicalSettlementApproval(input: {
         await tx.settlementAutoApprovalAttemptEvent.create({
           data: { attemptId: systemAttemptId, outcome: 'APPROVED', reasonCode: 'CANONICAL_APPROVAL_COMMITTED' },
         });
+        rejectStaleExecutionOwner();
+        await assertPresentServerOwner(tx);
       }
 
       return mapApproval(approved, true);
@@ -3196,7 +3208,7 @@ async function executeCanonicalSettlementApproval(input: {
     {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
     },
-  );
+  ));
 }
 
 type CancellationGuardApproval = {

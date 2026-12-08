@@ -55,6 +55,7 @@ const prismaMock = vi.hoisted(() => ({
     create: vi.fn(),
   },
   payoutOffsetClaim: {
+    groupBy: vi.fn(),
     count: vi.fn(),
     findMany: vi.fn(),
   },
@@ -378,6 +379,8 @@ describe('settlement approval foundation', () => {
     prismaMock.settlementRefundAdjustmentEvent.create.mockReset();
     prismaMock.vendorBillingProfile.findUnique.mockReset();
     prismaMock.payoutBatch.create.mockReset();
+    prismaMock.payoutOffsetClaim.groupBy.mockReset();
+    prismaMock.payoutOffsetClaim.groupBy.mockResolvedValue([]);
     prismaMock.payoutOffsetClaim.count.mockReset();
     prismaMock.payoutOffsetClaim.count.mockResolvedValue(0);
     prismaMock.payoutOffsetClaim.findMany.mockReset();
@@ -2045,6 +2048,12 @@ describe('settlement approval foundation', () => {
         reason: 'Refund after invoiced settlement requires future settlement adjustment.',
       },
     ]);
+    // C3 performs a separate current-authority read after the asserted application write.
+    const previewSources = await prismaMock.settlementRefundAdjustment.findMany();
+    prismaMock.settlementRefundAdjustment.findMany.mockImplementation(async (args) =>
+      args?.select?.originalAmountMinor && Object.keys(args.select).length === 4
+        ? [{ id: 'adjustment-1', originalAmountMinor: 40000, appliedAmountMinor: 40000, remainingAmountMinor: 0 }]
+        : previewSources);
     prismaMock.settlementApprovalLine.count.mockResolvedValue(0);
     prismaMock.vendorBillingProfile.findUnique.mockResolvedValue(buildBillingProfile());
     prismaMock.settlementApproval.create.mockImplementation(async ({ data }) => ({
@@ -2212,6 +2221,12 @@ describe('settlement approval foundation', () => {
         reason: 'Refund after approved settlement requires future settlement adjustment.',
       },
     ]);
+    // C3 performs a separate current-authority read after the asserted application write.
+    const previewSources = await prismaMock.settlementRefundAdjustment.findMany();
+    prismaMock.settlementRefundAdjustment.findMany.mockImplementation(async (args) =>
+      args?.select?.originalAmountMinor && Object.keys(args.select).length === 4
+        ? [{ id: 'adjustment-1', originalAmountMinor: 10000, appliedAmountMinor: 8800, remainingAmountMinor: 1200 }]
+        : previewSources);
     prismaMock.settlementApprovalLine.count.mockResolvedValue(0);
     prismaMock.vendorBillingProfile.findUnique.mockResolvedValue(buildBillingProfile());
     prismaMock.settlementRefundAdjustmentApplication.create.mockResolvedValueOnce({
