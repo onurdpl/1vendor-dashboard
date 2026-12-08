@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppEnv } from '../backend/src/config/env.js';
 import type { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const url = process.env.TEST_DATABASE_URL?.trim();
 const databaseName = 'p4_02a_return_auth_20261105';
@@ -31,7 +32,7 @@ describe.skipIf(!url || process.env.P4_02A_PG_ISOLATED !== '1')('Return action a
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = url;
     const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js');
-    db = new PrismaClient({ datasources: { db: { url } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     await db.$connect();
     const [identity] = await db.$queryRaw<Array<{ database: string; owner: string; databaseOwner: string;
       address: string; port: number; version: string; directory: string; systemId: bigint }>>`

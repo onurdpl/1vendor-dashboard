@@ -1,4 +1,5 @@
 import { PrismaClient } from '../../../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../../../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
 const target = databaseUrl ? new URL(databaseUrl) : null;
@@ -7,7 +8,7 @@ if (process.env.BROWSER_SMOKE_ALLOW_LOCAL_DB !== '1' || !target ||
     !/^\/vendor_dashboard_browser_smoke_r1_[0-9]+$/.test(target.pathname)) {
   throw new Error('R1 browser post-check requires its dedicated disposable database.');
 }
-const db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }

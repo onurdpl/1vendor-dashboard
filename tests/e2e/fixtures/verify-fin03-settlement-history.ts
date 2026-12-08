@@ -1,11 +1,12 @@
 import { PrismaClient } from '../../../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../../../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const target = new URL(process.env.DATABASE_URL || 'file:invalid');
 if (process.env.BROWSER_SMOKE_ALLOW_LOCAL_DB !== '1' || !['localhost','127.0.0.1'].includes(target.hostname) ||
   !/^\/vendor_dashboard_browser_smoke_\d+_\d+$/.test(target.pathname)) throw new Error('Unverified FIN03 post-check target');
 const before=JSON.parse(await readFile(process.env.BROWSER_SMOKE_EVIDENCE_PATH!,'utf8'));
-const db=new PrismaClient();
+const db=new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 try {
   const [identity]=await db.$queryRawUnsafe<any[]>(`SELECT current_setting('server_version_num')::int/10000 AS major,
     (pg_control_system()).system_identifier::text AS cluster,shobj_description(d.oid,'pg_database') AS proof,

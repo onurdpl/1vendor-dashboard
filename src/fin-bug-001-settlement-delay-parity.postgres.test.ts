@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -120,7 +121,7 @@ describeWithPostgres('FIN-BUG-001 settlement delay parity with isolated PostgreS
       await import('../backend/src/modules/finance/settlement-schedule.service.js'));
     ({ getVendorFinanceDashboard, preparePayoutBatch, markPayoutBatchReview } =
       await import('../backend/src/modules/finance/finance.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
 
     const run = `fin-bug-001-${process.pid}-${Date.now()}-${++sequence}`;

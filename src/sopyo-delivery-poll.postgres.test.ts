@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import {
   MISSING_DELIVERY_DATE_REASON,
   SETTLEMENT_DELAY_PENDING_REASON,
@@ -27,7 +28,7 @@ describeWithPostgres('FIN-BUG-003 isolated Sopyo delivery adapter on PostgreSQL'
     process.env.SOPYO_CREDENTIAL_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
     ({ pollSopyoDeliveredOrders: poll } = await import('../backend/src/modules/vendor-integration/sopyo-delivery-poll.service.js'));
     ({ saveOrReplaceSopyoCredential: saveCredential } = await import('../backend/src/modules/vendor-integration/sopyo-credential.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
   });
 

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const url = process.env.TEST_DATABASE_URL?.trim();
 
@@ -22,7 +23,7 @@ describe.skipIf(!url)('I06-D2 populated identity migration on disposable Postgre
         target.pathname !== '/sporgym_i06d2_migration_validation' || target.search !== '?schema=public') {
       throw new Error('I06-D2 migration test requires its own disposable loopback database.');
     }
-    db = new PrismaClient({ datasources: { db: { url } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     await db.$connect();
     expect(await db.vendor.count()).toBe(0);
     expect(await db.vendorAllocation.count()).toBe(0);

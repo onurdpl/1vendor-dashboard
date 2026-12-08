@@ -1117,3 +1117,16 @@ For every future finance audit:
 8. UNKNOWN stays UNKNOWN until evidence exists.
 9. Do not change existing finance business rules merely to make automation easier.
 10. PAID remains explicit Admin confirmation of external payment.
+
+
+## Option B checkpoint continuation — 2026-12-08
+
+The owner explicitly permits publication of the verified technical Finance checkpoint with documented outstanding financial/concurrency regressions. Green CI is temporarily not a prerequisite for starting the existing lifecycle development. Green required checks remain mandatory before merge, release and production deployment. PR118 stays Draft and unmerged; no scheduler or deployment activation is authorized. This changes development sequencing gates, not financial architecture, recovery policy or business rules.
+
+The complete individual classification of all53 retained failures, technical correction evidence, unchanged financial expectations and lifecycle assignments is in [the Option B classification](FINANCE_CHECKPOINT_OPTION_B_FAILURE_CLASSIFICATION.md).18 original failures have focused passing technical corrections;10 credit/DRAFT assertion violations are retained,24 financial/concurrency failures remain unresolved and one read-only metadata-pagination failure has an unresolved root cause. These counts describe the retained53-case set, not a fresh full CI result.
+
+The independently verified100.00TRY credit omitted from a150.00TRY DRAFT belongs to01B2B5 and is cross-referenced to01B2C. Both operations committed, but no payout occurred. Serializable Apply retained a pre-lock snapshot while waiting on Vendor coordination. Introduction by C3 is UNKNOWN; no architecture fix or changed isolation is made here. FIN-DESIGN-007 remains open for later liability against already selected payout authority.
+
+Existing recovery contracts are not reopened or declared violated merely because older tests expected two events, both competing workers to return fulfilled, or permanent stalling of every STARTED attempt. Tests now preserve exact owner/authorization evidence and, for the current approved interrupted protocol, exact old retirement plus separately attributed bounded successor authority. Unproven replacement/ownership schedules remain explicitly unresolved. No financial assertion is silently removed or marked expected-to-fail.
+
+The next existing Finance task remains01B2B4 — R1 Financial Lifecycle. This checkpoint does not start it.01B2B5,01B2B6,01B2C,FIN-DESIGN-007,01B3,01C,01D and P05 retain their existing scope. Original reports, archive, consolidated register and historical ADR artifacts remain preserved.

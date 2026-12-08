@@ -1,4 +1,5 @@
 import { PrismaClient } from '../../../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../../../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { upsertSeedUser } from '../../../backend/prisma/seed-user-utils.js';
 
 const url = new URL(process.env.DATABASE_URL ?? 'file:invalid');
@@ -10,7 +11,7 @@ if (process.env.AUTH_BROWSER_ALLOW_LOCAL_DB !== '1' ||
   throw new Error('Unverified vendor context fixture target.');
 }
 
-const db = new PrismaClient();
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 try {
   const [identity] = await db.$queryRawUnsafe<Array<{
     major: number; cluster: string; owner: string; databaseOwner: string; proof: string | null;

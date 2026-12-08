@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const url = process.env.TEST_DATABASE_URL;
 const databaseName = 'p4_07g_support_pagination_isolated';
@@ -21,7 +22,7 @@ describe.skipIf(!url)('Support pagination against disposable PostgreSQL', () => 
     process.env.SHOPIFY_ORDERS_CREATE_EXECUTOR_ENABLED = 'false';
     process.env.SCHEDULED_RECONCILIATION_ENABLED = 'false';
     const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js');
-    db = new PrismaClient({ datasources: { db: { url } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     await db.$connect();
     expect(await db.vendor.count()).toBe(0);
     expect(await db.user.count()).toBe(0);

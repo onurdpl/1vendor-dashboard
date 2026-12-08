@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient, type VendorIntegrationProviderCode } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -20,7 +21,7 @@ describeWithPostgres('Sopyo inbound shipment provider guard on isolated PostgreS
     ({ updateVendorIntegrationOrderShipment: updateShipment } = await import(
       '../backend/src/modules/vendor-integration/vendor-integration.shipment.service.js'
     ));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
   });
 

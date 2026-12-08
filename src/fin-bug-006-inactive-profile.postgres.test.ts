@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -26,7 +27,7 @@ describeWithPostgres('FIN-BUG-006 inactive profile preservation with isolated Po
       await import('../backend/src/modules/finance/finance.service.js'));
     ({ getSettlementScheduleDryRun: scheduleDryRun } =
       await import('../backend/src/modules/finance/settlement-schedule.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     vendorId = `fin-bug-006-${process.pid}-${Date.now()}-${++sequence}`;
     await db.vendor.create({ data: { id: vendorId, name: 'Inactive Profile Test Vendor' } });

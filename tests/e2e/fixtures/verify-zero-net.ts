@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { PrismaClient } from '../../../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../../../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { normalizeRefundEvidence } from '../../../backend/src/modules/finance/refund-evidence-normalizer.service.js';
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
@@ -10,7 +11,7 @@ if (process.env.BROWSER_SMOKE_ALLOW_LOCAL_DB !== '1' || !target ||
   throw new Error('Zero-net post-check requires the dedicated local browser-smoke database.');
 }
 
-const db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
 const run = 'browser-smoke-zero-net';
 const id = (suffix: string) => `${run}-${suffix}`;
 const shopifyOrder = `gid://shopify/Order/${run}`;

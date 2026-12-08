@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import type { AppEnv } from '../backend/src/config/env.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -28,7 +29,7 @@ describe.skipIf(!url || process.env.P4_06C_SEARCH_PG_ISOLATED !== '1')('Finance 
     process.env.DATABASE_URL = url;
     process.env.NODE_ENV = 'test';
     const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js');
-    db = new PrismaClient({ datasources: { db: { url } }, log: [{ emit: 'event', level: 'query' }] });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }), log: [{ emit: 'event', level: 'query' }] });
     db.$on('query', () => { queryCount += 1; });
     await db.$connect();
     const [identity] = await db.$queryRaw<Array<{ database: string; address: string; port: number; version: string }>>`

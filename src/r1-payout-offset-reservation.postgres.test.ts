@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { Prisma, PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { POST_APPROVAL_REFUND_ADJUSTMENT_REQUIRED_REASON } from '../backend/src/modules/finance/refund-offset.service.js';
 
 const url = process.env.TEST_DATABASE_URL?.trim();
@@ -41,7 +42,7 @@ suite('R1 Phase 2 guarded payout offset reservations (isolated PostgreSQL)', () 
     }
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = url;
-    db = new PrismaClient({ datasources: { db: { url } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     await db.$connect();
     const [identity] = await db.$queryRaw<Array<{ version: string; name: string; owner: string; port: number }>>`
       SELECT current_setting('server_version_num') AS version, current_database() AS name,
@@ -531,7 +532,11 @@ suite('R1 Phase 2 guarded payout offset reservations (isolated PostgreSQL)', () 
     expect(results.some((result) => result.status === 'fulfilled')).toBe(true);
     for (const [index, result] of results.entries()) {
       if (result.status !== 'rejected') continue;
-      expect(String(result.reason)).toMatch(/P2034|write conflict or a deadlock/);
+      expect(result.reason).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+        if (result.reason.code === 'P2034') expect(result.reason.code).toBe('P2034');
+        else expect(result.reason).toMatchObject({ code: 'P2010', meta: {
+          driverAdapterError: { cause: { kind: 'TransactionWriteConflict', originalCode: '40001' } },
+        } });
       // Serializable conflicts are retried by the caller, never treated as
       // proof that both routes consumed the same adjustment.
       if (index === 0) {

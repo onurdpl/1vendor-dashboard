@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -20,7 +21,7 @@ describeWithPostgres('vendor-owned Sopyo SALE shipping authority on isolated Pos
     process.env.DATABASE_URL = databaseUrl;
     ({ upsertSaleLedgerForAllocation } = await import('../backend/src/modules/finance/sale-ledger.service.js'));
     ({ previewApproval } = await import('../backend/src/modules/finance/settlement-approval.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
   });
 

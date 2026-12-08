@@ -2,6 +2,7 @@ import { fork, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const suite = databaseUrl ? describe : describe.skip;
@@ -31,7 +32,7 @@ suite('scheduled settlement job with two independent PostgreSQL workers', () => 
     }
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = databaseUrl;
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     const [{ version, name, owner, port }] = await db.$queryRaw<Array<{
       version: string; name: string; owner: string; port: number;

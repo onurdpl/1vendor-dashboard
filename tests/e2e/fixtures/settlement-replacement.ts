@@ -1,4 +1,5 @@
 import { PrismaClient } from '../../../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../../../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { upsertSeedUser } from '../../../backend/prisma/seed-user-utils.js';
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
@@ -12,7 +13,7 @@ if (process.env.BROWSER_SMOKE_ALLOW_LOCAL_DB !== '1' || !target ||
 process.env.DATABASE_URL = databaseUrl;
 const { recordVerifiedDeliveredObservation } = await import('../../../backend/src/modules/shipping/allocation-delivered-observation.service.js');
 const { createSettlementScheduleDrafts } = await import('../../../backend/src/modules/finance/settlement-schedule.service.js');
-const db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
 const run = 'browser-smoke-settlement-replacement';
 const id = (suffix: string) => `${run}-${suffix}`;
 

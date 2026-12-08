@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
@@ -43,7 +44,7 @@ describeWithPostgres('initiating Vendor shipment claim on disposable PostgreSQL'
     process.env.DATABASE_URL = testDatabaseUrl;
     ({ createShipmentExecution } = await import('../backend/src/modules/shipping/shipping-execution.service.js'));
     ({ acquireShopifyOrderTransactionLock } = await import('../backend/src/modules/shopify/orders-create-ownership.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: testDatabaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: testDatabaseUrl }) });
     await db.$connect();
     await db.vendor.createMany({ data: [
       { id: vendorA, name: 'Synthetic Vendor A' },
