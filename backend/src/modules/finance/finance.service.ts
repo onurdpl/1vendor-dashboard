@@ -1,3 +1,4 @@
+import { observePostgresOperation, confirmedPostgresAbort, POSTGRES_AUTHORITY_RUNTIME } from '../../db/postgres-operation.js';
 import { prisma } from '../../db/prisma.js';
 import { FinanceEventType, Prisma } from '@prisma/client';
 import {
@@ -64,6 +65,7 @@ import { findBlockingFinanceIntegrityAlerts } from './finance-integrity-alert.se
 import { parseAdminDeclaredEftTime } from './manual-eft-attestation.js';
 import { classifyR1EftRefundTiming } from './r1-eft-refund-timing.service.js';
 import { reserveVerifiedPayoutOffsetsInTransaction } from './payout-offset-reservation.service.js';
+import { lockAvailableRefundAdjustmentAuthority } from './refund-adjustment-authority.service.js';
 import { assertR1PayoutMonetaryAuthority } from './payout-offset-lifecycle.service.js';
 import { proveR1ClaimCoveredRefunds, proveR1MissedRefundsForSentEft, type R1MissedRefundProof } from './payout-offset-missed-refund.service.js';
 import { finalizeR1PayoutOffsetClaimsInTransaction } from './payout-offset-finalization.service.js';
@@ -2850,12 +2852,15 @@ export async function preparePayoutBatch(
   let verifiedVendorId: string | null = null;
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await prisma.$transaction((tx) => preparePayoutBatchInTransaction(tx, input, createdByUserId, false, (id) => { verifiedVendorId = id; }), {
-        isolationLevel: 'Serializable',
-      });
+      return await observePostgresOperation({owner:'ordinary-payout',operationId:input.vendorId!,vendorId:input.vendorId!},()=>prisma.$transaction((tx) => preparePayoutBatchInTransaction(tx, input, createdByUserId, false, (id) => { verifiedVendorId = id; }), {
+        isolationLevel: 'ReadCommitted',
+      }));
     } catch (error) {
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError) ||
-          (error.code !== 'P2034' && !(error.code === 'P2010' && error.meta?.code === '40001'))) {
+      const observed = confirmedPostgresAbort(error, 'ordinary-payout');
+      const supportedObserved = observed?.sqlState === '40001' || observed?.sqlState === '40P01' && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
+      const supportedNative = POSTGRES_AUTHORITY_RUNTIME.client === '6.19.3' && error instanceof Prisma.PrismaClientKnownRequestError && error.clientVersion === '6.19.3' &&
+        (error.code === 'P2034' || error.code === 'P2010' && error.meta?.code === '40001');
+      if (!supportedObserved && !supportedNative) {
         throw error;
       }
       if (attempt === 2) {
@@ -2871,7 +2876,7 @@ export async function prepareR1PayoutBatch(input: PreparePayoutBatchDto, actorId
     throw new Error('R1_PAYOUT_PREPARATION_IDENTITY_REQUIRED');
   }
   return prisma.$transaction((tx) => prepareR1PayoutBatchInTransaction(tx, input, actorId, requestId),
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 async function prepareR1PayoutBatchInTransaction(
@@ -2908,6 +2913,7 @@ export async function prepareAdminPayoutBatchWithR1(
       SELECT "id" FROM "Vendor" WHERE "id" = ${input.vendorId} FOR UPDATE
     `);
     if (vendor.length !== 1) throw new Error('R1_VENDOR_NOT_FOUND');
+    await lockAvailableRefundAdjustmentAuthority(tx, input.vendorId);
     const priorClaims = await tx.payoutOffsetClaim.findMany({
       where: { idempotencyKey: { startsWith: `r1:${requestId}:` } },
       select: { payoutBatchId: true, vendorId: true, reservedBy: true },
@@ -2955,7 +2961,7 @@ export async function prepareAdminPayoutBatchWithR1(
     } });
     if (!batch) throw new Error('R1_PAYOUT_BATCH_NOT_FOUND');
     return mapPayoutBatch(batch);
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 async function preparePayoutBatchInTransaction(
@@ -2972,6 +2978,9 @@ async function preparePayoutBatchInTransaction(
     // Capture original-operation evidence only; no post-rollback identity lookup.
     if (lockedVendors?.length === 1 && lockedVendors[0].id === input.vendorId) {
       onVerifiedVendor?.(lockedVendors[0].id);
+    }
+    if (lockedVendors?.length === 1) {
+      await lockAvailableRefundAdjustmentAuthority(tx, input.vendorId);
     }
     // R1 remains disconnected from normal preparation. If an isolated R1 debt
     // reservation exists, the legacy aggregate debt route cannot safely assign

@@ -2,6 +2,7 @@ import { Prisma, type PayoutOffsetSourceType } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import { calculateRefundOffsetAmounts } from './refund-offset.service.js';
 import { reconcilePayoutOffsetAuthorityInTransaction } from './payout-offset-authority-diagnostics.service.js';
+import { lockAvailableRefundAdjustmentAuthority, assertRefundAdjustmentAuthorityConserved } from './refund-adjustment-authority.service.js';
 
 type ReservationInput = {
   vendorId: string;
@@ -50,6 +51,7 @@ export async function reserveVerifiedPayoutOffsetsInTransaction(
       SELECT "id" FROM "Vendor" WHERE "id" = ${input.vendorId} FOR UPDATE
     `);
     if (vendors.length !== 1) throw new Error('R1_VENDOR_NOT_FOUND');
+    await lockAvailableRefundAdjustmentAuthority(tx, input.vendorId);
 
     const batch = await tx.payoutBatch.findUnique({
       where: { id: input.payoutBatchId },
@@ -302,5 +304,7 @@ export async function reserveVerifiedPayoutOffsetsInTransaction(
         availableMinor -= reservedAmountMinor;
       }
     }
+    await assertRefundAdjustmentAuthorityConserved(tx, input.vendorId,
+      claims.flatMap((claim) => claim.settlementRefundAdjustmentId ? [claim.settlementRefundAdjustmentId] : []));
     return { writesPerformed: claims.length > 0, claims };
 }

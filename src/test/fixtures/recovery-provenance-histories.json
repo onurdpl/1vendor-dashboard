@@ -1,0 +1,1332 @@
+{
+  "v1Scoped": [
+    {
+      "id": "188e41c4-f60c-47b9-929f-ae1a69dadbac",
+      "settlementApprovalId": "cmxcdn3za00278oylss88oxxu",
+      "vendorId": "c5c13-58269-1796593934066-2-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn3za00278oylss88oxxu\",\"expectedVendorId\":\"c5c13-58269-1796593934066-2-vendor\",\"attemptId\":\"188e41c4-f60c-47b9-929f-ae1a69dadbac\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:52:14.571",
+      "completedAt": "2026-12-18T00:00:00.079",
+      "events": [
+        {
+          "id": "c5c13:slot:188e41c4-f60c-47b9-929f-ae1a69dadbac:1",
+          "attemptId": "188e41c4-f60c-47b9-929f-ae1a69dadbac",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.571"
+        },
+        {
+          "id": "c5c13:slot:188e41c4-f60c-47b9-929f-ae1a69dadbac:2",
+          "attemptId": "188e41c4-f60c-47b9-929f-ae1a69dadbac",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.596"
+        },
+        {
+          "id": "c5c13:slot:188e41c4-f60c-47b9-929f-ae1a69dadbac:3",
+          "attemptId": "188e41c4-f60c-47b9-929f-ae1a69dadbac",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.599"
+        },
+        {
+          "id": "cmxcdn3ze002b8oyly477um5o",
+          "attemptId": "188e41c4-f60c-47b9-929f-ae1a69dadbac",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-06T21:52:14.571"
+        },
+        {
+          "id": "cmxcdn404002d8oyls4yl49yt",
+          "attemptId": "188e41c4-f60c-47b9-929f-ae1a69dadbac",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:52:14.596"
+        },
+        {
+          "id": "cmxcdn406002f8oyl3n8scm8q",
+          "attemptId": "188e41c4-f60c-47b9-929f-ae1a69dadbac",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:52:14.599"
+        },
+        {
+          "id": "cmxcdn40a002h8oylqlslg8dc",
+          "attemptId": "188e41c4-f60c-47b9-929f-ae1a69dadbac",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn3za00278oylss88oxxu\",\"expectedVendorId\":\"c5c13-58269-1796593934066-2-vendor\",\"attemptId\":\"188e41c4-f60c-47b9-929f-ae1a69dadbac\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:52:14.602"
+        }
+      ]
+    },
+    {
+      "id": "3c851788-e468-40ae-9dca-a79de1c57ed5",
+      "settlementApprovalId": "cmxcdn4jn007b8oyl1tgf5das",
+      "vendorId": "c5c13-58269-1796593934066-6-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn4jn007b8oyl1tgf5das\",\"expectedVendorId\":\"c5c13-58269-1796593934066-6-vendor\",\"attemptId\":\"3c851788-e468-40ae-9dca-a79de1c57ed5\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:52:15.303",
+      "completedAt": "2027-01-15T00:00:00.059",
+      "events": [
+        {
+          "id": "c5c13:slot:3c851788-e468-40ae-9dca-a79de1c57ed5:1",
+          "attemptId": "3c851788-e468-40ae-9dca-a79de1c57ed5",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.304"
+        },
+        {
+          "id": "c5c13:slot:3c851788-e468-40ae-9dca-a79de1c57ed5:2",
+          "attemptId": "3c851788-e468-40ae-9dca-a79de1c57ed5",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.306"
+        },
+        {
+          "id": "c5c13:slot:3c851788-e468-40ae-9dca-a79de1c57ed5:3",
+          "attemptId": "3c851788-e468-40ae-9dca-a79de1c57ed5",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.309"
+        },
+        {
+          "id": "cmxcdn4jr007f8oylz6bb53ju",
+          "attemptId": "3c851788-e468-40ae-9dca-a79de1c57ed5",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-06T21:52:15.304"
+        },
+        {
+          "id": "cmxcdn4ju007h8oylqdbj5fdn",
+          "attemptId": "3c851788-e468-40ae-9dca-a79de1c57ed5",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:52:15.306"
+        },
+        {
+          "id": "cmxcdn4jw007j8oyldo9hbi8y",
+          "attemptId": "3c851788-e468-40ae-9dca-a79de1c57ed5",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:52:15.309"
+        },
+        {
+          "id": "cmxcdn4jz007l8oyl9x99h0ky",
+          "attemptId": "3c851788-e468-40ae-9dca-a79de1c57ed5",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn4jn007b8oyl1tgf5das\",\"expectedVendorId\":\"c5c13-58269-1796593934066-6-vendor\",\"attemptId\":\"3c851788-e468-40ae-9dca-a79de1c57ed5\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:52:15.312"
+        }
+      ]
+    },
+    {
+      "id": "441ecf2c-a206-4f78-8159-15ceb518b5a2",
+      "settlementApprovalId": "cmxcdn470003o8oyll6z7fep1",
+      "vendorId": "c5c13-58269-1796593934066-3-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn470003o8oyll6z7fep1\",\"expectedVendorId\":\"c5c13-58269-1796593934066-3-vendor\",\"attemptId\":\"441ecf2c-a206-4f78-8159-15ceb518b5a2\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:52:14.848",
+      "completedAt": "2026-12-25T00:00:00.059",
+      "events": [
+        {
+          "id": "c5c13:slot:441ecf2c-a206-4f78-8159-15ceb518b5a2:1",
+          "attemptId": "441ecf2c-a206-4f78-8159-15ceb518b5a2",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.849"
+        },
+        {
+          "id": "c5c13:slot:441ecf2c-a206-4f78-8159-15ceb518b5a2:2",
+          "attemptId": "441ecf2c-a206-4f78-8159-15ceb518b5a2",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.851"
+        },
+        {
+          "id": "c5c13:slot:441ecf2c-a206-4f78-8159-15ceb518b5a2:3",
+          "attemptId": "441ecf2c-a206-4f78-8159-15ceb518b5a2",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.854"
+        },
+        {
+          "id": "cmxcdn474003s8oylnslv3jea",
+          "attemptId": "441ecf2c-a206-4f78-8159-15ceb518b5a2",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-06T21:52:14.848"
+        },
+        {
+          "id": "cmxcdn477003u8oylkrkzcb66",
+          "attemptId": "441ecf2c-a206-4f78-8159-15ceb518b5a2",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:52:14.851"
+        },
+        {
+          "id": "cmxcdn479003w8oylvyqgdtli",
+          "attemptId": "441ecf2c-a206-4f78-8159-15ceb518b5a2",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:52:14.854"
+        },
+        {
+          "id": "cmxcdn47d003y8oylp9q5xemi",
+          "attemptId": "441ecf2c-a206-4f78-8159-15ceb518b5a2",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn470003o8oyll6z7fep1\",\"expectedVendorId\":\"c5c13-58269-1796593934066-3-vendor\",\"attemptId\":\"441ecf2c-a206-4f78-8159-15ceb518b5a2\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:52:14.857"
+        }
+      ]
+    },
+    {
+      "id": "6eb937e8-d79d-47ea-a3bb-9d2c32166a01",
+      "settlementApprovalId": "cmxcdn3ti000u8oylgd9llu94",
+      "vendorId": "c5c13-58269-1796593934066-1-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn3ti000u8oylgd9llu94\",\"expectedVendorId\":\"c5c13-58269-1796593934066-1-vendor\",\"attemptId\":\"6eb937e8-d79d-47ea-a3bb-9d2c32166a01\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:52:14.364",
+      "completedAt": "2026-12-11T00:00:00.079",
+      "events": [
+        {
+          "id": "c5c13:slot:6eb937e8-d79d-47ea-a3bb-9d2c32166a01:1",
+          "attemptId": "6eb937e8-d79d-47ea-a3bb-9d2c32166a01",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.365"
+        },
+        {
+          "id": "c5c13:slot:6eb937e8-d79d-47ea-a3bb-9d2c32166a01:2",
+          "attemptId": "6eb937e8-d79d-47ea-a3bb-9d2c32166a01",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.372"
+        },
+        {
+          "id": "c5c13:slot:6eb937e8-d79d-47ea-a3bb-9d2c32166a01:3",
+          "attemptId": "6eb937e8-d79d-47ea-a3bb-9d2c32166a01",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.398"
+        },
+        {
+          "id": "cmxcdn3to000y8oyl31121e22",
+          "attemptId": "6eb937e8-d79d-47ea-a3bb-9d2c32166a01",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-06T21:52:14.365"
+        },
+        {
+          "id": "cmxcdn3tw00108oyl9pc4j793",
+          "attemptId": "6eb937e8-d79d-47ea-a3bb-9d2c32166a01",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:52:14.372"
+        },
+        {
+          "id": "cmxcdn3um00128oyl068pj4zc",
+          "attemptId": "6eb937e8-d79d-47ea-a3bb-9d2c32166a01",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:52:14.398"
+        },
+        {
+          "id": "cmxcdn3uq00148oylubyd33vt",
+          "attemptId": "6eb937e8-d79d-47ea-a3bb-9d2c32166a01",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn3ti000u8oylgd9llu94\",\"expectedVendorId\":\"c5c13-58269-1796593934066-1-vendor\",\"attemptId\":\"6eb937e8-d79d-47ea-a3bb-9d2c32166a01\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:52:14.402"
+        }
+      ]
+    },
+    {
+      "id": "b6f74b46-59a9-49c7-a7c0-0b9869d4f57a",
+      "settlementApprovalId": "cmxcdn4fu00668oyltpno6yel",
+      "vendorId": "c5c13-58269-1796593934066-5-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn4fu00668oyltpno6yel\",\"expectedVendorId\":\"c5c13-58269-1796593934066-5-vendor\",\"attemptId\":\"b6f74b46-59a9-49c7-a7c0-0b9869d4f57a\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:52:15.167",
+      "completedAt": "2027-01-08T00:00:00.059",
+      "events": [
+        {
+          "id": "c5c13:slot:b6f74b46-59a9-49c7-a7c0-0b9869d4f57a:1",
+          "attemptId": "b6f74b46-59a9-49c7-a7c0-0b9869d4f57a",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.168"
+        },
+        {
+          "id": "c5c13:slot:b6f74b46-59a9-49c7-a7c0-0b9869d4f57a:2",
+          "attemptId": "b6f74b46-59a9-49c7-a7c0-0b9869d4f57a",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.17"
+        },
+        {
+          "id": "c5c13:slot:b6f74b46-59a9-49c7-a7c0-0b9869d4f57a:3",
+          "attemptId": "b6f74b46-59a9-49c7-a7c0-0b9869d4f57a",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.172"
+        },
+        {
+          "id": "cmxcdn4fz006a8oylrghz3ym7",
+          "attemptId": "b6f74b46-59a9-49c7-a7c0-0b9869d4f57a",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-06T21:52:15.167"
+        },
+        {
+          "id": "cmxcdn4g2006c8oylzftfvr99",
+          "attemptId": "b6f74b46-59a9-49c7-a7c0-0b9869d4f57a",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:52:15.17"
+        },
+        {
+          "id": "cmxcdn4g4006e8oyl6krtml3m",
+          "attemptId": "b6f74b46-59a9-49c7-a7c0-0b9869d4f57a",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:52:15.172"
+        },
+        {
+          "id": "cmxcdn4g7006g8oylc0imyavw",
+          "attemptId": "b6f74b46-59a9-49c7-a7c0-0b9869d4f57a",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn4fu00668oyltpno6yel\",\"expectedVendorId\":\"c5c13-58269-1796593934066-5-vendor\",\"attemptId\":\"b6f74b46-59a9-49c7-a7c0-0b9869d4f57a\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:52:15.176"
+        }
+      ]
+    },
+    {
+      "id": "e2211b56-e140-43fc-a33a-632f89155b27",
+      "settlementApprovalId": "cmxcdn4o9008o8oyltge5va6w",
+      "vendorId": "c5c13-58269-1796593934066-7-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn4o9008o8oyltge5va6w\",\"expectedVendorId\":\"c5c13-58269-1796593934066-7-vendor\",\"attemptId\":\"e2211b56-e140-43fc-a33a-632f89155b27\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:52:15.47",
+      "completedAt": "2027-01-22T00:00:00.099",
+      "events": [
+        {
+          "id": "c5c13:slot:e2211b56-e140-43fc-a33a-632f89155b27:1",
+          "attemptId": "e2211b56-e140-43fc-a33a-632f89155b27",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.471"
+        },
+        {
+          "id": "c5c13:slot:e2211b56-e140-43fc-a33a-632f89155b27:2",
+          "attemptId": "e2211b56-e140-43fc-a33a-632f89155b27",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.494"
+        },
+        {
+          "id": "c5c13:slot:e2211b56-e140-43fc-a33a-632f89155b27:3",
+          "attemptId": "e2211b56-e140-43fc-a33a-632f89155b27",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.517"
+        },
+        {
+          "id": "cmxcdn4oe008s8oyl225ktgcj",
+          "attemptId": "e2211b56-e140-43fc-a33a-632f89155b27",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-06T21:52:15.471"
+        },
+        {
+          "id": "cmxcdn4p2008u8oyl6rqlwcfk",
+          "attemptId": "e2211b56-e140-43fc-a33a-632f89155b27",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:52:15.494"
+        },
+        {
+          "id": "cmxcdn4pp008w8oyld3xvxp1v",
+          "attemptId": "e2211b56-e140-43fc-a33a-632f89155b27",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:52:15.517"
+        },
+        {
+          "id": "cmxcdn4ps008y8oyl43pp2des",
+          "attemptId": "e2211b56-e140-43fc-a33a-632f89155b27",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn4o9008o8oyltge5va6w\",\"expectedVendorId\":\"c5c13-58269-1796593934066-7-vendor\",\"attemptId\":\"e2211b56-e140-43fc-a33a-632f89155b27\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:52:15.521"
+        }
+      ]
+    },
+    {
+      "id": "ef886baf-26b6-4f1a-9bca-6ed2645b7ec2",
+      "settlementApprovalId": "cmxcdn4w000a98oylak0g0rhd",
+      "vendorId": "c5c13-58269-1796593934066-9-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn4w000a98oylak0g0rhd\",\"expectedVendorId\":\"c5c13-58269-1796593934066-9-vendor\",\"attemptId\":\"ef886baf-26b6-4f1a-9bca-6ed2645b7ec2\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:52:15.749",
+      "completedAt": "2027-02-05T00:00:00.059",
+      "events": [
+        {
+          "id": "c5c13:slot:ef886baf-26b6-4f1a-9bca-6ed2645b7ec2:1",
+          "attemptId": "ef886baf-26b6-4f1a-9bca-6ed2645b7ec2",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.749"
+        },
+        {
+          "id": "c5c13:slot:ef886baf-26b6-4f1a-9bca-6ed2645b7ec2:2",
+          "attemptId": "ef886baf-26b6-4f1a-9bca-6ed2645b7ec2",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.752"
+        },
+        {
+          "id": "c5c13:slot:ef886baf-26b6-4f1a-9bca-6ed2645b7ec2:3",
+          "attemptId": "ef886baf-26b6-4f1a-9bca-6ed2645b7ec2",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.754"
+        },
+        {
+          "id": "cmxcdn4w400ad8oyl1bmuukng",
+          "attemptId": "ef886baf-26b6-4f1a-9bca-6ed2645b7ec2",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-06T21:52:15.749"
+        },
+        {
+          "id": "cmxcdn4w700af8oylbf8li5ty",
+          "attemptId": "ef886baf-26b6-4f1a-9bca-6ed2645b7ec2",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:52:15.752"
+        },
+        {
+          "id": "cmxcdn4wa00ah8oyl1uwdp4e3",
+          "attemptId": "ef886baf-26b6-4f1a-9bca-6ed2645b7ec2",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:52:15.754"
+        },
+        {
+          "id": "cmxcdn4wd00aj8oylmyix6wt3",
+          "attemptId": "ef886baf-26b6-4f1a-9bca-6ed2645b7ec2",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn4w000a98oylak0g0rhd\",\"expectedVendorId\":\"c5c13-58269-1796593934066-9-vendor\",\"attemptId\":\"ef886baf-26b6-4f1a-9bca-6ed2645b7ec2\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:52:15.757"
+        }
+      ]
+    },
+    {
+      "id": "f11aa5a2-4dc1-4f45-881d-6f14897d9284",
+      "settlementApprovalId": "cmxcdn4bt004v8oylnrflbv3z",
+      "vendorId": "c5c13-58269-1796593934066-4-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn4bt004v8oylnrflbv3z\",\"expectedVendorId\":\"c5c13-58269-1796593934066-4-vendor\",\"attemptId\":\"f11aa5a2-4dc1-4f45-881d-6f14897d9284\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:52:15.022",
+      "completedAt": "2027-01-01T00:00:00.059",
+      "events": [
+        {
+          "id": "c5c13:slot:f11aa5a2-4dc1-4f45-881d-6f14897d9284:1",
+          "attemptId": "f11aa5a2-4dc1-4f45-881d-6f14897d9284",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.022"
+        },
+        {
+          "id": "c5c13:slot:f11aa5a2-4dc1-4f45-881d-6f14897d9284:2",
+          "attemptId": "f11aa5a2-4dc1-4f45-881d-6f14897d9284",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.025"
+        },
+        {
+          "id": "c5c13:slot:f11aa5a2-4dc1-4f45-881d-6f14897d9284:3",
+          "attemptId": "f11aa5a2-4dc1-4f45-881d-6f14897d9284",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.027"
+        },
+        {
+          "id": "cmxcdn4bx004z8oyl6w0qzt8z",
+          "attemptId": "f11aa5a2-4dc1-4f45-881d-6f14897d9284",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-06T21:52:15.022"
+        },
+        {
+          "id": "cmxcdn4c000518oyl7wq8rrp1",
+          "attemptId": "f11aa5a2-4dc1-4f45-881d-6f14897d9284",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:52:15.025"
+        },
+        {
+          "id": "cmxcdn4c200538oyls010ikuo",
+          "attemptId": "f11aa5a2-4dc1-4f45-881d-6f14897d9284",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:52:15.027"
+        },
+        {
+          "id": "cmxcdn4c600558oylzldd33tk",
+          "attemptId": "f11aa5a2-4dc1-4f45-881d-6f14897d9284",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdn4bt004v8oylnrflbv3z\",\"expectedVendorId\":\"c5c13-58269-1796593934066-4-vendor\",\"attemptId\":\"f11aa5a2-4dc1-4f45-881d-6f14897d9284\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:52:15.03"
+        }
+      ]
+    },
+    {
+      "id": "technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3",
+      "settlementApprovalId": "cmxcdn3za00278oylss88oxxu",
+      "vendorId": "c5c13-58269-1796593934066-2-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"attemptId\":\"technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3\",\"settlementApprovalId\":\"cmxcdn3za00278oylss88oxxu\",\"expectedVendorId\":\"c5c13-58269-1796593934066-2-vendor\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:52:14.708",
+      "completedAt": "2026-12-18T00:03:16.054",
+      "events": [
+        {
+          "id": "c5c13:claim:a02007313165a6aae5a8bee42b42c85320a6198db44b1e49e682e730a26330a5",
+          "attemptId": "technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3",
+          "outcome": "STARTED",
+          "reasonCode": "C5C13_DEFERRED_CLAIM_V1",
+          "reasonDetail": "{\"kind\":\"C5C13_DEFERRED_CLAIM_V1\",\"parentId\":\"technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe\",\"rootId\":\"188e41c4-f60c-47b9-929f-ae1a69dadbac\",\"generation\":2,\"vendorId\":\"c5c13-58269-1796593934066-2-vendor\",\"settlementApprovalId\":\"cmxcdn3za00278oylss88oxxu\",\"reservedBudget\":3,\"dueAt\":\"2026-12-18T00:03:15.993Z\",\"policy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000}}",
+          "createdAt": "2026-12-06T21:52:14.708"
+        },
+        {
+          "id": "c5c13:slot:technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3:1",
+          "attemptId": "technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.709"
+        },
+        {
+          "id": "c5c13:slot:technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3:2",
+          "attemptId": "technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.712"
+        },
+        {
+          "id": "c5c13:slot:technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3:3",
+          "attemptId": "technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.715"
+        },
+        {
+          "id": "cmxcdn43c002p8oyl5ubtlcnb",
+          "attemptId": "technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:52:14.712"
+        },
+        {
+          "id": "cmxcdn43e002r8oylwy8fbunp",
+          "attemptId": "technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:52:14.715"
+        },
+        {
+          "id": "cmxcdn43i002t8oylx3xsc33x",
+          "attemptId": "technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"attemptId\":\"technical-recovery:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3\",\"settlementApprovalId\":\"cmxcdn3za00278oylss88oxxu\",\"expectedVendorId\":\"c5c13-58269-1796593934066-2-vendor\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:52:14.718"
+        }
+      ]
+    },
+    {
+      "id": "technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe",
+      "settlementApprovalId": "cmxcdn3za00278oylss88oxxu",
+      "vendorId": "c5c13-58269-1796593934066-2-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"attemptId\":\"technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe\",\"settlementApprovalId\":\"cmxcdn3za00278oylss88oxxu\",\"expectedVendorId\":\"c5c13-58269-1796593934066-2-vendor\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:52:14.631",
+      "completedAt": "2026-12-18T00:01:07.684",
+      "events": [
+        {
+          "id": "c5c13:claim:91848a16406353308073deec01789f9fe3a30927c8609663c604902d5988d3a3",
+          "attemptId": "technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe",
+          "outcome": "STARTED",
+          "reasonCode": "C5C13_DEFERRED_CLAIM_V1",
+          "reasonDetail": "{\"kind\":\"C5C13_DEFERRED_CLAIM_V1\",\"parentId\":\"188e41c4-f60c-47b9-929f-ae1a69dadbac\",\"rootId\":\"188e41c4-f60c-47b9-929f-ae1a69dadbac\",\"generation\":1,\"vendorId\":\"c5c13-58269-1796593934066-2-vendor\",\"settlementApprovalId\":\"cmxcdn3za00278oylss88oxxu\",\"reservedBudget\":3,\"dueAt\":\"2026-12-18T00:01:07.583Z\",\"policy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000}}",
+          "createdAt": "2026-12-06T21:52:14.631"
+        },
+        {
+          "id": "c5c13:slot:technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe:1",
+          "attemptId": "technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.632"
+        },
+        {
+          "id": "c5c13:slot:technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe:2",
+          "attemptId": "technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.634"
+        },
+        {
+          "id": "c5c13:slot:technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe:3",
+          "attemptId": "technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:14.657"
+        },
+        {
+          "id": "cmxcdn416002j8oyltaz6lcub",
+          "attemptId": "technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:52:14.634"
+        },
+        {
+          "id": "cmxcdn41s002l8oylthxsruhb",
+          "attemptId": "technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:52:14.657"
+        },
+        {
+          "id": "cmxcdn42h002n8oyl5y3rqkep",
+          "attemptId": "technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"attemptId\":\"technical-recovery:f39174c6fb9747e7d65b3d8a751a7bd5314d6297d10a6de0a2c10d4e5e2b89fe\",\"settlementApprovalId\":\"cmxcdn3za00278oylss88oxxu\",\"expectedVendorId\":\"c5c13-58269-1796593934066-2-vendor\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:52:14.682"
+        }
+      ]
+    },
+    {
+      "id": "technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06",
+      "settlementApprovalId": "cmxcdn4o9008o8oyltge5va6w",
+      "vendorId": "c5c13-58269-1796593934066-7-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"attemptId\":\"technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06\",\"settlementApprovalId\":\"cmxcdn4o9008o8oyltge5va6w\",\"expectedVendorId\":\"c5c13-58269-1796593934066-7-vendor\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:52:15.56",
+      "completedAt": "2027-01-22T00:01:06.755",
+      "events": [
+        {
+          "id": "c5c13:claim:9efff63246079e63dcb3952f885690f64cc9c1f830ae340a0b526a56d33cc41b",
+          "attemptId": "technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06",
+          "outcome": "STARTED",
+          "reasonCode": "C5C13_DEFERRED_CLAIM_V1",
+          "reasonDetail": "{\"kind\":\"C5C13_DEFERRED_CLAIM_V1\",\"parentId\":\"e2211b56-e140-43fc-a33a-632f89155b27\",\"rootId\":\"e2211b56-e140-43fc-a33a-632f89155b27\",\"generation\":1,\"vendorId\":\"c5c13-58269-1796593934066-7-vendor\",\"settlementApprovalId\":\"cmxcdn4o9008o8oyltge5va6w\",\"reservedBudget\":3,\"dueAt\":\"2027-01-22T00:01:06.674Z\",\"policy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000}}",
+          "createdAt": "2026-12-06T21:52:15.56"
+        },
+        {
+          "id": "c5c13:slot:technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06:1",
+          "attemptId": "technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.561"
+        },
+        {
+          "id": "c5c13:slot:technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06:2",
+          "attemptId": "technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.564"
+        },
+        {
+          "id": "c5c13:slot:technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06:3",
+          "attemptId": "technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:52:15.586"
+        },
+        {
+          "id": "cmxcdn4qz00968oylux4yme8j",
+          "attemptId": "technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:52:15.563"
+        },
+        {
+          "id": "cmxcdn4rl00988oylmr7d9lsg",
+          "attemptId": "technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:52:15.585"
+        },
+        {
+          "id": "cmxcdn4rp009a8oylszof02ry",
+          "attemptId": "technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"attemptId\":\"technical-recovery:f86f725ae8ac9bc1789ceb9ea6af86e94a5dd55a327fe6871ad0ab48a6442a06\",\"settlementApprovalId\":\"cmxcdn4o9008o8oyltge5va6w\",\"expectedVendorId\":\"c5c13-58269-1796593934066-7-vendor\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:52:15.59"
+        }
+      ]
+    }
+  ],
+  "v1Precise": [
+    {
+      "id": "5e00c273-a3bf-4446-a84d-8b43105bbf2f",
+      "settlementApprovalId": "cmxcdkmve004r8opxsan9briu",
+      "vendorId": "c5c13-57957-1796593818001-14-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdkmve004r8opxsan9briu\",\"expectedVendorId\":\"c5c13-57957-1796593818001-14-vendor\",\"attemptId\":\"5e00c273-a3bf-4446-a84d-8b43105bbf2f\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2034\",\"P2034\",\"P2034\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:50:19.086",
+      "completedAt": "2027-03-11T00:00:01",
+      "events": [
+        {
+          "id": "c5c13:slot:5e00c273-a3bf-4446-a84d-8b43105bbf2f:1",
+          "attemptId": "5e00c273-a3bf-4446-a84d-8b43105bbf2f",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:50:19.086"
+        },
+        {
+          "id": "c5c13:slot:5e00c273-a3bf-4446-a84d-8b43105bbf2f:2",
+          "attemptId": "5e00c273-a3bf-4446-a84d-8b43105bbf2f",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:50:19.092"
+        },
+        {
+          "id": "c5c13:slot:5e00c273-a3bf-4446-a84d-8b43105bbf2f:3",
+          "attemptId": "5e00c273-a3bf-4446-a84d-8b43105bbf2f",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:50:19.099"
+        },
+        {
+          "id": "cmxcdkmvi004v8opx18bd0f5c",
+          "attemptId": "5e00c273-a3bf-4446-a84d-8b43105bbf2f",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-06T21:50:19.086"
+        },
+        {
+          "id": "cmxcdkmvo004x8opxaehpj5u0",
+          "attemptId": "5e00c273-a3bf-4446-a84d-8b43105bbf2f",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2034\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:50:19.092"
+        },
+        {
+          "id": "cmxcdkmvu004z8opxx8ytnehy",
+          "attemptId": "5e00c273-a3bf-4446-a84d-8b43105bbf2f",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2034\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:50:19.098"
+        },
+        {
+          "id": "cmxcdkmw100518opxglpd1p68",
+          "attemptId": "5e00c273-a3bf-4446-a84d-8b43105bbf2f",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdkmve004r8opxsan9briu\",\"expectedVendorId\":\"c5c13-57957-1796593818001-14-vendor\",\"attemptId\":\"5e00c273-a3bf-4446-a84d-8b43105bbf2f\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2034\",\"P2034\",\"P2034\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:50:19.105"
+        }
+      ]
+    },
+    {
+      "id": "6aa472b7-100e-430e-a016-b1e34708f18d",
+      "settlementApprovalId": "cmxcdkmjx002s8opxrtmz65mb",
+      "vendorId": "c5c13-57957-1796593818001-8-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdkmjx002s8opxrtmz65mb\",\"expectedVendorId\":\"c5c13-57957-1796593818001-8-vendor\",\"attemptId\":\"6aa472b7-100e-430e-a016-b1e34708f18d\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-06T21:50:18.673",
+      "completedAt": "2027-01-29T00:00:00.059",
+      "events": [
+        {
+          "id": "c5c13:slot:6aa472b7-100e-430e-a016-b1e34708f18d:1",
+          "attemptId": "6aa472b7-100e-430e-a016-b1e34708f18d",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:50:18.674"
+        },
+        {
+          "id": "c5c13:slot:6aa472b7-100e-430e-a016-b1e34708f18d:2",
+          "attemptId": "6aa472b7-100e-430e-a016-b1e34708f18d",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:50:18.68"
+        },
+        {
+          "id": "c5c13:slot:6aa472b7-100e-430e-a016-b1e34708f18d:3",
+          "attemptId": "6aa472b7-100e-430e-a016-b1e34708f18d",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-06T21:50:18.683"
+        },
+        {
+          "id": "cmxcdkmk1002w8opxz2vl1h8a",
+          "attemptId": "6aa472b7-100e-430e-a016-b1e34708f18d",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-06T21:50:18.673"
+        },
+        {
+          "id": "cmxcdkmk8002y8opxhjdc6ze2",
+          "attemptId": "6aa472b7-100e-430e-a016-b1e34708f18d",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-06T21:50:18.68"
+        },
+        {
+          "id": "cmxcdkmka00308opxovzzf6w3",
+          "attemptId": "6aa472b7-100e-430e-a016-b1e34708f18d",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_CANONICAL_ABORT_V1\",\"representation\":\"P2010/40001\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-06T21:50:18.683"
+        },
+        {
+          "id": "cmxcdkmkh00328opxz3qf3md3",
+          "attemptId": "6aa472b7-100e-430e-a016-b1e34708f18d",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_CONFIRMED_EXHAUSTION_V1\",\"settlementApprovalId\":\"cmxcdkmjx002s8opxrtmz65mb\",\"expectedVendorId\":\"c5c13-57957-1796593818001-8-vendor\",\"attemptId\":\"6aa472b7-100e-430e-a016-b1e34708f18d\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[\"P2010/40001\",\"P2010/40001\",\"P2010/40001\"],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-06T21:50:18.689"
+        }
+      ]
+    }
+  ],
+  "v2": [
+    {
+      "id": "1514b199-bfb1-484e-b7b4-b8b9af68cfac",
+      "settlementApprovalId": "cmxcun4za00038o6p2n2eqvoc",
+      "vendorId": "c5c131-18385-1796622489164-1-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C1_3_1_CONFIRMED_EXHAUSTION_V2\",\"settlementApprovalId\":\"cmxcun4za00038o6p2n2eqvoc\",\"expectedVendorId\":\"c5c131-18385-1796622489164-1-vendor\",\"attemptId\":\"1514b199-bfb1-484e-b7b4-b8b9af68cfac\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[{\"errorClass\":\"PrismaClientKnownRequestError\",\"prismaCode\":\"P2034\",\"sqlState\":null,\"category\":\"PRISMA_P2034_TRANSACTION_ABORT\",\"clientVersion\":\"6.19.3\",\"engineVersion\":\"c2990dca591cba766e3b7ef5d9e8a84796e47ab7\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1},{\"errorClass\":\"PrismaClientKnownRequestError\",\"prismaCode\":\"P2034\",\"sqlState\":null,\"category\":\"PRISMA_P2034_TRANSACTION_ABORT\",\"clientVersion\":\"6.19.3\",\"engineVersion\":\"c2990dca591cba766e3b7ef5d9e8a84796e47ab7\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2},{\"errorClass\":\"PrismaClientKnownRequestError\",\"prismaCode\":\"P2034\",\"sqlState\":null,\"category\":\"PRISMA_P2034_TRANSACTION_ABORT\",\"clientVersion\":\"6.19.3\",\"engineVersion\":\"c2990dca591cba766e3b7ef5d9e8a84796e47ab7\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":3}],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-07T05:48:09.341",
+      "completedAt": "2026-12-10T00:00:01",
+      "events": [
+        {
+          "id": "c5c13:slot:1514b199-bfb1-484e-b7b4-b8b9af68cfac:1",
+          "attemptId": "1514b199-bfb1-484e-b7b4-b8b9af68cfac",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-07T05:48:09.343"
+        },
+        {
+          "id": "c5c13:slot:1514b199-bfb1-484e-b7b4-b8b9af68cfac:2",
+          "attemptId": "1514b199-bfb1-484e-b7b4-b8b9af68cfac",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-07T05:48:09.352"
+        },
+        {
+          "id": "c5c13:slot:1514b199-bfb1-484e-b7b4-b8b9af68cfac:3",
+          "attemptId": "1514b199-bfb1-484e-b7b4-b8b9af68cfac",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-07T05:48:09.359"
+        },
+        {
+          "id": "cmxcun4zi00078o6pygj2wlz7",
+          "attemptId": "1514b199-bfb1-484e-b7b4-b8b9af68cfac",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-07T05:48:09.342"
+        },
+        {
+          "id": "cmxcun4zs00098o6p5usanhio",
+          "attemptId": "1514b199-bfb1-484e-b7b4-b8b9af68cfac",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_1_CONFIRMED_CANONICAL_ABORT_V2\",\"evidence\":{\"errorClass\":\"PrismaClientKnownRequestError\",\"prismaCode\":\"P2034\",\"sqlState\":null,\"category\":\"PRISMA_P2034_TRANSACTION_ABORT\",\"clientVersion\":\"6.19.3\",\"engineVersion\":\"c2990dca591cba766e3b7ef5d9e8a84796e47ab7\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1},\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-07T05:48:09.352"
+        },
+        {
+          "id": "cmxcun4zy000b8o6psjsk61t4",
+          "attemptId": "1514b199-bfb1-484e-b7b4-b8b9af68cfac",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C1_3_1_CONFIRMED_CANONICAL_ABORT_V2\",\"evidence\":{\"errorClass\":\"PrismaClientKnownRequestError\",\"prismaCode\":\"P2034\",\"sqlState\":null,\"category\":\"PRISMA_P2034_TRANSACTION_ABORT\",\"clientVersion\":\"6.19.3\",\"engineVersion\":\"c2990dca591cba766e3b7ef5d9e8a84796e47ab7\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2},\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-07T05:48:09.358"
+        },
+        {
+          "id": "cmxcun505000d8o6pi7ua6nus",
+          "attemptId": "1514b199-bfb1-484e-b7b4-b8b9af68cfac",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C1_3_1_CONFIRMED_EXHAUSTION_V2\",\"settlementApprovalId\":\"cmxcun4za00038o6p2n2eqvoc\",\"expectedVendorId\":\"c5c131-18385-1796622489164-1-vendor\",\"attemptId\":\"1514b199-bfb1-484e-b7b4-b8b9af68cfac\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[{\"errorClass\":\"PrismaClientKnownRequestError\",\"prismaCode\":\"P2034\",\"sqlState\":null,\"category\":\"PRISMA_P2034_TRANSACTION_ABORT\",\"clientVersion\":\"6.19.3\",\"engineVersion\":\"c2990dca591cba766e3b7ef5d9e8a84796e47ab7\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1},{\"errorClass\":\"PrismaClientKnownRequestError\",\"prismaCode\":\"P2034\",\"sqlState\":null,\"category\":\"PRISMA_P2034_TRANSACTION_ABORT\",\"clientVersion\":\"6.19.3\",\"engineVersion\":\"c2990dca591cba766e3b7ef5d9e8a84796e47ab7\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2},{\"errorClass\":\"PrismaClientKnownRequestError\",\"prismaCode\":\"P2034\",\"sqlState\":null,\"category\":\"PRISMA_P2034_TRANSACTION_ABORT\",\"clientVersion\":\"6.19.3\",\"engineVersion\":\"c2990dca591cba766e3b7ef5d9e8a84796e47ab7\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":3}],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-07T05:48:09.366"
+        }
+      ]
+    }
+  ],
+  "v3": [
+    {
+      "id": "f9c47319-9918-46c3-8d4a-17b04fc47d8a",
+      "settlementApprovalId": "cmxgsizfs0002m78osva9zz4j",
+      "vendorId": "c5c13214-88927-1796672058903-1-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C13216_CONFIRMED_EXHAUSTION_V3\",\"settlementApprovalId\":\"cmxgsizfs0002m78osva9zz4j\",\"expectedVendorId\":\"c5c13214-88927-1796672058903-1-vendor\",\"attemptId\":\"f9c47319-9918-46c3-8d4a-17b04fc47d8a\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxgsizfs0002m78osva9zz4j\",\"vendorId\":\"c5c13214-88927-1796672058903-1-vendor\",\"attemptId\":\"f9c47319-9918-46c3-8d4a-17b04fc47d8a\",\"executionId\":\"74fb0bb2-d834-4e30-b0c0-4518a6b67d15\",\"transactionId\":\"6c85d070-7e0e-4914-ac5f-5ac2a557a311\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1},{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxgsizfs0002m78osva9zz4j\",\"vendorId\":\"c5c13214-88927-1796672058903-1-vendor\",\"attemptId\":\"f9c47319-9918-46c3-8d4a-17b04fc47d8a\",\"executionId\":\"f98e88fc-82ce-4469-81ea-3c937438c67b\",\"transactionId\":\"f84457c7-e62f-4fa5-a8ed-a7df81797480\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2},{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxgsizfs0002m78osva9zz4j\",\"vendorId\":\"c5c13214-88927-1796672058903-1-vendor\",\"attemptId\":\"f9c47319-9918-46c3-8d4a-17b04fc47d8a\",\"executionId\":\"dad83356-94e5-441e-835f-1c2d00c11169\",\"transactionId\":\"460e6a02-1491-488f-8529-796a5b627060\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":3}],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-10T00:00:01.000Z",
+      "completedAt": "2026-12-10T00:00:01.000Z",
+      "events": [
+        {
+          "id": "c5c13:slot:f9c47319-9918-46c3-8d4a-17b04fc47d8a:1",
+          "attemptId": "f9c47319-9918-46c3-8d4a-17b04fc47d8a",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-10T00:00:01.000Z"
+        },
+        {
+          "id": "c5c13:slot:f9c47319-9918-46c3-8d4a-17b04fc47d8a:2",
+          "attemptId": "f9c47319-9918-46c3-8d4a-17b04fc47d8a",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-10T00:00:01.000Z"
+        },
+        {
+          "id": "c5c13:slot:f9c47319-9918-46c3-8d4a-17b04fc47d8a:3",
+          "attemptId": "f9c47319-9918-46c3-8d4a-17b04fc47d8a",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-10T00:00:01.000Z"
+        },
+        {
+          "id": "cmxgsizfs0004m78ow90ch1oe",
+          "attemptId": "f9c47319-9918-46c3-8d4a-17b04fc47d8a",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-10T00:00:01.000Z"
+        },
+        {
+          "id": "cmxgsizfs0005m78o7xjp8j4y",
+          "attemptId": "f9c47319-9918-46c3-8d4a-17b04fc47d8a",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C13216_CONFIRMED_CANONICAL_ABORT_V3\",\"evidence\":{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxgsizfs0002m78osva9zz4j\",\"vendorId\":\"c5c13214-88927-1796672058903-1-vendor\",\"attemptId\":\"f9c47319-9918-46c3-8d4a-17b04fc47d8a\",\"executionId\":\"74fb0bb2-d834-4e30-b0c0-4518a6b67d15\",\"transactionId\":\"6c85d070-7e0e-4914-ac5f-5ac2a557a311\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1},\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-10T00:00:01.000Z"
+        },
+        {
+          "id": "cmxgsizfs0006m78og8az08t6",
+          "attemptId": "f9c47319-9918-46c3-8d4a-17b04fc47d8a",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C13216_CONFIRMED_CANONICAL_ABORT_V3\",\"evidence\":{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxgsizfs0002m78osva9zz4j\",\"vendorId\":\"c5c13214-88927-1796672058903-1-vendor\",\"attemptId\":\"f9c47319-9918-46c3-8d4a-17b04fc47d8a\",\"executionId\":\"f98e88fc-82ce-4469-81ea-3c937438c67b\",\"transactionId\":\"f84457c7-e62f-4fa5-a8ed-a7df81797480\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2},\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-10T00:00:01.000Z"
+        },
+        {
+          "id": "cmxgsizfs0007m78om53hh0dh",
+          "attemptId": "f9c47319-9918-46c3-8d4a-17b04fc47d8a",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C13216_CONFIRMED_EXHAUSTION_V3\",\"settlementApprovalId\":\"cmxgsizfs0002m78osva9zz4j\",\"expectedVendorId\":\"c5c13214-88927-1796672058903-1-vendor\",\"attemptId\":\"f9c47319-9918-46c3-8d4a-17b04fc47d8a\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxgsizfs0002m78osva9zz4j\",\"vendorId\":\"c5c13214-88927-1796672058903-1-vendor\",\"attemptId\":\"f9c47319-9918-46c3-8d4a-17b04fc47d8a\",\"executionId\":\"74fb0bb2-d834-4e30-b0c0-4518a6b67d15\",\"transactionId\":\"6c85d070-7e0e-4914-ac5f-5ac2a557a311\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1},{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxgsizfs0002m78osva9zz4j\",\"vendorId\":\"c5c13214-88927-1796672058903-1-vendor\",\"attemptId\":\"f9c47319-9918-46c3-8d4a-17b04fc47d8a\",\"executionId\":\"f98e88fc-82ce-4469-81ea-3c937438c67b\",\"transactionId\":\"f84457c7-e62f-4fa5-a8ed-a7df81797480\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2},{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxgsizfs0002m78osva9zz4j\",\"vendorId\":\"c5c13214-88927-1796672058903-1-vendor\",\"attemptId\":\"f9c47319-9918-46c3-8d4a-17b04fc47d8a\",\"executionId\":\"dad83356-94e5-441e-835f-1c2d00c11169\",\"transactionId\":\"460e6a02-1491-488f-8529-796a5b627060\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":3}],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-10T00:00:01.000Z"
+        }
+      ]
+    },
+    {
+      "id": "720cac09-5325-42ba-899f-5d0d643196cc",
+      "settlementApprovalId": "cmxqsly3s000bm78obrvadky6",
+      "vendorId": "c5c13214-88927-1796672058903-2-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C13216_CONFIRMED_EXHAUSTION_V3\",\"settlementApprovalId\":\"cmxqsly3s000bm78obrvadky6\",\"expectedVendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"720cac09-5325-42ba-899f-5d0d643196cc\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"720cac09-5325-42ba-899f-5d0d643196cc\",\"executionId\":\"0412a6e1-f09b-4460-946c-23d3f66a2367\",\"transactionId\":\"450043a2-baf4-4003-bcc2-64489f738040\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1},{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"720cac09-5325-42ba-899f-5d0d643196cc\",\"executionId\":\"8e371f94-7fe3-4b87-aa65-aa2a4212b13f\",\"transactionId\":\"2eecb06a-cfb7-4010-99bf-286a45d69864\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2},{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"720cac09-5325-42ba-899f-5d0d643196cc\",\"executionId\":\"6b250fa9-2395-44ef-90e4-d707623d1fcc\",\"transactionId\":\"c2cd5d06-2524-4afc-a56b-d7736f8f0b8f\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":3}],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-17T00:00:01.000Z",
+      "completedAt": "2026-12-17T00:00:01.000Z",
+      "events": [
+        {
+          "id": "c5c13:slot:720cac09-5325-42ba-899f-5d0d643196cc:1",
+          "attemptId": "720cac09-5325-42ba-899f-5d0d643196cc",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-17T00:00:01.000Z"
+        },
+        {
+          "id": "c5c13:slot:720cac09-5325-42ba-899f-5d0d643196cc:2",
+          "attemptId": "720cac09-5325-42ba-899f-5d0d643196cc",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-17T00:00:01.000Z"
+        },
+        {
+          "id": "c5c13:slot:720cac09-5325-42ba-899f-5d0d643196cc:3",
+          "attemptId": "720cac09-5325-42ba-899f-5d0d643196cc",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-17T00:00:01.000Z"
+        },
+        {
+          "id": "cmxqsly3s000dm78oh1lh7i8d",
+          "attemptId": "720cac09-5325-42ba-899f-5d0d643196cc",
+          "outcome": "STARTED",
+          "reasonCode": "ATTEMPT_CREATED",
+          "reasonDetail": null,
+          "createdAt": "2026-12-17T00:00:01.000Z"
+        },
+        {
+          "id": "cmxqsly3s000em78o7ksujp6m",
+          "attemptId": "720cac09-5325-42ba-899f-5d0d643196cc",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C13216_CONFIRMED_CANONICAL_ABORT_V3\",\"evidence\":{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"720cac09-5325-42ba-899f-5d0d643196cc\",\"executionId\":\"0412a6e1-f09b-4460-946c-23d3f66a2367\",\"transactionId\":\"450043a2-baf4-4003-bcc2-64489f738040\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1},\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-17T00:00:01.000Z"
+        },
+        {
+          "id": "cmxqsly3s000fm78ofgdlujte",
+          "attemptId": "720cac09-5325-42ba-899f-5d0d643196cc",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C13216_CONFIRMED_CANONICAL_ABORT_V3\",\"evidence\":{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"720cac09-5325-42ba-899f-5d0d643196cc\",\"executionId\":\"8e371f94-7fe3-4b87-aa65-aa2a4212b13f\",\"transactionId\":\"2eecb06a-cfb7-4010-99bf-286a45d69864\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2},\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-17T00:00:01.000Z"
+        },
+        {
+          "id": "cmxqsly3s000gm78oox56h98k",
+          "attemptId": "720cac09-5325-42ba-899f-5d0d643196cc",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C13216_CONFIRMED_EXHAUSTION_V3\",\"settlementApprovalId\":\"cmxqsly3s000bm78obrvadky6\",\"expectedVendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"720cac09-5325-42ba-899f-5d0d643196cc\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"720cac09-5325-42ba-899f-5d0d643196cc\",\"executionId\":\"0412a6e1-f09b-4460-946c-23d3f66a2367\",\"transactionId\":\"450043a2-baf4-4003-bcc2-64489f738040\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1},{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"720cac09-5325-42ba-899f-5d0d643196cc\",\"executionId\":\"8e371f94-7fe3-4b87-aa65-aa2a4212b13f\",\"transactionId\":\"2eecb06a-cfb7-4010-99bf-286a45d69864\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2},{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"720cac09-5325-42ba-899f-5d0d643196cc\",\"executionId\":\"6b250fa9-2395-44ef-90e4-d707623d1fcc\",\"transactionId\":\"c2cd5d06-2524-4afc-a56b-d7736f8f0b8f\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":3}],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-17T00:00:01.000Z"
+        }
+      ]
+    },
+    {
+      "id": "technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f",
+      "settlementApprovalId": "cmxqsly3s000bm78obrvadky6",
+      "vendorId": "c5c13214-88927-1796672058903-2-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "TECHNICAL_FAILURE",
+      "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+      "reasonDetail": "{\"kind\":\"C5C13216_CONFIRMED_EXHAUSTION_V3\",\"attemptId\":\"technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f\",\"settlementApprovalId\":\"cmxqsly3s000bm78obrvadky6\",\"expectedVendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f\",\"executionId\":\"0b95a292-a79f-452d-a6ca-196350f90f75\",\"transactionId\":\"9d3c8f4b-228f-4a36-8590-3c46250acb7c\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1},{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f\",\"executionId\":\"8121a1aa-9dfd-41b5-a76a-d58509aae3da\",\"transactionId\":\"5ba8d76a-fd71-4e36-9310-fe2a80168490\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2},{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f\",\"executionId\":\"ae6a5694-a9b3-41a2-a084-c10eced8521e\",\"transactionId\":\"661d8217-473b-4673-944d-56a4daf8f347\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":3}],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+      "createdAt": "2026-12-17T00:01:08.499Z",
+      "completedAt": "2026-12-17T00:01:08.499Z",
+      "events": [
+        {
+          "id": "c5c13:claim:bd6bf80f928f1f272dddecdca447bddc3a9f8154f3dd906587e7bccb7af5ba30",
+          "attemptId": "technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f",
+          "outcome": "STARTED",
+          "reasonCode": "C5C13_DEFERRED_CLAIM_V1",
+          "reasonDetail": "{\"kind\":\"C5C13_DEFERRED_CLAIM_V1\",\"parentId\":\"720cac09-5325-42ba-899f-5d0d643196cc\",\"rootId\":\"720cac09-5325-42ba-899f-5d0d643196cc\",\"generation\":1,\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"settlementApprovalId\":\"cmxqsly3s000bm78obrvadky6\",\"reservedBudget\":3,\"dueAt\":\"2026-12-17T00:01:08.498Z\",\"policy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000}}",
+          "createdAt": "2026-12-17T00:01:08.499Z"
+        },
+        {
+          "id": "c5c13:slot:technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f:1",
+          "attemptId": "technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-17T00:01:08.499Z"
+        },
+        {
+          "id": "c5c13:slot:technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f:2",
+          "attemptId": "technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":2,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-17T00:01:08.499Z"
+        },
+        {
+          "id": "c5c13:slot:technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f:3",
+          "attemptId": "technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f",
+          "outcome": "STARTED",
+          "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+          "reasonDetail": "{\"execution\":3,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+          "createdAt": "2026-12-17T00:01:08.499Z"
+        },
+        {
+          "id": "cmxqsne6r000hm78ofqs95wzj",
+          "attemptId": "technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C13216_CONFIRMED_CANONICAL_ABORT_V3\",\"evidence\":{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f\",\"executionId\":\"0b95a292-a79f-452d-a6ca-196350f90f75\",\"transactionId\":\"9d3c8f4b-228f-4a36-8590-3c46250acb7c\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1},\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1}",
+          "createdAt": "2026-12-17T00:01:08.499Z"
+        },
+        {
+          "id": "cmxqsne6r000im78o2zcps3fy",
+          "attemptId": "technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f",
+          "outcome": "STARTED",
+          "reasonCode": "SERIALIZABLE_TRANSACTION_ROLLED_BACK",
+          "reasonDetail": "{\"kind\":\"C5C13216_CONFIRMED_CANONICAL_ABORT_V3\",\"evidence\":{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f\",\"executionId\":\"8121a1aa-9dfd-41b5-a76a-d58509aae3da\",\"transactionId\":\"5ba8d76a-fd71-4e36-9310-fe2a80168490\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2},\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2}",
+          "createdAt": "2026-12-17T00:01:08.499Z"
+        },
+        {
+          "id": "cmxqsne6r000jm78o6ffvvtgj",
+          "attemptId": "technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f",
+          "outcome": "TECHNICAL_FAILURE",
+          "reasonCode": "CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1",
+          "reasonDetail": "{\"kind\":\"C5C13216_CONFIRMED_EXHAUSTION_V3\",\"attemptId\":\"technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f\",\"settlementApprovalId\":\"cmxqsly3s000bm78obrvadky6\",\"expectedVendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"recoveryPolicy\":{\"id\":\"C5C1_3_EXPERIMENT_V1\",\"immediate\":3,\"maxDeferred\":2,\"totalBudget\":9,\"firstDelayMs\":60000,\"multiplier\":2,\"jitterMs\":10000,\"maxAgeMs\":3600000},\"canonicalExecutions\":3,\"confirmedAborts\":[{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f\",\"executionId\":\"0b95a292-a79f-452d-a6ca-196350f90f75\",\"transactionId\":\"9d3c8f4b-228f-4a36-8590-3c46250acb7c\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":1},{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f\",\"executionId\":\"8121a1aa-9dfd-41b5-a76a-d58509aae3da\",\"transactionId\":\"5ba8d76a-fd71-4e36-9310-fe2a80168490\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":2},{\"errorClass\":\"APPLICATION_POSTGRES_TRANSACTION_ABORT\",\"category\":\"APPLICATION_POSTGRES_ABORT_V3\",\"sqlState\":\"40001\",\"clientVersion\":\"7.10.1\",\"runtime\":{\"client\":\"7.10.1\",\"adapter\":\"7.10.1\",\"pg\":\"8.16.3\"},\"operationId\":\"cmxqsly3s000bm78obrvadky6\",\"vendorId\":\"c5c13214-88927-1796672058903-2-vendor\",\"attemptId\":\"technical-recovery:fef9f9a2aefacd86ca5da16e4c83ea4ac7153d68067d1a15fa132de3e197f56f\",\"executionId\":\"ae6a5694-a9b3-41a2-a084-c10eced8521e\",\"transactionId\":\"661d8217-473b-4673-944d-56a4daf8f347\",\"connectionId\":\"716f1aaf-ec2f-406f-9264-f72cb912b3cd\",\"databasePhase\":\"STATEMENT\",\"closure\":\"ROLLED_BACK\",\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\",\"execution\":3}],\"phase\":\"COMPLETE_CANONICAL_TRANSACTION_REJECTED\"}",
+          "createdAt": "2026-12-17T00:01:08.499Z"
+        }
+      ]
+    }
+  ],
+  "mixed": {
+    "vendorId": "c5c13214-38793-1796684196081-1-vendor",
+    "settlementId": "cmxgsizfs0002xl8o1sc8tcuq",
+    "attempts": [
+      {
+        "id": "cmxgsizfs0002xl8o1sc8tcuq-interrupted",
+        "settlementApprovalId": "cmxgsizfs0002xl8o1sc8tcuq",
+        "vendorId": "c5c13214-38793-1796684196081-1-vendor",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active,settlement_row_not_eligible",
+        "reasonDetail": "{\"kind\":\"VENDOR_BLOCKED_ALLOCATION_V1\",\"lines\":[{\"lineId\":\"cmxgsizfs0003xl8onyduk67g\",\"ledgerId\":\"c5c13214-38793-1796684196081-1-sale\",\"allocationId\":\"c5c13214-38793-1796684196081-1-allocation\"}]}",
+        "createdAt": "2026-12-10T00:00:01.000Z",
+        "completedAt": "2026-12-10T00:00:01.000Z",
+        "events": [
+          {
+            "id": "c5c1331:managed:cmxgsizfs0002xl8o1sc8tcuq-interrupted",
+            "attemptId": "cmxgsizfs0002xl8o1sc8tcuq-interrupted",
+            "outcome": "STARTED",
+            "reasonCode": "MANAGED_EXECUTION_V1",
+            "reasonDetail": "{\"kind\":\"MANAGED_EXECUTION_V1\",\"attemptId\":\"cmxgsizfs0002xl8o1sc8tcuq-interrupted\",\"vendorId\":\"c5c13214-38793-1796684196081-1-vendor\",\"ownerId\":\"a95e029c-8215-4589-8b74-9432cd845a6e\",\"backendPid\":38797,\"runtime\":\"7.10.1/8.16.3\"}",
+            "createdAt": "2026-12-10T00:00:01.000Z"
+          },
+          {
+            "id": "c5c13:slot:cmxgsizfs0002xl8o1sc8tcuq-interrupted:1",
+            "attemptId": "cmxgsizfs0002xl8o1sc8tcuq-interrupted",
+            "outcome": "STARTED",
+            "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+            "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+            "createdAt": "2026-12-10T00:00:01.000Z"
+          },
+          {
+            "id": "cmxgsizfs0004xl8ox6kg9cog",
+            "attemptId": "cmxgsizfs0002xl8o1sc8tcuq-interrupted",
+            "outcome": "STARTED",
+            "reasonCode": "ATTEMPT_CREATED",
+            "reasonDetail": null,
+            "createdAt": "2026-12-10T00:00:01.000Z"
+          },
+          {
+            "id": "cmxgsizfs0005xl8orysn9f0d",
+            "attemptId": "cmxgsizfs0002xl8o1sc8tcuq-interrupted",
+            "outcome": "BLOCKED",
+            "reasonCode": "vendor_blocked_finance_hold_active,settlement_row_not_eligible",
+            "reasonDetail": "{\"kind\":\"VENDOR_BLOCKED_ALLOCATION_V1\",\"lines\":[{\"lineId\":\"cmxgsizfs0003xl8onyduk67g\",\"ledgerId\":\"c5c13214-38793-1796684196081-1-sale\",\"allocationId\":\"c5c13214-38793-1796684196081-1-allocation\"}]}",
+            "createdAt": "2026-12-10T00:00:01.000Z"
+          }
+        ]
+      },
+      {
+        "id": "recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32",
+        "settlementApprovalId": "cmxgsizfs0002xl8o1sc8tcuq",
+        "vendorId": "c5c13214-38793-1796684196081-1-vendor",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "TECHNICAL_FAILURE",
+        "reasonCode": null,
+        "reasonDetail": null,
+        "createdAt": "2026-12-10T00:00:01.000Z",
+        "completedAt": "2026-12-07T22:56:38.366Z",
+        "events": [
+          {
+            "id": "c5c13211:retire:e5e11bd9fc4744b6490abe7bf084fb03937d5645595770bb95e323553670e781",
+            "attemptId": "recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32",
+            "outcome": "TECHNICAL_FAILURE",
+            "reasonCode": "EXACT_ATTEMPT_AUTHORITY_RETIRED_V1",
+            "reasonDetail": "{\"kind\":\"C5C13211_EXACT_ATTEMPT_RETIRED_V1\",\"attemptId\":\"recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32\",\"settlementApprovalId\":\"cmxgsizfs0002xl8o1sc8tcuq\",\"vendorId\":\"c5c13214-38793-1796684196081-1-vendor\",\"rootId\":\"recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32\",\"parentId\":null,\"priorOutcome\":\"STARTED\",\"priorFingerprint\":\"66c8e06a99211e50ca870786a44465ab415d45ea2d885e53c505f5b6526b67b8\",\"terminalFingerprint\":\"a595be7c9e8bf234ea77efe25e28e5a325489ba3bdd280bd20b1ef4a35ba3046\",\"knownAttemptIds\":[\"cmxgsizfs0002xl8o1sc8tcuq-interrupted\",\"recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32\"],\"allocatedSlotsAtObservation\":6,\"authorizationEventIds\":[\"c5c13:slot:recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32:1\"],\"replayPermission\":false,\"meaning\":\"EXACT_OLD_AUTHORITY_RETIRED_NOT_ERROR_CLASSIFICATION\"}",
+            "createdAt": "2026-12-07T22:56:38.371Z"
+          },
+          {
+            "id": "c5c1331:managed:recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32",
+            "attemptId": "recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32",
+            "outcome": "STARTED",
+            "reasonCode": "MANAGED_EXECUTION_V1",
+            "reasonDetail": "{\"kind\":\"MANAGED_EXECUTION_V1\",\"attemptId\":\"recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32\",\"vendorId\":\"c5c13214-38793-1796684196081-1-vendor\",\"ownerId\":\"48141a55-4f79-46bb-b4b6-ac31340e507c\",\"backendPid\":38799,\"runtime\":\"7.10.1/8.16.3\"}",
+            "createdAt": "2026-12-10T00:00:01.000Z"
+          },
+          {
+            "id": "c5c1332:hold:recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32",
+            "attemptId": "recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32",
+            "outcome": "STARTED",
+            "reasonCode": "MANAGED_HOLD_SUCCESSOR_V1",
+            "reasonDetail": "{\"kind\":\"MANAGED_HOLD_SUCCESSOR_V1\",\"parentId\":\"cmxgsizfs0002xl8o1sc8tcuq-interrupted\",\"rootId\":\"cmxgsizfs0002xl8o1sc8tcuq-interrupted\",\"attemptId\":\"recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32\",\"vendorId\":\"c5c13214-38793-1796684196081-1-vendor\",\"settlementApprovalId\":\"cmxgsizfs0002xl8o1sc8tcuq\",\"allocatedSlots\":6,\"replayPermission\":true}",
+            "createdAt": "2026-12-10T00:00:01.000Z"
+          },
+          {
+            "id": "c5c13:slot:recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32:1",
+            "attemptId": "recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32",
+            "outcome": "STARTED",
+            "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+            "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+            "createdAt": "2026-12-10T00:00:01.000Z"
+          },
+          {
+            "id": "cmxgsizfs0006xl8oiw2z9lre",
+            "attemptId": "recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32",
+            "outcome": "STARTED",
+            "reasonCode": "ATTEMPT_CREATED",
+            "reasonDetail": null,
+            "createdAt": "2026-12-10T00:00:01.000Z"
+          }
+        ]
+      },
+      {
+        "id": "technical-recovery:e5e11bd9fc4744b6490abe7bf084fb03937d5645595770bb95e323553670e781",
+        "settlementApprovalId": "cmxgsizfs0002xl8o1sc8tcuq",
+        "vendorId": "c5c13214-38793-1796684196081-1-vendor",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "APPROVED",
+        "reasonCode": null,
+        "reasonDetail": null,
+        "createdAt": "2026-12-07T22:56:38.380Z",
+        "completedAt": "2026-12-07T22:56:38.400Z",
+        "events": [
+          {
+            "id": "c5c1331:continuation:technical-recovery:e5e11bd9fc4744b6490abe7bf084fb03937d5645595770bb95e323553670e781",
+            "attemptId": "technical-recovery:e5e11bd9fc4744b6490abe7bf084fb03937d5645595770bb95e323553670e781",
+            "outcome": "STARTED",
+            "reasonCode": "INTERRUPTION_CONTINUATION_V1",
+            "reasonDetail": "{\"kind\":\"INTERRUPTION_CONTINUATION_V1\",\"rootId\":\"cmxgsizfs0002xl8o1sc8tcuq-interrupted\",\"parentId\":\"recovery:790e76c303a37da67d6a5a2a0e178c2171336952328b57fb7100f2931e4a0c32\",\"attemptId\":\"technical-recovery:e5e11bd9fc4744b6490abe7bf084fb03937d5645595770bb95e323553670e781\",\"vendorId\":\"c5c13214-38793-1796684196081-1-vendor\",\"settlementApprovalId\":\"cmxgsizfs0002xl8o1sc8tcuq\",\"retirementMarkerId\":\"c5c13211:retire:e5e11bd9fc4744b6490abe7bf084fb03937d5645595770bb95e323553670e781\",\"priorOwnerId\":\"48141a55-4f79-46bb-b4b6-ac31340e507c\",\"allocatedSlots\":9,\"originalError\":\"UNAVAILABLE_NOT_CLASSIFIED\",\"replayPermission\":true}",
+            "createdAt": "2026-12-07T22:56:38.380Z"
+          },
+          {
+            "id": "c5c1331:managed:technical-recovery:e5e11bd9fc4744b6490abe7bf084fb03937d5645595770bb95e323553670e781",
+            "attemptId": "technical-recovery:e5e11bd9fc4744b6490abe7bf084fb03937d5645595770bb95e323553670e781",
+            "outcome": "STARTED",
+            "reasonCode": "MANAGED_EXECUTION_V1",
+            "reasonDetail": "{\"kind\":\"MANAGED_EXECUTION_V1\",\"attemptId\":\"technical-recovery:e5e11bd9fc4744b6490abe7bf084fb03937d5645595770bb95e323553670e781\",\"vendorId\":\"c5c13214-38793-1796684196081-1-vendor\",\"ownerId\":\"d09025bb-6993-4e74-940f-32de93431497\",\"backendPid\":38814,\"runtime\":\"7.10.1/8.16.3\"}",
+            "createdAt": "2026-12-07T22:56:38.380Z"
+          },
+          {
+            "id": "c5c13:slot:technical-recovery:e5e11bd9fc4744b6490abe7bf084fb03937d5645595770bb95e323553670e781:1",
+            "attemptId": "technical-recovery:e5e11bd9fc4744b6490abe7bf084fb03937d5645595770bb95e323553670e781",
+            "outcome": "STARTED",
+            "reasonCode": "CANONICAL_EXECUTION_AUTHORIZED_V1",
+            "reasonDetail": "{\"execution\":1,\"policyId\":\"C5C1_3_EXPERIMENT_V1\"}",
+            "createdAt": "2026-12-07T22:56:38.383Z"
+          },
+          {
+            "id": "cmxdvds010000y38o7716m2jk",
+            "attemptId": "technical-recovery:e5e11bd9fc4744b6490abe7bf084fb03937d5645595770bb95e323553670e781",
+            "outcome": "APPROVED",
+            "reasonCode": "CANONICAL_APPROVAL_COMMITTED",
+            "reasonDetail": null,
+            "createdAt": "2026-12-07T22:56:38.401Z"
+          }
+        ]
+      }
+    ]
+  }
+}

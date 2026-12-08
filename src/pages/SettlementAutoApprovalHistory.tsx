@@ -9,6 +9,27 @@ import {
 } from '../features/finance/settlementApprovalsApi';
 import { formatDateTime } from '../services/real/formatting';
 
+
+const ELIGIBILITY:Record<string,string>={NOT_DUE:'Waiting for eligibility time',TIME_REACHED_LIVE_CHECKS_REQUIRED:'Time reached — current checks still required',TECHNICAL_AGE_EXPIRED:'Technical recovery window expired',ALLOCATION_EXHAUSTED:'Recovery allocation exhausted',OUTCOME_AND_OWNERSHIP_CHECKS_REQUIRED:'Outcome and ownership checks required',NO_FURTHER_APPROVAL:'No further automatic approval',CURRENT_CHECKS_REQUIRED:'Current financial checks required',UNSUPPORTED_HISTORY:'Recovery unavailable — history unsupported'};
+function RecoverySummary({value:r}:{value:AutoApprovalAttemptSummary['recovery']}){
+ if(!r)return <p>Recovery details unavailable.</p>;
+ return <div><strong>{r.chainStatus}</strong><p>{ELIGIBILITY[r.eligibility]??'Recovery unavailable'}</p>
+ {r.allocation.allocated!==null&&r.allocation.maximum!==null?<p>{r.allocation.allocated} of {r.allocation.maximum} execution slots allocated. {r.allocation.remaining} slots remain allocatable.</p>:<p>Technical allocation limit does not apply or cannot be established.</p>}
+ {r.nextEligibleAt?<p>Next eligible time: {formatDateTime(r.nextEligibleAt)}. Execution time is not guaranteed.</p>:null}
+ <details><summary>Recovery evidence</summary>
+ <p>Financial result: {r.financialResult}. Evidence: {r.evidenceStatus}.</p>
+ <p>Authorization events: {r.allocation.authorized??'unavailable'}. Actual executions: unavailable. Confirmed financial successes: {r.allocation.successful}.</p>
+ <p>Original cause for this attempt: {r.originalCauseAvailable?'supported abort evidence available':'unavailable or unclassified'}.</p>
+ <p>Recorded supported aborts: {r.errors.length?r.errors.map(e=>`${e.category}${e.sqlState?` (${e.sqlState})`:''}`).join('; '):'unavailable'}.</p>
+ <p>{r.retired?'Old authority retired — this does not permit replay.':'No validated retirement for this attempt.'}</p>
+ <p>{r.continuationGranted?'Separate automatic continuation authorized.':'No interruption continuation grant for this attempt.'}</p>
+ {r.technicalExpiresAt?<p>Technical window ends: {formatDateTime(r.technicalExpiresAt)}. This is not a blanket interruption expiry.</p>:null}
+ <dl><dt>Root attempt</dt><dd>{r.rootId??'unavailable'}</dd><dt>Parent attempt</dt><dd>{r.parentId??'none or unavailable'}</dd><dt>Successor attempt</dt><dd>{r.successorId??'none or unavailable'}</dd><dt>Chain position</dt><dd>{r.position??'unavailable'}</dd></dl>
+ <p>As of {formatDateTime(r.asOf)}. Live ownership and current financial eligibility are checked only by recovery execution.</p>
+ </details></div>;
+}
+function eventLabel(code:string|null){switch(code){case 'ATTEMPT_CREATED':return 'Initial automatic attempt';case 'CANONICAL_EXECUTION_AUTHORIZED_V1':return 'Canonical execution authorized';case 'SERIALIZABLE_TRANSACTION_ROLLED_BACK':return 'Immediate retry evidence recorded';case 'C5C13_DEFERRED_CLAIM_V1':return 'Deferred technical recovery claimed';case 'MANAGED_EXECUTION_V1':return 'Managed execution recorded';case 'EXACT_ATTEMPT_AUTHORITY_RETIRED_V1':return 'Old authority retired — no replay permission';case 'INTERRUPTION_CONTINUATION_V1':return 'Separate automatic continuation authorized';case 'MANAGED_HOLD_SUCCESSOR_V1':return 'Resolved-hold successor recorded';case 'CANONICAL_APPROVAL_COMMITTED':return 'Confirmed financial success recorded';case 'CANONICAL_HELPER_ABORT_PROVEN_V4':return 'Independent helper abort evidence recorded';default:return 'Persisted attempt event';}}
+
 const OUTCOMES: Array<AutoApprovalAttemptOutcome | ''> = [
   '', 'STARTED', 'APPROVED', 'BLOCKED', 'TECHNICAL_FAILURE', 'UNKNOWN',
 ];
@@ -179,6 +200,7 @@ function VendorApprovalHistory({ vendorId }: { vendorId: string }) {
         result.attempt.settlementApprovalId !== owner.settlementApprovalId) {
         throw new Error('Attempt identity mismatch');
       }
+      if(result.attempt.recovery)setRows(current=>current.map(row=>row.id===id?{...row,recovery:result.attempt.recovery}:row));
       setEvents((current) => next ? [...current, ...result.events] : result.events);
       setEventCursor(result.nextCursor);
     } catch { if (isCurrent()) setEventError('Attempt history could not be loaded.'); }
@@ -213,15 +235,15 @@ function VendorApprovalHistory({ vendorId }: { vendorId: string }) {
         {!loading && !error && visibleRows.length === 0 ? <p>No automatic approval attempts match these filters.</p> : null}
         {visibleRows.length ? <div className="op-table-scroll"><table className="settlement-audit-table">
           <thead><tr><th>Attempt</th><th>Settlement</th><th>Vendor</th><th>Attempt outcome</th>
-            <th>Reason</th><th>Attempt time</th><th>Last persisted event</th><th>Current settlement</th><th>History</th></tr></thead>
+            <th>Recovery status</th><th>Attempt time</th><th>Last persisted event</th><th>Current settlement</th><th>History</th></tr></thead>
           <tbody>{visibleRows.map((row) => <tr key={row.id}>
-            <td>{row.id}</td>
+            <td><details><summary>Attempt {row.recovery?.position??'details'}</summary>{row.id}</details></td>
             <td><Link onClick={(event) => { if (!authorized()) event.preventDefault(); }}
               to={`/admin/finance/settlement-approvals?approvalId=${encodeURIComponent(row.settlementApprovalId)}`}>
               {row.settlementApprovalId}</Link></td>
             <td>{row.vendorName} ({row.vendorId})</td>
             <td>{row.outcome}{row.exactSuccessfulAttempt ? ' (exact approval evidence)' : ''}</td>
-            <td>{reason(row.reasonCode)}</td>
+            <td><RecoverySummary value={row.recovery}/><details><summary>Persisted reason</summary>{reason(row.reasonCode)}</details></td>
             <td>{formatDateTime(row.createdAt)}</td>
             <td>{row.latestEvent ? `${row.latestEvent.outcome}: ${reason(row.latestEvent.reasonCode)}` : 'UNKNOWN — no event evidence'}</td>
             <td>{row.currentSettlementStatus}</td>
@@ -234,8 +256,8 @@ function VendorApprovalHistory({ vendorId }: { vendorId: string }) {
           <h3>Persisted events for {selected}</h3>
           {eventLoading ? <p role="status">Loading attempt events…</p> : null}
           {eventError ? <p role="alert">{eventError}</p> : null}
-          <ol>{events.map((event, index) => <li key={event.id}>
-            {index === 0 ? 'Initial attempt' : index === 1 ? 'Initial persisted outcome' : 'Later persisted event'}:{' '}
+          <ol>{events.map((event) => <li key={event.id}>
+            {event.authorizationNumber?event.authorizationNumber===1?'Initial execution authorized':'Immediate retry authorized':eventLabel(event.reasonCode)}:{' '}
             {formatDateTime(event.createdAt)} — {event.outcome} — {reason(event.reasonCode)}
           </li>)}</ol>
           {eventCursor ? <button type="button" disabled={eventLoading}

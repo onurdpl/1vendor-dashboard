@@ -510,4 +510,12 @@ describe('Admin automatic approval history', () => {
     expect(eventsMock).toHaveBeenCalledTimes(1);
   });
 
+  it('shows allocation,unknown execution count,due consideration and separate retirement without mutation controls',async()=>{
+    const recovery:any={financialStatus:'DRAFT',financialResult:'UNRESOLVED',evidenceStatus:'COMPLETE',chainStatus:'Supported technical recovery',rootId:'root',parentId:'parent',successorId:null,position:2,eligibility:'NOT_DUE',nextEligibleAt:'2026-10-15T10:05:00.000Z',technicalExpiresAt:'2026-10-15T11:00:00.000Z',executionTimeKnown:false,allocation:{maximum:9,allocated:6,remaining:3,authorized:4,observed:null,successful:0},errors:[],retired:true,continuationGranted:false,originalCauseAvailable:false,asOf:'2026-10-15T10:01:00.000Z'};
+    listMock.mockResolvedValue(attemptPage([{...attempt,recovery}]));renderHistory();await openHistory();expect(await screen.findByText('6 of 9 execution slots allocated. 3 slots remain allocatable.')).toBeInTheDocument();expect(screen.getByText(/Execution time is not guaranteed/)).toBeInTheDocument();await userEvent.setup().click(screen.getByText('Recovery evidence'));expect(screen.getByText(/Actual executions: unavailable/)).toBeInTheDocument();expect(screen.getByText(/Old authority retired — this does not permit replay/)).toBeInTheDocument();expect(screen.getByText(/unavailable or unclassified/)).toBeInTheDocument();expect(screen.queryByRole('button',{name:/force|reset|replay|approve/i})).not.toBeInTheDocument();
+  });
+  it('labels events by durable semantics rather than timeline position',async()=>{
+    eventsMock.mockResolvedValue({...eventPage(attempt),events:[{id:'slot',outcome:'STARTED',reasonCode:'CANONICAL_EXECUTION_AUTHORIZED_V1',createdAt:attempt.createdAt,authorizationNumber:2},{id:'retire',outcome:'TECHNICAL_FAILURE',reasonCode:'EXACT_ATTEMPT_AUTHORITY_RETIRED_V1',createdAt:attempt.createdAt},{id:'continue',outcome:'STARTED',reasonCode:'INTERRUPTION_CONTINUATION_V1',createdAt:attempt.createdAt}]});renderHistory();await openHistory();await userEvent.setup().click(await screen.findByRole('button',{name:'View 2 events'}));expect(await screen.findByText(/Immediate retry authorized/)).toBeInTheDocument();expect(screen.getByText(/Old authority retired — no replay permission/)).toBeInTheDocument();expect(screen.getByText(/Separate automatic continuation authorized/)).toBeInTheDocument();
+  });
+
 });

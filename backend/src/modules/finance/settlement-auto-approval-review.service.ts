@@ -1,3 +1,4 @@
+import {loadRecoveryProjections,projectHistoryEvent} from './settlement-auto-approval-history-projection.js';
 import { Prisma, SettlementAutoApprovalAttemptOutcome } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 
@@ -35,7 +36,7 @@ function date(value: string | undefined, name: string) {
 }
 
 /** Read-only, keyset-paginated Admin evidence. Never calls reconciliation or approval. */
-export async function listAutoApprovalAttemptsForAdmin(filters: AutoApprovalReviewFilters) {
+async function listAttemptsRead(prisma:Prisma.TransactionClient,filters: AutoApprovalReviewFilters) {
   const vendorId = bounded(filters.vendorId, 'vendorId');
   const settlementApprovalId = bounded(filters.settlementApprovalId, 'settlementApprovalId');
   const reasonCode = bounded(filters.reasonCode, 'reasonCode', 128);
@@ -77,9 +78,10 @@ export async function listAutoApprovalAttemptsForAdmin(filters: AutoApprovalRevi
   });
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit);
+  const projections=await loadRecoveryProjections(prisma,page.map((r:any)=>r.settlementApprovalId));
   return {
     ok: true as const, writesPerformed: false as const,
-    attempts: page.map((row) => ({
+    attempts: page.map((row:any) => ({
       id: row.id, settlementApprovalId: row.settlementApprovalId,
       vendorId: row.vendorId, vendorName: row.settlementApproval.vendor.name,
       actorId: row.actorId, outcome: row.outcome, reasonCode: row.reasonCode,
@@ -87,12 +89,13 @@ export async function listAutoApprovalAttemptsForAdmin(filters: AutoApprovalRevi
       currentSettlementStatus: row.settlementApproval.status,
       exactSuccessfulAttempt: row.settlementApproval.successfulAutoApprovalAttemptId === row.id,
       latestEvent: row.events[0] ?? null, eventCount: row._count.events,
+      recovery:projections.get(row.id)??null,
     })),
     nextCursor: hasMore ? page[page.length - 1]?.id ?? null : null,
   };
 }
 
-export async function listAutoApprovalAttemptEventsForAdmin(attemptId: string, cursor?: string, limit = 50) {
+async function listEventsRead(prisma:Prisma.TransactionClient,attemptId: string, cursor?: string, limit = 50) {
   bounded(attemptId, 'attemptId');
   bounded(cursor, 'cursor');
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
@@ -113,16 +116,18 @@ export async function listAutoApprovalAttemptEventsForAdmin(attemptId: string, c
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     take: limit + 1,
-    select: { id: true, outcome: true, reasonCode: true, createdAt: true },
+    select: { id: true, attemptId:true,outcome: true, reasonCode: true, reasonDetail:true,createdAt: true },
   });
   const page = rows.slice(0, limit);
+  const projections=await loadRecoveryProjections(prisma,[attempt.settlementApprovalId]);
   return { ok: true as const, writesPerformed: false as const,
     attempt: { id: attempt.id, settlementApprovalId: attempt.settlementApprovalId,
       vendorId: attempt.vendorId, actorId: attempt.actorId, outcome: attempt.outcome,
       reasonCode: attempt.reasonCode, createdAt: attempt.createdAt, completedAt: attempt.completedAt,
       currentSettlementStatus: attempt.settlementApproval.status,
-      exactSuccessfulAttempt: attempt.settlementApproval.successfulAutoApprovalAttemptId === attempt.id },
-    events: page, nextCursor: rows.length > limit ? page[page.length - 1]?.id ?? null : null };
+      exactSuccessfulAttempt: attempt.settlementApproval.successfulAutoApprovalAttemptId === attempt.id,
+      recovery:projections.get(attempt.id)??null },
+    events: page.map(projectHistoryEvent), nextCursor: rows.length > limit ? page[page.length - 1]?.id ?? null : null };
 }
 
 /** Independent operational diagnostics; an error is never an approval attempt or financial status. */
@@ -153,3 +158,8 @@ export async function listAutoApprovalOperationalErrorsForAdmin(filters: {
     operationalErrors: page,
     nextCursor: rows.length > limit ? page[page.length - 1]?.id ?? null : null };
 }
+
+/** All projection reads share a consistent, database-enforced read-only snapshot. */
+async function readOnly<T>(read:(tx:Prisma.TransactionClient)=>Promise<T>){return prisma.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return read(tx);},{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});}
+export function listAutoApprovalAttemptsForAdmin(filters:AutoApprovalReviewFilters){return readOnly(tx=>listAttemptsRead(tx,filters));}
+export function listAutoApprovalAttemptEventsForAdmin(attemptId:string,cursor?:string,limit=50){return readOnly(tx=>listEventsRead(tx,attemptId,cursor,limit));}

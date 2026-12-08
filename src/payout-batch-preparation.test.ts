@@ -1,6 +1,13 @@
 import { Prisma } from '../backend/node_modules/@prisma/client/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Unit-only contract stub; real provenance is exercised by actual PostgreSQL suites.
+const driverEvidence = vi.hoisted(() => new WeakMap<object, any>());
+vi.mock('../backend/src/db/postgres-operation.js', async (original) => ({
+  ...await original<typeof import('../backend/src/db/postgres-operation.js')>(),
+  confirmedPostgresAbort: (error: unknown) => error && typeof error === 'object' ? driverEvidence.get(error) ?? null : null,
+}));
+
 const prismaMock = vi.hoisted(() => ({
   $transaction: vi.fn(),
   $queryRaw: vi.fn(),
@@ -447,9 +454,11 @@ describe('payout batch preparation', () => {
   });
 
   function prismaFailure(code: string, sqlState?: string) {
-    return new Prisma.PrismaClientKnownRequestError('Transaction error', {
-      code, clientVersion: Prisma.prismaVersion.client, meta: sqlState ? { code: sqlState } : undefined,
+    const error = new Prisma.PrismaClientKnownRequestError('Transaction error', {
+      code, clientVersion: '7.10.1', meta: sqlState ? { code: sqlState } : undefined,
     });
+    if(code==='P2034'||code==='P2010'&&sqlState==='40001')driverEvidence.set(error,{sqlState:sqlState??'40001',closure:'ROLLED_BACK'});
+    return error;
   }
 
   it('returns the committed first attempt without retrying', async () => {
@@ -457,19 +466,19 @@ describe('payout batch preparation', () => {
     prismaMock.$transaction.mockResolvedValueOnce(payout);
 
     await expect(preparePayoutBatch({ vendorId: 'demo-vendor-a' }, 'admin-user')).resolves.toBe(payout);
-    expect(prismaMock.$transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), { isolationLevel: 'Serializable' });
+    expect(prismaMock.$transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), { isolationLevel: 'ReadCommitted' });
   });
 
   it.each([prismaFailure('P2034'), prismaFailure('P2010', '40001')])(
-    'retries a confirmed Prisma rollback with a fresh Serializable transaction',
+    'retries a confirmed Prisma rollback with a fresh C3 Read Committed transaction',
     async (error) => {
       const payout = { id: 'committed-draft' };
       prismaMock.$transaction.mockRejectedValueOnce(error).mockResolvedValueOnce(payout);
 
       await expect(preparePayoutBatch({ vendorId: 'demo-vendor-a' }, 'admin-user')).resolves.toBe(payout);
       expect(prismaMock.$transaction.mock.calls).toEqual([
-        [expect.any(Function), { isolationLevel: 'Serializable' }],
-        [expect.any(Function), { isolationLevel: 'Serializable' }],
+        [expect.any(Function), { isolationLevel: 'ReadCommitted' }],
+        [expect.any(Function), { isolationLevel: 'ReadCommitted' }],
       ]);
     },
   );
@@ -508,6 +517,9 @@ describe('payout batch preparation', () => {
     ['missing raw SQL state', prismaFailure('P2010')],
     ['plain object imitating Prisma', { code: 'P2034' }],
     ['message imitating rollback', new Error('40001: write conflict')],
+    ['Prisma7 P2034 without observed driver provenance', new Prisma.PrismaClientKnownRequestError('No observed provenance', {code:'P2034',clientVersion:'7.10.1'})],
+    ['Native6-stamped object cannot produce native6 evidence under installed7', new Prisma.PrismaClientKnownRequestError('Wrong runtime', {code:'P2034',clientVersion:'6.19.3'})],
+    ['Prisma7 invented native raw metadata', new Prisma.PrismaClientKnownRequestError('No observed provenance', {code:'P2010',clientVersion:'7.10.1',meta:{code:'40001'}})],
   ])('does not retry %s', async (_label, error) => {
     prismaMock.$transaction.mockRejectedValueOnce(error);
 

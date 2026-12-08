@@ -1334,3 +1334,20 @@ filter scan returned 2 rows with 14 base statements plus 1 final-page
 enrichment statement. These are fixture measurements, not production latency
 or query counts. Older clients ignore the additive field; a newer client
 against an older backend must keep omitted evidence unevaluated.
+
+
+## Owner-approved automatic Approval recovery policy and read-only history
+
+Owner approval was recorded in C5C1_ADMIN_RECOVERY_HISTORY on 2026-12-08, following the retained policy recommendation. Retain the existing numeric mechanism:3 allocated slots per attempt (initial+2 immediate supported-error retries),no deliberate immediate delay,at most2 deferred rounds,9 shared allocated slots for the applicable technical/interruption chain,60/120-second technical eligibility delays,stable0–10-second jitter,and five-minute sequential polling with no immediate startup run. Keep the historical wire ID `C5C1_3_EXPERIMENT_V1`; approval does not rewrite persisted policy evidence.
+
+The60-minute age check applies only to confirmed technical-exhaustion claims,anchored to the logical root completedAt. Managed interruption continuation has no separate elapsed-age grant or expiry:exact outcome reconciliation,retirement,separate continuation authority,current eligibility and shared allocation remain required. Unrelated hold-only recovery retains its existing semantics.
+
+The existing Admin attempt/event endpoints now expose an allowlisted read-only recovery projection. Header financial state,attempt outcome,validated lineage and eligibility-for-consideration are separate. Retirement is not replay permission. Authorization events are not proof of actual execution;observed execution count is unavailable unless independently durable evidence establishes it. Generic historical failures do not prove an original SQLSTATE,permanent cause or network origin.
+
+Review reads use a Repeatable Read,READ ONLY transaction,batched bounded evidence retrieval,and no reconciliation/retirement/worker calls. Truncation yields INCOMPLETE rather than a definitive chain. No mutation action or endpoint was added.
+
+Deployment remains disabled by default using the existing scheduler flag. Initially enable one verified process only after connection sizing/adoption review;retain ownership capacity2/process and main Prisma pool maximum21. The independent replacement bridge uses the main pool,not another pool. Budget for all processes/replicas,rolling overlap,other clients and administrative headroom. No production activation is implied. [Final architecture decision D](FINANCE_HOTFIX_ARCHITECTURE_DECISION_D_DRAFT.md) records defined-scope recovery closure and controlled publication conditions; existing lifecycle/P05 obligations remain open.
+
+### Checkpoint regression portability
+
+Checkpoint CI uses the validated Node24.14.1. Recovery history regressions use checked-in synthetic fixtures instead of historical workstation paths; details and disposable identity requirements are in `src/test/fixtures/README.md`. Superseded local experiment sources remain in stable publication evidence rather than the checkpoint. This changes test portability only;financial/recovery source and approved parameters remain unchanged.
