@@ -130,8 +130,23 @@ test('Admin reviews, confirms and reopens a distinct replacement through real fi
   expect((await secondCancelResponse).ok()).toBe(true);
   await page.goto(scheduledPath);
   await page.getByLabel('Run date').fill(runDate!);
-  await page.getByPlaceholder('Optional vendor id').fill(uncertainVendorId);
-  await page.getByRole('button', { name: 'Preview Schedule' }).click();
+  const selectedWork = page.getByRole('region', { name: 'Selected Vendor scheduled working area' });
+  await expect(selectedWork).toContainText('Replacement uncertain Vendor');
+  await expect(selectedWork).toContainText(uncertainVendorId);
+  const uncertainPreviewResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET'
+      && url.pathname === `${apiPrefix}/admin/finance/settlement-schedules/dry-run`
+      && url.searchParams.get('vendorId') === uncertainVendorId
+      && url.searchParams.get('runDate') === runDate;
+  });
+  await selectedWork.getByRole('button', { name: 'Preview Schedule', exact: true }).click();
+  const uncertainPreview = await uncertainPreviewResponse;
+  expect(uncertainPreview.ok()).toBe(true);
+  const uncertainPreviewBody = await uncertainPreview.json();
+  expect(uncertainPreviewBody.vendors).toHaveLength(1);
+  expect(uncertainPreviewBody.vendors[0]).toMatchObject({ vendorId: uncertainVendorId,
+    existingSettlementApprovalId: uncertainOriginalId, existingSettlementApprovalStatus: 'cancelled' });
   await page.getByRole('button', { name: 'Review Replacement' }).click();
   const uncertainReview = page.getByLabel('Controlled replacement review');
   await expect(uncertainReview.getByText('ELIGIBLE', { exact: true })).toBeVisible();
