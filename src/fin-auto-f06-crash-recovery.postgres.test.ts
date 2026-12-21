@@ -3,6 +3,9 @@ import { fork, type ChildProcess } from 'node:child_process';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
+const ciPostgresPort = process.env.FIN_AUTO_CI_TEST_PORT ?? '5432';
+if (!/^[0-9]+$/.test(ciPostgresPort) || Number(ciPostgresPort) < 1024 || Number(ciPostgresPort) > 65535) throw new Error('Invalid isolated test PostgreSQL port.');
 
 const targetUrl = process.env.TEST_DATABASE_URL?.trim();
 const suite = targetUrl ? describe : describe.skip;
@@ -28,13 +31,13 @@ suite('F-06 real process crash and recovery on isolated PostgreSQL', () => {
     throw new Error(`F-06 did not observe ${label}; no crash-window result is claimed.`);
   }
 
-  function child(mode: 'APPROVE' | 'RECOVER' | 'RECONCILE', attemptId: string) {
+  function child(mode: 'APPROVE' | 'RECOVER' | 'RECONCILE', attemptId: string, canonicalGate = false) {
     const process = fork(resolve(globalThis.process.cwd(), 'src/fin-auto-f06-crash-child.ts'), [], {
       execArgv: ['--import', 'tsx'],
       env: { ...globalThis.process.env, DATABASE_URL: targetUrl, TEST_DATABASE_URL: targetUrl,
         FIN_AUTO_F06_TEST_DATABASE_ISOLATED: '1', FIN_AUTO_F06_VENDOR_ID: vendorId,
         FIN_AUTO_F06_APPROVAL_ID: approvalId, FIN_AUTO_F06_ATTEMPT_ID: attemptId,
-        FIN_AUTO_F06_MODE: mode },
+        FIN_AUTO_F06_MODE: mode, FIN_AUTO_F06_CANONICAL_GATE: canonicalGate ? '1' : '0' },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
     children.add(process);
@@ -100,13 +103,13 @@ suite('F-06 real process crash and recovery on isolated PostgreSQL', () => {
   beforeEach(async () => {
     const target = new URL(targetUrl!);
     const pg16 = target.port === '5433' && target.pathname === '/fin_auto_f06_pg16_7d31e84c1a64';
-    const pg18 = target.port === '5432' && target.pathname === '/fin_auto_f06_pg18_4f88ae2b0c39';
+    const pg18 = target.port === ciPostgresPort && target.pathname === '/fin_auto_f06_pg18_4f88ae2b0c39';
     const local = target.username === 'onur' && !target.password && (pg16 || pg18);
     const ci = globalThis.process.env.GITHUB_ACTIONS === 'true' && globalThis.process.env.CI === 'true' &&
       globalThis.process.env.FIN_AUTO_CI_DB_PROOF?.match(/^[a-f0-9]{64}$/) &&
       globalThis.process.env.FIN_AUTO_CI_CLUSTER_ID?.match(/^\d+$/) &&
       target.username === 'postgres' && target.password === 'postgres' &&
-      target.port === '5432' && target.pathname === '/fin_auto_f06_ci_validation';
+      target.port === ciPostgresPort && target.pathname === '/fin_auto_f06_ci_validation';
     if (globalThis.process.env.FIN_AUTO_F06_TEST_DATABASE_ISOLATED !== '1' ||
         target.protocol !== 'postgresql:' || target.hostname !== '127.0.0.1' ||
         target.searchParams.get('schema') !== 'public' || target.searchParams.size !== 1 ||
@@ -115,7 +118,7 @@ suite('F-06 real process crash and recovery on isolated PostgreSQL', () => {
       throw new Error('F-06 ambient canonical Prisma target differs from the test target.');
     }
     globalThis.process.env.DATABASE_URL = targetUrl;
-    db = new PrismaClient({ datasources: { db: { url: targetUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: targetUrl }) });
     const [identity] = await db.$queryRaw<Array<{ name: string; port: number; version: string;
       systemId: bigint; owner: string; proof: string | null }>>`
       SELECT current_database() AS name, inet_server_port() AS port,
@@ -207,9 +210,9 @@ suite('F-06 real process crash and recovery on isolated PostgreSQL', () => {
       include: { events: true } });
     expect(attempts).toHaveLength(1);
     expect(attempts[0]).toMatchObject({ outcome: 'APPROVED', vendorId });
-    expect(attempts[0]?.events).toHaveLength(2);
+    expect(attempts[0]?.events).toHaveLength(4);
     expect(attempts[0]?.events.map((event) => event.outcome)).toEqual(
-      expect.arrayContaining(['STARTED', 'APPROVED']));
+      expect.arrayContaining(['STARTED', 'STARTED', 'STARTED', 'APPROVED']));
     expect(await db.settlementApprovalLine.count({ where: { financeLedgerEntryId: saleId,
       settlementApproval: { status: 'APPROVED' } } })).toBe(1);
     expect(await db.payoutBatch.count({ where: { vendorId } })).toBe(0);
@@ -217,21 +220,22 @@ suite('F-06 real process crash and recovery on isolated PostgreSQL', () => {
 
   it('kills a real child blocked inside canonical approval before commit; restart never blindly retries STARTED', async () => {
     const attemptId = `f06-inflight-${randomUUID()}`;
+    const running = child('APPROVE', attemptId, true);
+    await running.message('READY');
+    const canonicalReady = running.message('CANONICAL_READY');
+    running.process.send('GO');
+    await canonicalReady;
     let unlock!: () => void;
     let locked!: () => void;
-    const hold = new Promise<void>((done) => { unlock = done; });
-    const ready = new Promise<void>((done) => { locked = done; });
-    const lock = db.$transaction(async (tx) => {
-      // Do not block the attempt's FK KEY SHARE while holding the later monetary UPDATE.
+    const hold = new Promise<void>(done => { unlock = done; });
+    const ready = new Promise<void>(done => { locked = done; });
+    const lock = db.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "SettlementApproval" WHERE id=${approvalId} FOR NO KEY UPDATE`;
-      locked();
-      await hold;
+      locked(); await hold;
     }, { timeout: 20_000 });
     await ready;
     try {
-      const running = child('APPROVE', attemptId);
-      await running.message('READY');
-      running.process.send('GO');
+      running.process.send('RELEASE_CANONICAL');
       const wait = await waitUntil(async () => {
         const attempt = await db.settlementAutoApprovalAttempt.findUnique({ where: { id: attemptId } });
         if (attempt?.outcome !== 'STARTED') return null;
@@ -251,7 +255,7 @@ suite('F-06 real process crash and recovery on isolated PostgreSQL', () => {
     expect(before.approval).toMatchObject({ status: 'DRAFT', approvedBy: null, ...frozenTotals,
       successfulAutoApprovalAttemptId: null });
     expect(before.attempt).toMatchObject({ outcome: 'STARTED' });
-    expect(before.events.map((event) => event.outcome)).toEqual(['STARTED']);
+    expect(before.events.map((event) => event.outcome).sort()).toEqual(['STARTED', 'STARTED', 'STARTED']);
     expect(before.activeLines).toBe(0);
     expect(before.payouts).toBe(0);
     const first = await recover(attemptId);
@@ -261,10 +265,25 @@ suite('F-06 real process crash and recovery on isolated PostgreSQL', () => {
       expect.objectContaining({ settlementApprovalId: approvalId, attemptId, classification: 'UNKNOWN' })]));
     await recover(attemptId);
     const after = await financialState(attemptId);
-    expect(after.approval).toMatchObject({ status: 'DRAFT', ...frozenTotals });
-    expect(after.attempt?.outcome).toBe('STARTED');
-    expect(after.events.map((event) => event.outcome)).toEqual(['STARTED']);
-    expect(after.activeLines).toBe(0);
+    // Current approved interruption policy fences the old identity and requires
+    // separately attributed continuation permission; it never reexecutes old STARTED.
+    expect(after.approval).toMatchObject({ status: 'APPROVED', ...frozenTotals });
+    expect(after.attempt?.outcome).toBe('TECHNICAL_FAILURE');
+    const retirement = after.events.find(event => event.reasonCode === 'EXACT_ATTEMPT_AUTHORITY_RETIRED_V1');
+    expect(JSON.parse(retirement!.reasonDetail!)).toMatchObject({ attemptId, vendorId, settlementApprovalId: approvalId, replayPermission: false });
+    const successor = await db.settlementAutoApprovalAttempt.findUniqueOrThrow({
+      where: { id: after.approval.successfulAutoApprovalAttemptId! }, include: { events: true },
+    });
+    expect(successor.id).not.toBe(attemptId);
+    expect(successor.outcome).toBe('APPROVED');
+    const claim = successor.events.find(event => event.reasonCode === 'INTERRUPTION_CONTINUATION_V1');
+    expect(JSON.parse(claim!.reasonDetail!)).toMatchObject({ parentId: attemptId, rootId: attemptId,
+      attemptId: successor.id, vendorId, settlementApprovalId: approvalId, retirementMarkerId: retirement!.id, allocatedSlots: 6, replayPermission: true });
+    expect(after.events.filter(event => event.outcome === 'STARTED')).toHaveLength(3);
+    expect(successor.events.filter(event => event.outcome === 'APPROVED' && event.reasonCode === 'CANONICAL_APPROVAL_COMMITTED')).toHaveLength(1);
+    expect(await db.settlementAutoApprovalAttempt.count({ where: { settlementApprovalId: approvalId } })).toBe(2);
+    expect(await db.settlementAutoApprovalAttempt.count({ where: { settlementApprovalId: approvalId, outcome: 'APPROVED' } })).toBe(1);
+    expect(after.activeLines).toBe(1);
     expect(after.payouts).toBe(0);
   }, 60_000);
 
@@ -280,7 +299,7 @@ suite('F-06 real process crash and recovery on isolated PostgreSQL', () => {
       approvedBy: 'system:settlement_auto_approval', successfulAutoApprovalAttemptId: attemptId,
       ...frozenTotals });
     expect(before.attempt?.outcome).toBe('APPROVED');
-    expect(before.events.map((event) => event.outcome)).toEqual(['STARTED', 'APPROVED']);
+    expect(before.events.map((event) => event.outcome)).toEqual(['STARTED', 'STARTED', 'STARTED', 'APPROVED']);
     expect(before.activeLines).toBe(1);
     await stopOwned(running.process);
     expect(await reconcile(attemptId)).toMatchObject({
@@ -296,7 +315,7 @@ suite('F-06 real process crash and recovery on isolated PostgreSQL', () => {
       approvedBy: 'system:settlement_auto_approval', successfulAutoApprovalAttemptId: attemptId,
       ...frozenTotals });
     expect(after.attempt?.outcome).toBe('APPROVED');
-    expect(after.events.map((event) => event.outcome)).toEqual(['STARTED', 'APPROVED']);
+    expect(after.events.map((event) => event.outcome)).toEqual(['STARTED', 'STARTED', 'STARTED', 'APPROVED']);
     expect(after.activeLines).toBe(1);
     expect(await db.settlementAutoApprovalAttempt.count({ where: { settlementApprovalId: approvalId } })).toBe(1);
     expect(after.payouts).toBe(0);

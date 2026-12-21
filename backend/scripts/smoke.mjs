@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 
 const port = 4010;
 const baseUrl = `http://127.0.0.1:${port}`;
@@ -48,13 +49,7 @@ const backendEnv = {
 };
 const shopifyShopDomain = 'demo-shop.myshopify.com';
 const prisma = backendEnv.DATABASE_URL
-  ? new PrismaClient({
-      datasources: {
-        db: {
-          url: backendEnv.DATABASE_URL,
-        },
-      },
-    })
+  ? new PrismaClient({ adapter: new PrismaPg({ connectionString: backendEnv.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000, query_timeout: 0 }) })
   : null;
 
 async function seedDisposableSmokeDatabase() {

@@ -1,3 +1,4 @@
+import type {ScheduledJobHistoryPage,ScheduledJobRunRecord,ScheduledJobEvidenceKind} from '../lib/api/contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -13,6 +14,7 @@ import {
   createSettlementScheduleDrafts,
   createSettlementReplacementDraft,
   getSettlementScheduleAutoDraftJobStatus,
+  getScheduledJobHistory, getScheduledJobHistoryDetail, getScheduledJobEvidence,
   getSettlementScheduleDryRun,
   getSettlementReplacementAssessment,
   type SettlementReplacementAssessmentResponse,
@@ -24,6 +26,10 @@ import {
   type SettlementScheduleState,
 } from '../features/finance/api';
 import { formatCurrency, formatDateTime, safeStatusLabel } from '../services/real/formatting';
+
+import { useAppReadiness } from '../lib/appReadiness';
+import { getPageReadinessState } from '../lib/pageReadiness';
+import { getCurrentVendorContext, onVendorChange, onSessionReset } from '../lib/auth';
 
 const STATE_LABELS: Record<SettlementScheduleState, string> = {
   READY: 'Ready',
@@ -236,10 +242,12 @@ function CreateDraftsModal({
   onCancel,
   onConfirm,
   submitting,
+  vendorName,
 }: {
   onCancel: () => void;
   onConfirm: () => void;
   submitting: boolean;
+  vendorName: string;
 }) {
   const [confirmed, setConfirmed] = useState(false);
 
@@ -247,9 +255,9 @@ function CreateDraftsModal({
     <div className="scheduled-settlements-modal" role="dialog" aria-modal="true" aria-labelledby="scheduled-create-drafts-title">
       <div className="scheduled-settlements-modal-card">
         <p className="eyebrow">Scheduled settlements</p>
-        <h3 id="scheduled-create-drafts-title">Create scheduled drafts for eligible vendors?</h3>
+        <h3 id="scheduled-create-drafts-title">Create scheduled drafts for {vendorName}?</h3>
         <p className="page-description">
-          This will create settlement drafts for all eligible vendors in the selected run date.
+          This will create settlement drafts only for {vendorName} in the selected run date.
         </p>
         <label className="scheduled-settlements-confirm">
           <input
@@ -257,7 +265,7 @@ function CreateDraftsModal({
             checked={confirmed}
             onChange={(event) => setConfirmed(event.target.checked)}
           />
-          <span>I understand this creates drafts for all eligible vendors in the selected run date.</span>
+          <span>I understand this creates drafts only for {vendorName} in the selected run date.</span>
         </label>
         <div className="scheduled-settlements-modal-actions">
           <button type="button" className="button button-secondary" onClick={onCancel} disabled={submitting}>
@@ -273,9 +281,57 @@ function CreateDraftsModal({
 }
 
 export function AdminScheduledSettlementsPage() {
+  const readiness = useAppReadiness();
+  const generationRef = useRef(0);
+  const [generation, setGeneration] = useState(0);
+  const [jobRefresh, setJobRefresh] = useState(0);
+  useEffect(() => {
+    const invalidate = () => { generationRef.current += 1; setGeneration(generationRef.current); };
+    const vendor = onVendorChange(invalidate), session = onSessionReset(invalidate);
+    const storage = (event: StorageEvent) => {
+      if (event.key === null || event.key === 'vendor-dashboard.current-vendor-id') invalidate();
+    };
+    window.addEventListener('storage', storage);
+    return () => { vendor(); session(); window.removeEventListener('storage', storage); };
+  }, []);
+  const { currentVendor: vendor, currentUser: user } = readiness;
+  const ready = user?.role === 'admin' &&
+    getPageReadinessState(readiness, { requiresVendorContext: true, currentVendorId: vendor.vendorId }).ready &&
+    Boolean(vendor.vendorId) && getCurrentVendorContext().vendorId === vendor.vendorId;
+  const current = () => generationRef.current === generation && getCurrentVendorContext().vendorId === vendor.vendorId;
+  if (user?.role !== 'admin') return <p role="alert">Admin permission is required.</p>;
+  return <section className="op-page scheduled-settlements-page">
+    <div className="op-page-heading"><div><p className="eyebrow">ADMIN FINANCE</p><h1>Scheduled Settlements</h1>
+      <p className="page-description">Review scheduled settlement preparation for the selected Vendor.</p></div></div>
+    {ready ? <ScheduledVendorWorkspace key={JSON.stringify([user.email, generation, vendor.vendorId])}
+      vendorId={vendor.vendorId} vendorName={vendor.vendorName || vendor.vendorId} isCurrent={current} onCreated={() => setJobRefresh(value => value + 1)}/>
+      : <section role="status" className="op-panel-section"><h3>Verified Vendor selection required</h3>
+        <p>Use the shared Vendor selector. Working previews and manual actions remain unavailable until selection and session verification complete.</p></section>}
+    {readiness.sessionReady ? <SystemJobInspection key={user.email} refresh={jobRefresh}/> : null}
+  </section>;
+}
+
+function ScheduledVendorWorkspace({ vendorId, vendorName, isCurrent, onCreated }: {
+  vendorId: string; vendorName: string; isCurrent: () => boolean; onCreated: () => void;
+}) {
   const [runDate, setRunDate] = useState(todayKey);
   const [search, setSearch] = useState('');
-  const [vendorFilter, setVendorFilter] = useState('');
+  const active = useRef(true);
+  const previewGeneration = useRef(0);
+  const replacementGeneration = useRef(0);
+  const submitting = useRef(false);
+  const confirmation = useRef<{ runDate: string; preview: SettlementScheduleDryRunResponse } | null>(null);
+  const current = () => active.current && isCurrent();
+  function validPreview(response: SettlementScheduleDryRunResponse, date: string) {
+    if (response.runDate !== date || response.vendors.some(row => row.vendorId !== vendorId)) {
+      throw new Error('Schedule response does not match the selected Vendor and run date.');
+    }
+  }
+  function openCreate() {
+    if (!current() || !dryRun || dryRun.runDate !== runDate || loading || !scheduledDraftCreationAllowed || readyCount === 0) return;
+    confirmation.current = { runDate, preview: dryRun };
+    setCreateOpen(true);
+  }
   const [dryRun, setDryRun] = useState<SettlementScheduleDryRunResponse | null>(null);
   const [selectedVendorId, setSelectedVendorId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -295,8 +351,6 @@ export function AdminScheduledSettlementsPage() {
   const [replacementConfirmed, setReplacementConfirmed] = useState(false);
   const [replacementRequestId, setReplacementRequestId] = useState<string | null>(null);
   const [replacementAttempted, setReplacementAttempted] = useState(false);
-  const [jobStatus, setJobStatus] = useState<SettlementScheduleAutoDraftJobStatusResponse | null>(null);
-  const [jobStatusError, setJobStatusError] = useState<string | null>(null);
   const [workflowTab, setWorkflowTab] = useState<WorkflowTab>('ready_for_draft');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [highValueOnly, setHighValueOnly] = useState(false);
@@ -304,16 +358,23 @@ export function AdminScheduledSettlementsPage() {
 
   async function loadDryRun(
     nextRunDate = runDate,
-    nextVendorFilter = vendorFilter,
     options: { successMessage?: string } = {},
   ) {
+    if (!current()) return;
+    const request = ++previewGeneration.current;
+    confirmation.current = null;
+    setCreateOpen(false);
+    setDryRun(null);
     setLoading(true);
     setError(null);
+    const relevant = () => current() && request === previewGeneration.current;
     try {
       const response = await getSettlementScheduleDryRun({
         runDate: nextRunDate,
-        vendorId: nextVendorFilter.trim() || null,
+        vendorId,
       });
+      if (!relevant()) return;
+      validPreview(response, nextRunDate);
       setDryRun(response);
       const nextWorkflowTab = workflowTouchedRef.current ? workflowTab : getDefaultWorkflowTab(response.vendors);
       if (!workflowTouchedRef.current) {
@@ -330,26 +391,18 @@ export function AdminScheduledSettlementsPage() {
         setSuccessMessage(options.successMessage);
       }
     } catch (requestError) {
+      if (!relevant()) return;
       setError(requestError instanceof Error ? requestError.message : 'Scheduled settlement dry run failed.');
       setSuccessMessage(null);
     } finally {
-      setLoading(false);
-    }
-  }
-
-  async function loadJobStatus() {
-    setJobStatusError(null);
-    try {
-      const response = await getSettlementScheduleAutoDraftJobStatus();
-      setJobStatus(response);
-    } catch (requestError) {
-      setJobStatusError(requestError instanceof Error ? requestError.message : 'Scheduled auto draft job status could not be loaded.');
+      if (relevant()) setLoading(false);
     }
   }
 
   useEffect(() => {
-    void loadDryRun(runDate, vendorFilter);
-    void loadJobStatus();
+    active.current = true;
+    void loadDryRun();
+    return () => { active.current = false; previewGeneration.current += 1; replacementGeneration.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -393,28 +446,43 @@ export function AdminScheduledSettlementsPage() {
   const scheduledDraftCreationAllowed = dryRun?.scheduledDraftCreationAllowed === true;
 
   async function handleCreateDrafts() {
+    const target = confirmation.current;
+    const request = previewGeneration.current;
+    if (!current() || submitting.current || !createOpen || !target || target.preview !== dryRun || target.runDate !== runDate) return;
+    submitting.current = true;
     setCreating(true);
     setCreateError(null);
     setSuccessMessage(null);
     try {
       const result = await createSettlementScheduleDrafts({
-        runDate,
-        vendorId: vendorFilter.trim() || null,
+        runDate: target.runDate,
+        vendorId,
         confirmAutoSettlementDrafts: true,
       });
+      if (!current() || request !== previewGeneration.current) return;
+      validPreview(result.dryRun, target.runDate);
+      if ([...result.createdDrafts, ...result.skipped, ...result.failed].some(row => row.vendorId !== vendorId) || result.runDate !== target.runDate) {
+        throw new Error('Creation response does not match the submitted Vendor and run date.');
+      }
       setCreateResult(result);
       setCreateOpen(false);
-      await loadDryRun(runDate, vendorFilter);
-      await loadJobStatus();
+      await loadDryRun(runDate);
+      if (!current()) return;
+      onCreated();
       setSuccessMessage('Scheduled settlement drafts created.');
     } catch (requestError) {
+      if (!current()) return;
       setCreateError(requestError instanceof Error ? requestError.message : 'Scheduled draft creation failed.');
     } finally {
-      setCreating(false);
+      submitting.current = false;
+      if (current()) setCreating(false);
     }
   }
 
-  async function reviewReplacement(originalId: string, vendorId: string) {
+  async function reviewReplacement(originalId: string, targetVendorId: string) {
+    if (!current() || targetVendorId !== vendorId) return;
+    const request = ++replacementGeneration.current;
+    const relevant = () => current() && request === replacementGeneration.current;
     if (replacementTarget?.originalId !== originalId || replacementTarget.vendorId !== vendorId) {
       setReplacementReason('');
       setReplacementConfirmed(false);
@@ -427,21 +495,32 @@ export function AdminScheduledSettlementsPage() {
     setReplacementError(null);
     setReplacementLoading(true);
     try {
-      setReplacementAssessment(await getSettlementReplacementAssessment(originalId, vendorId));
+      const assessment = await getSettlementReplacementAssessment(originalId, vendorId);
+      if (!relevant()) return;
+      if (assessment.vendorId !== vendorId || assessment.originalSettlementApprovalId !== originalId) throw new Error('Replacement assessment ownership mismatch.');
+      setReplacementAssessment(assessment);
     } catch (requestError) {
+      if (!relevant()) return;
       setReplacementError(requestError instanceof Error ? requestError.message : 'Replacement assessment failed.');
     } finally {
-      setReplacementLoading(false);
+      if (relevant()) setReplacementLoading(false);
     }
   }
 
   async function submitReplacement() {
     const target = replacementTarget;
-    if (!target || !replacementConfirmed || !replacementReason.trim() ||
+    if (!current() || submitting.current || !target || target.vendorId !== vendorId || !replacementConfirmed || !replacementReason.trim() ||
         replacementAssessment?.outcome !== 'ELIGIBLE' ||
         replacementAssessment.safeForAdminConsideration !== true ||
         replacementAssessment.cancellationProvenance !== 'VERIFIED_DRAFT' ||
         replacementAssessment.replacementLineage !== 'CLEAR' || replacementSubmitting) return;
+    const request = replacementGeneration.current;
+    const relevant = () => current() && request === replacementGeneration.current;
+    submitting.current = true;
+    const acceptAssessment = (assessment: SettlementReplacementAssessmentResponse) => {
+      if (assessment.vendorId !== vendorId || assessment.originalSettlementApprovalId !== target.originalId) throw new Error('Replacement assessment ownership mismatch.');
+      setReplacementAssessment(assessment);
+    };
     const requestId = replacementRequestId ?? crypto.randomUUID();
     setReplacementRequestId(requestId);
     setReplacementAttempted(true);
@@ -452,27 +531,35 @@ export function AdminScheduledSettlementsPage() {
         vendorId: target.vendorId, requestId, reason: replacementReason.trim(),
         confirmCreateReplacementDraft: true,
       });
+      if (!relevant()) return;
+      if (result.vendorId !== vendorId || result.originalSettlementApprovalId !== target.originalId || result.requestId !== requestId) throw new Error('Replacement result ownership mismatch.');
       setReplacementResult(result);
       setSuccessMessage(`Replacement ${result.status} ${result.replacementSettlementApprovalId} is recorded; this action did not approve or pay.`);
-      await loadDryRun(runDate, vendorFilter);
-      setReplacementAssessment(await getSettlementReplacementAssessment(target.originalId, target.vendorId));
+      await loadDryRun(runDate);
+      if (!relevant()) return;
+      const assessment = await getSettlementReplacementAssessment(target.originalId, target.vendorId);
+      if (relevant()) acceptAssessment(assessment);
     } catch (requestError) {
+      if (!relevant()) return;
       // An uncertain network response is not evidence of failure or success. Inspect durable state first.
       try {
         const fresh = await getSettlementReplacementAssessment(target.originalId, target.vendorId);
-        setReplacementAssessment(fresh);
+        if (!relevant()) return;
+        acceptAssessment(fresh);
         if (fresh.existingReplacement?.replacementRequestId === requestId) {
           setReplacementError(null);
           setSuccessMessage(`Server confirms replacement ${fresh.existingReplacement.status} ${fresh.existingReplacement.id}; this action did not approve or pay.`);
-          await loadDryRun(runDate, vendorFilter);
+          await loadDryRun(runDate);
         } else {
           setReplacementError(requestError instanceof Error ? requestError.message : 'Replacement outcome is uncertain. Retry with the same request ID after reviewing server state.');
         }
       } catch {
+        if (!relevant()) return;
         setReplacementError('Replacement outcome is uncertain. Server state could not be checked; retry this action with the same request ID.');
       }
     } finally {
-      setReplacementSubmitting(false);
+      submitting.current = false;
+      if (relevant()) setReplacementSubmitting(false);
     }
   }
 
@@ -500,23 +587,11 @@ export function AdminScheduledSettlementsPage() {
   const selectedCreatedDraft = selectedVendor
     ? createResult?.createdDrafts.find((draft) => draft.vendorId === selectedVendor.vendorId) ?? null
     : null;
-  const lastRunLabel = jobStatus?.lastRun
-    ? `${formatDateTime(jobStatus.lastRun.finishedAt ?? jobStatus.lastRun.startedAt)} · ${safeStatusLabel(jobStatus.lastRun.status)}`
-    : NO_RECENT_RUN_COPY;
-
   return (
-    <section className="op-page scheduled-settlements-page">
-      <div className="op-page-heading">
-        <div>
-          <p className="eyebrow">ADMIN FINANCE</p>
-          <h1>Scheduled Settlements</h1>
-          <p className="page-description">Review vendors due for scheduled settlement draft preparation.</p>
-        </div>
-      </div>
-
+    <section aria-label="Selected Vendor scheduled working area">
+      <p>Selected Vendor: <strong>{vendorName}</strong> · {vendorId}</p>
       {error ? <SectionErrorRetry title="Scheduled settlement dry run failed" description={error} onRetry={() => void loadDryRun()} /> : null}
       {createError ? <SectionErrorRetry title="Scheduled draft creation failed" description={createError} /> : null}
-      {jobStatusError ? <SectionErrorRetry title="Scheduled auto draft job status failed" description={jobStatusError} onRetry={() => void loadJobStatus()} /> : null}
       {successMessage ? <p className="action-feedback action-success" role="status">{successMessage}</p> : null}
 
       <section className="settlement-review-queue scheduled-settlements-queue" aria-label="Scheduled settlement queue">
@@ -540,15 +615,6 @@ export function AdminScheduledSettlementsPage() {
             <input type="text" placeholder="Vendor, status, issue" value={search} onChange={(event) => setSearch(event.target.value)} />
           </label>
           <label>
-            <span>Vendor</span>
-            <input
-              type="text"
-              placeholder="Optional vendor id"
-              value={vendorFilter}
-              onChange={(event) => setVendorFilter(event.target.value)}
-            />
-          </label>
-          <label>
             <span>Status</span>
             <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}>
               {STATUS_FILTER_OPTIONS.map((option) => (
@@ -558,7 +624,15 @@ export function AdminScheduledSettlementsPage() {
           </label>
           <label>
             <span>Run date</span>
-            <input type="date" value={runDate} onChange={(event) => setRunDate(event.target.value)} />
+            <input type="date" disabled={creating || replacementSubmitting} value={runDate} onChange={(event) => {
+              previewGeneration.current += 1; replacementGeneration.current += 1;
+              confirmation.current = null; setCreateOpen(false); setDryRun(null); setLoading(false);
+              setReplacementTarget(null); setReplacementAssessment(null); setReplacementResult(null);
+              setReplacementLoading(false); setReplacementError(null); setReplacementReason('');
+              setReplacementConfirmed(false); setReplacementRequestId(null); setReplacementAttempted(false);
+              setCreateResult(null); setSuccessMessage(null); setError(null); setCreateError(null);
+              setRunDate(event.target.value);
+            }} />
           </label>
           <label className="op-checkbox-row settlement-review-high-value">
             <input type="checkbox" checked={highValueOnly} onChange={(event) => setHighValueOnly(event.target.checked)} />
@@ -568,12 +642,12 @@ export function AdminScheduledSettlementsPage() {
             <button
               type="button"
               className="button button-secondary"
-              onClick={() => void loadDryRun(runDate, vendorFilter, { successMessage: 'Schedule preview updated.' })}
-              disabled={loading}
+              onClick={() => void loadDryRun(runDate, { successMessage: 'Schedule preview updated.' })}
+              disabled={loading || creating || replacementSubmitting}
             >
               {loading ? 'Previewing...' : 'Preview Schedule'}
             </button>
-            <button type="button" className="button button-primary" onClick={() => setCreateOpen(true)} disabled={loading || creating || readyCount === 0 || !scheduledDraftCreationAllowed}>
+            <button type="button" className="button button-primary" onClick={openCreate} disabled={loading || creating || readyCount === 0 || !scheduledDraftCreationAllowed}>
               {creating ? 'Creating drafts...' : 'Create Scheduled Drafts'}
             </button>
           </div>
@@ -589,7 +663,7 @@ export function AdminScheduledSettlementsPage() {
               {showOperationalEmpty ? (
                 <div className="scheduled-operational-empty" role="status">
                   <strong>Nothing requires settlement preparation today.</strong>
-                  <span>All vendors are either not due or already prepared.</span>
+                  <span>The selected Vendor is not due or already prepared.</span>
                   <button type="button" className="button button-secondary" onClick={handleShowAllSchedules}>
                     Show all schedules
                   </button>
@@ -628,7 +702,7 @@ export function AdminScheduledSettlementsPage() {
                           <strong>{getScheduleNextAction(vendor)}</strong>
                           <span>
                             <strong>{dryRun.runDate}</strong>
-                            <small>{jobStatus?.lastRun ? `Last run ${jobStatus.lastRun.runDate}` : NO_RECENT_RUN_COPY}</small>
+                            <small>Selected run date preview</small>
                           </span>
                         </OperationalTableRow>
                       );
@@ -674,7 +748,7 @@ export function AdminScheduledSettlementsPage() {
                           <button
                             type="button"
                             className="button button-primary"
-                            onClick={() => setCreateOpen(true)}
+                            onClick={openCreate}
                             disabled={loading || creating || readyCount === 0 || !scheduledDraftCreationAllowed}
                           >
                             {creating ? 'Creating drafts...' : 'Create Scheduled Drafts'}
@@ -686,8 +760,8 @@ export function AdminScheduledSettlementsPage() {
                           <button
                             type="button"
                             className="button button-secondary"
-                            onClick={() => void loadDryRun(runDate, vendorFilter, { successMessage: 'Schedule preview updated.' })}
-                            disabled={loading}
+                            onClick={() => void loadDryRun(runDate, { successMessage: 'Schedule preview updated.' })}
+                            disabled={loading || creating || replacementSubmitting}
                           >
                             {loading ? 'Previewing...' : 'Preview Schedule'}
                           </button>
@@ -787,14 +861,13 @@ export function AdminScheduledSettlementsPage() {
                     <section className="op-panel-section">
                       <h4>Timeline</h4>
                       <ul className="settlement-review-timeline">
-                        {jobStatus?.lastRun ? <li><span>Last run</span><strong>{lastRunLabel}</strong></li> : null}
                         {selectedCreatedDraft ? (
                           <li>
                             <span>Draft created</span>
                             <strong>{formatMinor(selectedCreatedDraft.netPayableMinor)}</strong>
                           </li>
                         ) : null}
-                        {!jobStatus?.lastRun && !selectedCreatedDraft ? <li><strong>No finance activity recorded yet.</strong></li> : null}
+                        {!selectedCreatedDraft ? <li><strong>No finance activity recorded yet.</strong></li> : null}
                       </ul>
                     </section>
                   </>
@@ -871,9 +944,52 @@ export function AdminScheduledSettlementsPage() {
         ) : null}
       </section>
 
+
+      {createOpen ? (
+        <CreateDraftsModal
+          vendorName={vendorName}
+          submitting={creating}
+          onCancel={() => setCreateOpen(false)}
+          onConfirm={() => void handleCreateDrafts()}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+
+// System-level inspection is deliberately independent of the selected working Vendor.
+function SystemJobInspection({ refresh }: { refresh: number }) {
+  const [sessionGeneration,setSessionGeneration]=useState(0);
+  const [jobStatus, setJobStatus] = useState<SettlementScheduleAutoDraftJobStatusResponse | null>(null);
+  const [jobStatusError, setJobStatusError] = useState<string | null>(null);
+  const active = useRef(true);
+  const request = useRef(0);
+  async function load() {
+    const version = ++request.current;
+    setJobStatusError(null);
+    try {
+      const response = await getSettlementScheduleAutoDraftJobStatus();
+      if (active.current && request.current === version) setJobStatus(response);
+    } catch (error) {
+      if (active.current && request.current === version) setJobStatusError(error instanceof Error ? error.message : 'System job inspection failed.');
+    }
+  }
+  useEffect(()=>onSessionReset(()=>{request.current+=1;setJobStatus(null);setJobStatusError(null);setSessionGeneration(v=>v+1);}),[]);
+  useEffect(() => {
+    active.current = true; void load();
+    return () => { active.current = false; request.current += 1; };
+  }, [refresh,sessionGeneration]);
+  return <section aria-label="System-wide scheduled job inspection">
+    <h2>System-wide scheduled job inspection</h2>
+    <p>Read-only system evidence; not the selected Vendor's working result.</p>
+    <h3>Latest recorded status</h3>
+    {jobStatusError ? <SectionErrorRetry title="Scheduled auto draft job status failed" description={jobStatusError} onRetry={() => void load()}/> : null}
+    {jobStatus && !jobStatus.lastRun ? <p>{NO_RECENT_RUN_COPY}</p> : null}
       {jobStatus?.lastRun ? (
         <section className="scheduled-advanced-section" aria-label="Last scheduled job evidence">
           <h3>Last scheduled job evidence</h3>
+          <p>System-wide inspection, independent of the selected Vendor. Job {jobStatus.lastRun.id} · started {formatDateTime(jobStatus.lastRun.startedAt)} · finished {formatDateTime(jobStatus.lastRun.finishedAt)}</p>
           <p>Job execution: {safeStatusLabel(jobStatus.lastRun.status)} · {jobStatus.lastRun.runDate}. Settlement records below show their current, separate status.</p>
           {jobStatus.evidence ? (
             <>
@@ -898,6 +1014,7 @@ export function AdminScheduledSettlementsPage() {
                       {settlement.sourceLines.length ? (
                         <details>
                           <summary>Source-line evidence</summary>
+                          <p>Abbreviated summary. Open Settlement for complete authorized detail; switch Vendor manually where required.</p>
                           <ul>
                             {settlement.sourceLines.map((line) => <li key={line.id}>{line.lineType} · ledger {line.financeLedgerEntryId}</li>)}
                           </ul>
@@ -923,13 +1040,111 @@ export function AdminScheduledSettlementsPage() {
         </section>
       ) : null}
 
-      {createOpen ? (
-        <CreateDraftsModal
-          submitting={creating}
-          onCancel={() => setCreateOpen(false)}
-          onConfirm={() => void handleCreateDrafts()}
-        />
-      ) : null}
-    </section>
-  );
+    <RecordedJobHistory key={sessionGeneration} refresh={refresh}/>
+
+  </section>;
+}
+
+
+// Same request-generation/active-response pattern as the existing system inspector; no shared context or polling.
+function useJobInspectionRead<T>(identity:string,read:(signal:AbortSignal)=>Promise<T>) {
+  const readRef=useRef(read);readRef.current=read;
+  const [retry,setRetry]=useState(0);
+  const [result,setResult]=useState<{identity:string;data:T|null;error:string|null;loading:boolean}>({identity:'',data:null,error:null,loading:true});
+  useEffect(()=>{
+    const controller=new AbortController();let active=true;
+    setResult({identity,data:null,error:null,loading:true});
+    void readRef.current(controller.signal).then(data=>{if(active)setResult({identity,data,error:null,loading:false});})
+      .catch(error=>{if(active)setResult({identity,data:null,error:error instanceof Error?error.message:'Inspection retrieval failed.',loading:false});});
+    return()=>{active=false;controller.abort();};
+  },[identity,retry]);
+  return {...(result.identity===identity?result:{identity,data:null,error:null,loading:true}),retry:()=>setRetry(n=>n+1)};
+}
+
+function JobInspectionPager({title,page,index,onPrevious,onNext}:{title:string;page:ScheduledJobHistoryPage<unknown>;index:number;onPrevious:()=>void;onNext:()=>void}) {
+  return <div role="navigation" aria-label={`${title} pages`}>
+    <p>{page.coverage.available?`${page.coverage.returnedRecords} shown · ${page.coverage.totalRecords} persisted records in this registry`:`Known persisted entries: ${page.coverage.knownRecords}. Complete historical coverage UNKNOWN`}</p>
+    <button type="button" className="button button-secondary" onClick={onPrevious} disabled={index===0}>Previous</button>{' '}
+    <button type="button" className="button button-secondary" onClick={onNext} disabled={!page.coverage.hasNextPage}>Next</button>
+    {page.coverage.available&&!page.coverage.hasNextPage?<p>End of results.</p>:null}
+  </div>;
+}
+
+function RecordedJobHistory({refresh}:{refresh:number}) {
+  const [cursors,setCursors]=useState<Array<string|undefined>>([undefined]),[index,setIndex]=useState(0);
+  const [selectedId,setSelectedId]=useState<string|null>(null),[exactId,setExactId]=useState('');
+  const history=useJobInspectionRead(JSON.stringify(['runs',refresh,cursors[index]]),signal=>getScheduledJobHistory({cursor:cursors[index],signal}));
+  const reset=()=>{setCursors([undefined]);setIndex(0);history.retry();};
+  return <section aria-label="Recorded job history" className="scheduled-advanced-section">
+    <h3>Recorded job history</h3>
+    <p>Recorded JobRuns only, not a complete scheduler invocation history. Each page contains up to 50 records with no total-history cap. Refresh for newer records.</p>
+    <button type="button" className="button button-secondary" onClick={reset}>Refresh recorded history</button>
+    {history.loading?<p role="status">Loading recorded job history…</p>:history.error?
+      <SectionErrorRetry title="Recorded job history unavailable" description={history.error} onRetry={reset}/>:history.data?<>
+      {!history.data.records.length?<p>No recorded JobRuns on this page.</p>:<ul className="scheduled-notes">{history.data.records.map((run:ScheduledJobRunRecord)=><li key={run.id}>
+        <strong>{run.id}</strong> · {run.runDate} · {safeStatusLabel(run.status)} · started {formatDateTime(run.startedAt)} · finished {formatDateTime(run.finishedAt)}{' '}
+        <button type="button" className="button button-secondary" aria-label={`Inspect ${run.id}`} onClick={()=>setSelectedId(run.id)}>Inspect execution</button>
+      </li>)}</ul>}
+      <JobInspectionPager title="Recorded job history" page={history.data} index={index} onPrevious={()=>setIndex(n=>Math.max(0,n-1))}
+        onNext={()=>{const cursor=history.data?.coverage.nextCursor;if(cursor){setCursors(old=>[...old.slice(0,index+1),cursor]);setIndex(n=>n+1);}}}/>
+    </>:null}
+    <form onSubmit={event=>{event.preventDefault();if(exactId.trim())setSelectedId(exactId.trim());}}>
+      <label>Exact JobRun ID<input value={exactId} onChange={event=>setExactId(event.target.value)} maxLength={200}/></label>{' '}
+      <button type="submit" className="button button-secondary" disabled={!exactId.trim()}>Inspect recorded JobRun</button>
+    </form>
+    {selectedId?<SelectedRecordedJob key={selectedId} id={selectedId} refresh={refresh} onClose={()=>setSelectedId(null)}/>:null}
+  </section>;
+}
+
+function SelectedRecordedJob({id,refresh,onClose}:{id:string;refresh:number;onClose:()=>void}) {
+  const detail=useJobInspectionRead(JSON.stringify(['job',id,refresh]),signal=>getScheduledJobHistoryDetail(id,{signal}));
+  const verified=detail.data?.run.id===id?detail.data:null;
+  return <section aria-label="Selected recorded execution" className="scheduled-advanced-section">
+    <h3>Selected recorded execution · {id}</h3>
+    <button type="button" className="button button-secondary" onClick={onClose}>Close recorded execution</button>
+    {detail.loading?<p role="status">Loading recorded execution…</p>:detail.error||detail.data&&!verified?
+      <SectionErrorRetry title="Recorded execution unavailable" description={detail.error??'JobRun identity mismatch.'} onRetry={detail.retry}/>:verified?<>
+      <MetadataGroup title="Recorded execution evidence">
+        <MetadataRow label="Recorded status" value={safeStatusLabel(verified.run.status)}/>
+        <MetadataRow label="UTC run date" value={verified.run.runDate}/>
+        <MetadataRow label="Recorded start" value={formatDateTime(verified.run.startedAt)}/>
+        <MetadataRow label="Recorded finish" value={formatDateTime(verified.run.finishedAt)}/>
+        <MetadataRow label="Recorded created DRAFT counter" value={String(verified.run.recordedCounters.createdDrafts)}/>
+        <MetadataRow label="Recorded skipped counter" value={String(verified.run.recordedCounters.skipped)}/>
+        <MetadataRow label="Recorded blocked counter" value={String(verified.run.recordedCounters.blocked)}/>
+      </MetadataGroup>
+      {verified.jobError?<p>Recorded job error: {verified.jobError}</p>:null}
+      {verified.notes.map(note=><p key={note}>{note}</p>)}
+      <p>Current related state is not a historical financial snapshot. Each read is consistent; separate requests are not frozen together.</p>
+      {(['outcomes','references','settlements'] as const).map(kind=><RecordedJobEvidence key={kind} id={id} kind={kind} refresh={refresh}/>)}
+    </>:null}
+  </section>;
+}
+
+function RecordedJobEvidence({id,kind,refresh}:{id:string;kind:ScheduledJobEvidenceKind;refresh:number}) {
+  const title={outcomes:'Vendor outcomes',references:'Created metadata references',settlements:'Related Settlements'}[kind];
+  const [cursors,setCursors]=useState<Array<string|undefined>>([undefined]),[index,setIndex]=useState(0);
+  const resource=useJobInspectionRead(JSON.stringify([id,kind,refresh,cursors[index]]),signal=>getScheduledJobEvidence(id,kind,{cursor:cursors[index],signal}));
+  const page=resource.data?.jobRunId===id&&resource.data.kind===kind?resource.data:null;
+  const reset=()=>{setCursors([undefined]);setIndex(0);resource.retry();};
+  return <section aria-label={title} className="scheduled-advanced-section">
+    <h4>{title}</h4>
+    {kind==='references'?<p>Persisted provenance references, not financial claims or processing tasks.</p>:null}
+    {resource.loading?<p role="status">Loading {title.toLowerCase()}…</p>:resource.error||resource.data&&!page?
+      <SectionErrorRetry title={`${title} unavailable`} description={resource.error??'Recorded evidence identity mismatch.'} onRetry={reset}/>:page?<>
+      {!page.coverage.available?<p>Some historical metadata is missing or invalid — complete coverage UNKNOWN; verified remaining entries are listed.</p>:null}
+      {!page.records.length?page.coverage.available?<p>No recorded entries in this registry.</p>:null:<ul className="scheduled-notes">{page.records.map(row=><li key={row.position}>
+        <strong>Vendor {row.vendorId}</strong>{' '}
+        {'reason'in row?<span>{row.state}: {row.reason}</span>:<>
+          <span>{row.settlementApprovalId}</span>{' '}
+          {'evidence'in row?<span>Metadata evidence: {row.evidence}</span>:<span>Current status: {safeStatusLabel(row.status)} · {row.lineCount} source lines · {row.jobProvenance}{!row.cycleAligned?' · Different recorded cycle':''}</span>}{' '}
+          <Link to={getOpenSettlementHref(row.settlementApprovalId)}>Open Settlement</Link>
+          <p>Complete authorized detail uses the existing Settlement workspace. Switch Vendor manually where required; this link does not switch Vendor.</p>
+        </>}
+      </li>)}</ul>}
+      <JobInspectionPager title={title} page={page} index={index} onPrevious={()=>setIndex(n=>Math.max(0,n-1))}
+        onNext={()=>{const cursor=page.coverage.nextCursor;if(cursor){setCursors(old=>[...old.slice(0,index+1),cursor]);setIndex(n=>n+1);}}}/>
+      <p>Response captured {formatDateTime(page.asOf)}. Recorded counters and current registry counts have different meanings.</p>
+    </>:null}
+  </section>;
 }

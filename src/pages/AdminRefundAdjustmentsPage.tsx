@@ -1,4 +1,7 @@
-import { useMemo, useState } from 'react';
+import {useFinanceHistory,FinanceHistoryNavigation} from '../features/finance/FinanceHistoryPagination';
+import {listRefundAdjustmentHistory,getRefundAdjustmentHistoryDetail} from '../features/finance/refundAdjustmentsApi';
+import {FinancialSourceHistory} from '../features/finance/FinancialSourceHistory';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   EmptyStatePanel,
@@ -42,13 +45,16 @@ import {
   syncLegacyRefundReviews,
   type LegacyRefundReviewResolutionOutcome,
   type LegacyRefundReviewStatus,
+  type AdminRefundReviewsResponse,
   type RefundAdjustmentRecord,
   type RefundAdjustmentStatus,
   type TerminalRefundReviewResolutionOutcome,
   type TerminalRefundReviewStatus,
 } from '../features/finance/refundAdjustmentsApi';
-import { useQueryResource } from '../hooks/useQueryResource';
+import { useQueryResource, type QueryResourceContext } from '../hooks/useQueryResource';
 import { useAppReadiness } from '../lib/appReadiness';
+import { getPageReadinessState } from '../lib/pageReadiness';
+import { getCurrentVendorContext, onVendorChange, onSessionReset } from '../lib/auth';
 import { formatCurrency, formatDateTime } from '../services/real/formatting';
 
 type WorkflowTab = 'all' | 'needs_review' | 'partially_applied' | 'applied' | 'blocked' | 'cancelled';
@@ -248,28 +254,83 @@ function buildSearchHaystack(adjustment: RefundAdjustmentRecord, vendorLabel: st
     .toLowerCase();
 }
 
+function validateReviewScope(data: AdminRefundReviewsResponse, vendorId: string | null) {
+  if (data.legacyCandidates.items.some(row => typeof row.id !== 'string' || !row.id ||
+      !(row.observedVendorId === null || (typeof row.observedVendorId === 'string' && row.observedVendorId.trim())))) {
+    throw new Error('Legacy review response has invalid identity evidence.');
+  }
+  if (vendorId && (data.terminalReviews.items.some(row => row.economicVendorId !== vendorId) ||
+      data.legacyCandidates.items.some(row => row.observedVendorId !== vendorId))) {
+    throw new Error('Review response does not match the selected Vendor.');
+  }
+  return data;
+}
+
 export function AdminRefundAdjustmentsPage() {
-  const appReadiness = useAppReadiness();
-  const currentVendorId = appReadiness.currentVendor.vendorId;
-  const currentVendorName = appReadiness.currentVendor.vendorName;
+  const readiness = useAppReadiness();
+  const generationRef = useRef(0), sessionRef = useRef(0);
+  const [generation, setGeneration] = useState(0), [sessionGeneration, setSessionGeneration] = useState(0);
+  const [inspectionOpen, setInspectionOpen] = useState(false);
+  useEffect(() => {
+    const invalidate = () => { generationRef.current += 1; setGeneration(generationRef.current); };
+    const invalidateSession = () => { invalidate(); sessionRef.current += 1; setSessionGeneration(sessionRef.current); };
+    const vendor = onVendorChange(invalidate), session = onSessionReset(invalidateSession);
+    const storage = (event: StorageEvent) => {
+      if (event.key === null || ['vendor-dashboard.current-user', 'vendor-dashboard.session-token', 'vendor-dashboard.session-transition'].includes(event.key)) invalidateSession();
+      else if (event.key === 'vendor-dashboard.current-vendor-id') invalidate();
+    };
+    window.addEventListener('storage', storage);
+    return () => { vendor(); session(); window.removeEventListener('storage', storage); };
+  }, []);
+  const { currentVendor: vendor, currentUser: user } = readiness;
+  const ready = user?.role === 'admin' && getPageReadinessState(readiness, { requiresVendorContext: true, currentVendorId: vendor.vendorId }).ready &&
+    Boolean(vendor.vendorId) && getCurrentVendorContext().vendorId === vendor.vendorId;
+  const currentWorking = () => generationRef.current === generation && sessionRef.current === sessionGeneration && getCurrentVendorContext().vendorId === vendor.vendorId;
+  const currentInspection = () => sessionRef.current === sessionGeneration;
+  if (user?.role !== 'admin') return <p role="alert">Admin permission is required.</p>;
+  const workingKey = JSON.stringify([user.email, sessionGeneration, generation, vendor.vendorId]);
+  const inspectionKey = JSON.stringify([user.email, sessionGeneration, 'legacy-inspection']);
+  return <section className="op-page refund-adjustments-page">
+    <div className="op-page-heading"><div><p className="eyebrow">ADMIN FINANCE</p><h1>Refund Adjustments</h1>
+      <p className="page-description">Review selected-Vendor adjustments and refund conflicts before vendor payment.</p></div></div>
+    {ready ? <><FinancialSourceHistory key={'sources:'+workingKey} vendorId={vendor.vendorId} audience="ADMIN" ownerKey={workingKey} enabled={ready}/><RefundVendorWorkspace key={workingKey} ownerKey={workingKey} currentVendorId={vendor.vendorId}
+      currentVendorName={vendor.vendorName || vendor.vendorId} isCurrent={currentWorking}/></>
+      : <section role="status" className="op-panel-section"><h2>Verified Vendor selection required</h2>
+        <p>Use the shared Vendor selector. Ordinary financial reads, actions and Legacy Sync require verified selection and session.</p></section>}
+    {readiness.sessionReady ? <details className="scheduled-advanced-details" onToggle={event => setInspectionOpen(event.currentTarget.open)}>
+      <summary>Existing legacy inspection (all Vendors)</summary>
+      <p>Existing paginated legacy review access, separate from selected-Vendor financial work. This is not complete Finance exception coverage.</p>
+      {inspectionOpen ? <LegacyRefundReviews key={inspectionKey} ownerKey={inspectionKey} vendorId={null} isCurrent={currentInspection} inspection/> : null}
+    </details> : null}
+  </section>;
+}
+
+function RefundVendorWorkspace({ currentVendorId, currentVendorName, ownerKey, isCurrent }: {
+  currentVendorId: string; currentVendorName: string; ownerKey: string; isCurrent: () => boolean;
+}) {
+  const active = useRef(true);
+  const busy = useRef(false);
+  const reviewTargetRef = useRef('');
+  const financialTargetRef = useRef('');
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const current = () => active.current && isCurrent();
+  function useWorkingResource<T>(key: readonly unknown[], loader: (context: QueryResourceContext) => Promise<T>, options: Parameters<typeof useQueryResource<NoInfer<T>>>[2] = {}) {
+    return useQueryResource<T>([ownerKey, ...key], async context => {
+      if (!current()) throw new Error('Working context changed.');
+      const value = await loader(context);
+      if (!current()) throw new Error('Working context changed.');
+      return value;
+    }, { ...options, placeholderData: () => undefined });
+  }
   const [workflowTab, setWorkflowTab] = useState<WorkflowTab>('all');
   const [search, setSearch] = useState('');
-  const [vendorFilter, setVendorFilter] = useState(currentVendorId);
+  const vendorFilter = currentVendorId;
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [periodStart, setPeriodStart] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
   const [highValueOnly, setHighValueOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [terminalOffset, setTerminalOffset] = useState(0);
-  const [legacyOffset, setLegacyOffset] = useState(0);
-  const [selectedLegacyId, setSelectedLegacyId] = useState<string | null>(null);
-  const [legacyStatusFilter, setLegacyStatusFilter] = useState<'all' | LegacyRefundReviewStatus>('all');
-  const [legacyOutcomeFilter, setLegacyOutcomeFilter] = useState<'all' | LegacyRefundReviewResolutionOutcome>('all');
-  const [legacyAttributionFilter, setLegacyAttributionFilter] = useState<'all' | 'EXACT' | 'AMBIGUOUS'>('all');
-  const [legacyActionNote, setLegacyActionNote] = useState('');
-  const [legacyResolutionOutcome, setLegacyResolutionOutcome] = useState<LegacyRefundReviewResolutionOutcome | ''>('');
-  const [legacyActionPending, setLegacyActionPending] = useState(false);
-  const [legacyActionError, setLegacyActionError] = useState<string | null>(null);
   const [selectedTerminalId, setSelectedTerminalId] = useState<string | null>(null);
   const [terminalStatusFilter, setTerminalStatusFilter] = useState<'all' | TerminalRefundReviewStatus>('all');
   const [terminalOutcomeFilter, setTerminalOutcomeFilter] = useState<'all' | TerminalRefundReviewResolutionOutcome>('all');
@@ -279,7 +340,7 @@ export function AdminRefundAdjustmentsPage() {
   const [terminalActionError, setTerminalActionError] = useState<string | null>(null);
   const [zeroNetPending, setZeroNetPending] = useState(false);
   const [zeroNetError, setZeroNetError] = useState<string | null>(null);
-  const [paidCorrectionReason, setPaidCorrectionReason] = useState<{ reviewId: string; value: string }>({ reviewId: '', value: '' });
+  const [paidCorrectionReason, setPaidCorrectionReason] = useState<{ reviewId: string; target: string; value: string }>({ reviewId: '', target: '', value: '' });
   const [paidCorrectionPending, setPaidCorrectionPending] = useState(false);
   const [paidCorrectionError, setPaidCorrectionError] = useState<string | null>(null);
   const [paidCreditPending, setPaidCreditPending] = useState(false);
@@ -296,50 +357,35 @@ export function AdminRefundAdjustmentsPage() {
   const [draftPayoutCorrectionError, setDraftPayoutCorrectionError] = useState<string | null>(null);
   const [reviewPayoutCorrectionPending, setReviewPayoutCorrectionPending] = useState(false);
   const [reviewPayoutCorrectionError, setReviewPayoutCorrectionError] = useState<string | null>(null);
-  const [reviewEftNotSentConfirmation, setReviewEftNotSentConfirmation] = useState<{ reviewId: string; value: boolean }>({ reviewId: '', value: false });
+  const [reviewEftNotSentConfirmation, setReviewEftNotSentConfirmation] = useState<{ reviewId: string; target: string; value: boolean }>({ reviewId: '', target: '', value: false });
 
-  const query = useQueryResource(
-    ['admin', 'finance', 'refund-adjustments', vendorFilter],
-    ({ signal }) => listRefundAdjustments({ vendorId: vendorFilter || null, signal }),
-    {
-      routeName: 'Refund adjustments',
-      endpoint: '/admin/finance/refund-adjustments',
-      placeholderData: () => undefined,
-    },
-  );
-  const reviewQuery = useQueryResource(
-    ['admin', 'finance', 'refund-reviews', vendorFilter, terminalOffset, legacyOffset, terminalStatusFilter, terminalOutcomeFilter, legacyStatusFilter, legacyOutcomeFilter, legacyAttributionFilter],
+  const historyQuery=useMemo(()=>({q:search.trim().toLowerCase(),status:statusFilter,workflow:workflowTab,periodStart,periodEnd,highValueOnly:String(highValueOnly)}),[search,statusFilter,workflowTab,periodStart,periodEnd,highValueOnly]);
+  const query=useFinanceHistory('adjustments','ADMIN',currentVendorId,ownerKey,historyQuery,async(query,signal)=>{if(!current())throw Error('Working context changed.');const data=await listRefundAdjustmentHistory({vendorId:currentVendorId,query,signal});if(!current())throw Error('Working context changed.');return data;});
+  const reviewQuery = useWorkingResource(
+    ['admin', 'finance', 'refund-reviews', vendorFilter, terminalOffset, terminalStatusFilter, terminalOutcomeFilter],
     ({ signal }) => listAdminRefundReviews({
       vendorId: vendorFilter || null,
       terminalLimit: REVIEW_PAGE_SIZE,
       terminalOffset,
-      legacyLimit: REVIEW_PAGE_SIZE,
-      legacyOffset,
+      legacyLimit: 1,
+      legacyOffset: 0,
       terminalStatus: terminalStatusFilter === 'all' ? null : terminalStatusFilter,
       terminalResolutionOutcome: terminalOutcomeFilter === 'all' ? null : terminalOutcomeFilter,
-      legacyStatus: legacyStatusFilter === 'all' ? null : legacyStatusFilter,
-      legacyResolutionOutcome: legacyOutcomeFilter === 'all' ? null : legacyOutcomeFilter,
-      legacyAttribution: legacyAttributionFilter === 'all' ? null : legacyAttributionFilter,
       signal,
-    }),
+    }).then(data => validateReviewScope(data, currentVendorId)),
     { routeName: 'Refund reviews', endpoint: '/admin/finance/refund-reviews', placeholderData: () => undefined },
   );
   const terminalPage = reviewQuery.data?.terminalReviews;
-  const legacyPage = reviewQuery.data?.legacyCandidates;
-  const selectedLegacyReview = legacyPage?.items.find((review) => review.id === selectedLegacyId) ?? legacyPage?.items[0] ?? null;
-  const legacyDetailQuery = useQueryResource(
-    ['admin', 'finance', 'legacy-refund-review', selectedLegacyReview?.id ?? 'none'],
-    ({ signal }) => getAdminLegacyRefundReview(selectedLegacyReview!.id, signal),
-    { routeName: 'Legacy refund finance review detail', endpoint: selectedLegacyReview ? `/admin/finance/legacy-refund-reviews/${selectedLegacyReview.id}` : '/admin/finance/legacy-refund-reviews', enabled: Boolean(selectedLegacyReview), placeholderData: () => undefined },
-  );
-  const legacyDetail = selectedLegacyReview && legacyDetailQuery.data?.review.id === selectedLegacyReview.id
-    ? legacyDetailQuery.data.review : null;
   const selectedTerminalReview = terminalPage?.items.find((review) => review.id === selectedTerminalId)
     ?? terminalPage?.items[0]
     ?? null;
-  const terminalDetailQuery = useQueryResource(
+  const terminalDetailQuery = useWorkingResource(
     ['admin', 'finance', 'refund-review', selectedTerminalReview?.id ?? 'none'],
-    ({ signal }) => getAdminRefundReview(selectedTerminalReview!.id, signal),
+    async ({ signal }) => {
+      const result = await getAdminRefundReview(selectedTerminalReview!.id, signal);
+      if (result.review.id !== selectedTerminalReview!.id || result.review.economicVendorId !== currentVendorId) throw new Error('Refund review detail ownership mismatch.');
+      return result;
+    },
     {
       routeName: 'Refund review detail',
       endpoint: selectedTerminalReview ? `/admin/finance/refund-reviews/${selectedTerminalReview.id}` : '/admin/finance/refund-reviews',
@@ -347,7 +393,7 @@ export function AdminRefundAdjustmentsPage() {
       placeholderData: () => undefined,
     },
   );
-  const terminalDetail = selectedTerminalReview && terminalDetailQuery.data?.review.id === selectedTerminalReview.id
+  const terminalDetail = selectedTerminalReview && !terminalDetailQuery.isFetching && !terminalDetailQuery.error && terminalDetailQuery.data?.review.id === selectedTerminalReview.id
     && terminalDetailQuery.data.review.economicVendorId === selectedTerminalReview.economicVendorId
     && (!vendorFilter.trim() || terminalDetailQuery.data.review.economicVendorId === vendorFilter.trim())
     ? terminalDetailQuery.data.review : null;
@@ -355,9 +401,18 @@ export function AdminRefundAdjustmentsPage() {
     && terminalDetail.status === 'RESOLVED'
     && terminalDetail.resolutionOutcome === 'CORRECTION_REQUIRED'
     ? terminalDetail : null;
-  const correctionPreviewQuery = useQueryResource(
+  const correctionPreviewQuery = useWorkingResource(
     ['admin', 'finance', 'financial-correction-preview', eligibleTerminalDetail?.id ?? 'none', eligibleTerminalDetail?.updatedAt ?? 'none', eligibleTerminalDetail?.occurrenceCount ?? 0],
-    ({ signal }) => getAdminFinancialCorrectionPreview(eligibleTerminalDetail!.id, signal),
+    async ({ signal }) => {
+      const result = await getAdminFinancialCorrectionPreview(eligibleTerminalDetail!.id, signal);
+      if (result.preview.reviewId !== eligibleTerminalDetail!.id || result.preview.vendorId !== currentVendorId ||
+          result.preview.vendorAllocationId !== eligibleTerminalDetail!.vendorAllocationId ||
+          result.preview.acceptedRefundFinanceLedgerEntryId !== eligibleTerminalDetail!.terminalRefundFinanceLedgerEntryId ||
+          result.preview.sourceShopifyRefundId !== eligibleTerminalDetail!.sourceShopifyRefundId ||
+          result.preview.sourceShopifyOrderId !== eligibleTerminalDetail!.sourceShopifyOrderId ||
+          (eligibleTerminalDetail!.storedEvidenceSnapshotId !== null && result.preview.acceptedEvidence.id !== eligibleTerminalDetail!.storedEvidenceSnapshotId)) throw new Error('Correction preview ownership mismatch.');
+      return result;
+    },
     {
       routeName: 'Financial correction preview',
       endpoint: eligibleTerminalDetail
@@ -369,9 +424,13 @@ export function AdminRefundAdjustmentsPage() {
   const correctionPreview = eligibleTerminalDetail && !correctionPreviewQuery.isFetching && !correctionPreviewQuery.error
     && correctionPreviewQuery.data?.preview.reviewId === eligibleTerminalDetail.id
     ? correctionPreviewQuery.data.preview : null;
-  const zeroNetQuery = useQueryResource(
+  const zeroNetQuery = useWorkingResource(
     ['admin', 'finance', 'zero-net-reconciliation-acknowledgement', terminalDetail?.id ?? 'none'],
-    ({ signal }) => getZeroNetReconciliationAcknowledgement(terminalDetail!.id, signal),
+    async ({ signal }) => {
+      const result = await getZeroNetReconciliationAcknowledgement(terminalDetail!.id, signal);
+      if (result.acknowledgement && result.acknowledgement.reviewId !== terminalDetail!.id) throw new Error('Acknowledgement identity mismatch.');
+      return result;
+    },
     {
       routeName: 'Zero-net reconciliation acknowledgement',
       endpoint: terminalDetail
@@ -382,9 +441,13 @@ export function AdminRefundAdjustmentsPage() {
   );
   const zeroNetAcknowledgement = terminalDetail && zeroNetQuery.data?.acknowledgement?.reviewId === terminalDetail.id
     ? zeroNetQuery.data.acknowledgement : null;
-  const paidCorrectionQuery = useQueryResource(
+  const paidCorrectionQuery = useWorkingResource(
     ['admin', 'finance', 'paid-financial-correction', terminalDetail?.id ?? 'none', terminalDetail?.updatedAt ?? 'none'],
-    ({ signal }) => getPaidFinancialCorrectionState(terminalDetail!.id, signal),
+    async ({ signal }) => {
+      const result = await getPaidFinancialCorrectionState(terminalDetail!.id, signal);
+      if (result.application && result.application.reviewId !== terminalDetail!.id) throw new Error('Correction history identity mismatch.');
+      return result;
+    },
     {
       routeName: 'Paid financial correction',
       endpoint: terminalDetail ? `/admin/finance/refund-reviews/${terminalDetail.id}/financial-correction-paid-debt` : '/admin/finance/refund-reviews',
@@ -395,9 +458,13 @@ export function AdminRefundAdjustmentsPage() {
     ? paidCorrectionQuery.data : null;
   const paidCorrectionApplication = paidCorrectionState?.application?.reviewId === terminalDetail?.id
     ? paidCorrectionState?.application ?? null : null;
-  const paidCreditQuery = useQueryResource(
+  const paidCreditQuery = useWorkingResource(
     ['admin', 'finance', 'paid-financial-correction-credit', terminalDetail?.id ?? 'none', terminalDetail?.updatedAt ?? 'none'],
-    ({ signal }) => getPaidFinancialCorrectionCreditState(terminalDetail!.id, signal),
+    async ({ signal }) => {
+      const result = await getPaidFinancialCorrectionCreditState(terminalDetail!.id, signal);
+      if (result.application && result.application.reviewId !== terminalDetail!.id) throw new Error('Correction history identity mismatch.');
+      return result;
+    },
     {
       routeName: 'Paid financial correction credit',
       endpoint: terminalDetail ? `/admin/finance/refund-reviews/${terminalDetail.id}/financial-correction-paid-credit` : '/admin/finance/refund-reviews',
@@ -408,9 +475,13 @@ export function AdminRefundAdjustmentsPage() {
     ? paidCreditQuery.data : null;
   const paidCreditApplication = paidCreditState && paidCreditState.application?.reviewId === terminalDetail?.id
     ? paidCreditState.application : null;
-  const beforeSettlementCreditQuery = useQueryResource(
+  const beforeSettlementCreditQuery = useWorkingResource(
     ['admin', 'finance', 'before-settlement-correction-credit', terminalDetail?.id ?? 'none', terminalDetail?.updatedAt ?? 'none'],
-    ({ signal }) => getBeforeSettlementFinancialCorrectionCreditState(terminalDetail!.id, signal),
+    async ({ signal }) => {
+      const result = await getBeforeSettlementFinancialCorrectionCreditState(terminalDetail!.id, signal);
+      if (result.application && result.application.reviewId !== terminalDetail!.id) throw new Error('Correction history identity mismatch.');
+      return result;
+    },
     {
       routeName: 'Before-settlement correction credit',
       endpoint: terminalDetail ? `/admin/finance/refund-reviews/${terminalDetail.id}/financial-correction-before-settlement-credit` : '/admin/finance/refund-reviews',
@@ -421,9 +492,13 @@ export function AdminRefundAdjustmentsPage() {
     ? beforeSettlementCreditQuery.data : null;
   const beforeSettlementCreditApplication = beforeSettlementCreditState && beforeSettlementCreditState.application?.reviewId === terminalDetail?.id
     ? beforeSettlementCreditState.application : null;
-  const approvedSettlementCreditQuery = useQueryResource(
+  const approvedSettlementCreditQuery = useWorkingResource(
     ['admin', 'finance', 'approved-settlement-correction-credit', terminalDetail?.id ?? 'none', terminalDetail?.updatedAt ?? 'none'],
-    ({ signal }) => getApprovedSettlementFinancialCorrectionCreditState(terminalDetail!.id, signal),
+    async ({ signal }) => {
+      const result = await getApprovedSettlementFinancialCorrectionCreditState(terminalDetail!.id, signal);
+      if (result.application && result.application.reviewId !== terminalDetail!.id) throw new Error('Correction history identity mismatch.');
+      return result;
+    },
     {
       routeName: 'Approved-settlement correction credit',
       endpoint: terminalDetail ? `/admin/finance/refund-reviews/${terminalDetail.id}/financial-correction-approved-settlement-credit` : '/admin/finance/refund-reviews',
@@ -434,9 +509,13 @@ export function AdminRefundAdjustmentsPage() {
     ? approvedSettlementCreditQuery.data : null;
   const approvedSettlementCreditApplication = approvedSettlementCreditState && approvedSettlementCreditState.application?.reviewId === terminalDetail?.id
     ? approvedSettlementCreditState.application : null;
-  const beforeSettlementDeductionQuery = useQueryResource(
+  const beforeSettlementDeductionQuery = useWorkingResource(
     ['admin', 'finance', 'before-settlement-correction-deduction', terminalDetail?.id ?? 'none', terminalDetail?.updatedAt ?? 'none'],
-    ({ signal }) => getBeforeSettlementFinancialCorrectionDeductionState(terminalDetail!.id, signal),
+    async ({ signal }) => {
+      const result = await getBeforeSettlementFinancialCorrectionDeductionState(terminalDetail!.id, signal);
+      if (result.application && result.application.reviewId !== terminalDetail!.id) throw new Error('Correction history identity mismatch.');
+      return result;
+    },
     {
       routeName: 'Before-settlement correction deduction',
       endpoint: terminalDetail ? `/admin/finance/refund-reviews/${terminalDetail.id}/financial-correction-before-settlement-deduction` : '/admin/finance/refund-reviews',
@@ -447,9 +526,13 @@ export function AdminRefundAdjustmentsPage() {
     ? beforeSettlementDeductionQuery.data : null;
   const beforeSettlementDeductionApplication = beforeSettlementDeductionState && beforeSettlementDeductionState.application?.reviewId === terminalDetail?.id
     ? beforeSettlementDeductionState.application : null;
-  const approvedSettlementDeductionQuery = useQueryResource(
+  const approvedSettlementDeductionQuery = useWorkingResource(
     ['admin', 'finance', 'approved-settlement-correction-deduction', terminalDetail?.id ?? 'none', terminalDetail?.updatedAt ?? 'none'],
-    ({ signal }) => getApprovedSettlementFinancialCorrectionDeductionState(terminalDetail!.id, signal),
+    async ({ signal }) => {
+      const result = await getApprovedSettlementFinancialCorrectionDeductionState(terminalDetail!.id, signal);
+      if (result.application && result.application.reviewId !== terminalDetail!.id) throw new Error('Correction history identity mismatch.');
+      return result;
+    },
     {
       routeName: 'Approved-settlement correction deduction',
       endpoint: terminalDetail ? `/admin/finance/refund-reviews/${terminalDetail.id}/financial-correction-approved-settlement-deduction` : '/admin/finance/refund-reviews',
@@ -460,9 +543,13 @@ export function AdminRefundAdjustmentsPage() {
     ? approvedSettlementDeductionQuery.data : null;
   const approvedSettlementDeductionApplication = approvedSettlementDeductionState && approvedSettlementDeductionState.application?.reviewId === terminalDetail?.id
     ? approvedSettlementDeductionState.application : null;
-  const draftPayoutCorrectionQuery = useQueryResource(
+  const draftPayoutCorrectionQuery = useWorkingResource(
     ['admin', 'finance', 'draft-payout-correction', terminalDetail?.id ?? 'none', terminalDetail?.updatedAt ?? 'none'],
-    ({ signal }) => getDraftPayoutFinancialCorrectionState(terminalDetail!.id, signal),
+    async ({ signal }) => {
+      const result = await getDraftPayoutFinancialCorrectionState(terminalDetail!.id, signal);
+      if (result.application && result.application.reviewId !== terminalDetail!.id) throw new Error('Correction history identity mismatch.');
+      return result;
+    },
     {
       routeName: 'Draft payout financial correction',
       endpoint: terminalDetail ? `/admin/finance/refund-reviews/${terminalDetail.id}/financial-correction-draft-payout` : '/admin/finance/refund-reviews',
@@ -473,9 +560,13 @@ export function AdminRefundAdjustmentsPage() {
     ? draftPayoutCorrectionQuery.data : null;
   const draftPayoutCorrectionApplication = draftPayoutCorrectionState && draftPayoutCorrectionState.application?.reviewId === terminalDetail?.id
     ? draftPayoutCorrectionState.application : null;
-  const reviewPayoutCorrectionQuery = useQueryResource(
+  const reviewPayoutCorrectionQuery = useWorkingResource(
     ['admin', 'finance', 'review-payout-correction', terminalDetail?.id ?? 'none', terminalDetail?.updatedAt ?? 'none'],
-    ({ signal }) => getReviewPayoutFinancialCorrectionState(terminalDetail!.id, signal),
+    async ({ signal }) => {
+      const result = await getReviewPayoutFinancialCorrectionState(terminalDetail!.id, signal);
+      if (result.application && result.application.reviewId !== terminalDetail!.id) throw new Error('Correction history identity mismatch.');
+      return result;
+    },
     {
       routeName: 'Review payout financial correction',
       endpoint: terminalDetail ? `/admin/finance/refund-reviews/${terminalDetail.id}/financial-correction-review-payout` : '/admin/finance/refund-reviews',
@@ -486,15 +577,25 @@ export function AdminRefundAdjustmentsPage() {
     ? reviewPayoutCorrectionQuery.data : null;
   const reviewPayoutCorrectionApplication = reviewPayoutCorrectionState && reviewPayoutCorrectionState.application?.reviewId === terminalDetail?.id
     ? reviewPayoutCorrectionState.application : null;
-  const currentReviewEftNotSentConfirmation = reviewEftNotSentConfirmation.reviewId === terminalDetail?.id
+  const reviewTarget = terminalDetail && !reviewQuery.isFetching && !reviewQuery.error ? JSON.stringify([terminalDetail.id, terminalDetail.economicVendorId, terminalDetail.updatedAt, terminalDetail.occurrenceCount]) : '';
+  const financialTarget = correctionPreview && reviewTarget ? JSON.stringify([reviewTarget, correctionPreview.previewFingerprint]) : '';
+  reviewTargetRef.current = reviewTarget;
+  financialTargetRef.current = financialTarget;
+  const invalidateTarget = () => { reviewTargetRef.current = ''; financialTargetRef.current = ''; };
+  const currentReviewEftNotSentConfirmation = reviewEftNotSentConfirmation.reviewId === terminalDetail?.id && reviewEftNotSentConfirmation.target === financialTarget
     ? reviewEftNotSentConfirmation.value : false;
-  const currentPaidReason = paidCorrectionReason.reviewId === terminalDetail?.id ? paidCorrectionReason.value : '';
+  const currentPaidReason = paidCorrectionReason.reviewId === terminalDetail?.id && paidCorrectionReason.target === financialTarget ? paidCorrectionReason.value : '';
+  useEffect(() => { setTerminalActionNote(''); setTerminalResolutionOutcome(''); }, [reviewTarget]);
 
   const runPaidCorrection = async () => {
+    if (!current() || busy.current || !financialTarget || financialTargetRef.current !== financialTarget) return;
     if (!eligibleTerminalDetail || !correctionPreview || !paidCorrectionState?.eligible || paidCorrectionApplication ||
         paidCorrectionPending || !currentPaidReason.trim() || currentPaidReason.trim().length > 500 ||
         correctionPreview.economicDirection !== 'VENDOR_DEDUCTION' ||
         correctionPreview.difference.vendorPayableReversalMinor <= 0) return;
+    busy.current = true;
+    const target = financialTarget;
+    const relevant = () => current() && financialTargetRef.current === target;
     setPaidCorrectionPending(true);
     setPaidCorrectionError(null);
     try {
@@ -502,21 +603,29 @@ export function AdminRefundAdjustmentsPage() {
         previewFingerprint: correctionPreview.previewFingerprint,
         reason: currentPaidReason.trim(),
       });
-      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: '' });
+      if (!relevant()) return;
+      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: '', value: '' });
       await paidCorrectionQuery.refetch();
     } catch (error) {
+      if (!relevant()) return;
       setPaidCorrectionError(error instanceof Error ? error.message : 'Financial correction could not be applied.');
       await Promise.all([correctionPreviewQuery.refetch(), paidCorrectionQuery.refetch(), terminalDetailQuery.refetch()]);
     } finally {
+      busy.current = false;
+      if (!current()) return;
       setPaidCorrectionPending(false);
     }
   };
 
   const runPaidCredit = async () => {
+    if (!current() || busy.current || !financialTarget || financialTargetRef.current !== financialTarget) return;
     if (!eligibleTerminalDetail || !correctionPreview || !paidCreditState?.eligible || paidCreditApplication ||
         paidCreditPending || !currentPaidReason.trim() || currentPaidReason.trim().length > 500 ||
         correctionPreview.economicDirection !== 'VENDOR_CREDIT' ||
         correctionPreview.difference.vendorPayableReversalMinor >= 0) return;
+    busy.current = true;
+    const target = financialTarget;
+    const relevant = () => current() && financialTargetRef.current === target;
     setPaidCreditPending(true);
     setPaidCreditError(null);
     try {
@@ -524,131 +633,179 @@ export function AdminRefundAdjustmentsPage() {
         previewFingerprint: correctionPreview.previewFingerprint,
         reason: currentPaidReason.trim(),
       });
-      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: '' });
+      if (!relevant()) return;
+      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: '', value: '' });
       await Promise.all([paidCreditQuery.refetch(), paidCorrectionQuery.refetch()]);
     } catch (error) {
+      if (!relevant()) return;
       setPaidCreditError(error instanceof Error ? error.message : 'Financial correction credit could not be applied.');
       await Promise.all([correctionPreviewQuery.refetch(), paidCreditQuery.refetch(), terminalDetailQuery.refetch()]);
     } finally {
+      busy.current = false;
+      if (!current()) return;
       setPaidCreditPending(false);
     }
   };
 
   const runBeforeSettlementCredit = async () => {
+    if (!current() || busy.current || !financialTarget || financialTargetRef.current !== financialTarget) return;
     if (!eligibleTerminalDetail || !correctionPreview || !beforeSettlementCreditState?.eligible ||
         beforeSettlementCreditApplication || beforeSettlementCreditPending ||
         !currentPaidReason.trim() || currentPaidReason.trim().length > 500 ||
         correctionPreview.economicDirection !== 'VENDOR_CREDIT' ||
         correctionPreview.difference.vendorPayableReversalMinor >= 0) return;
+    busy.current = true;
+    const target = financialTarget;
+    const relevant = () => current() && financialTargetRef.current === target;
     setBeforeSettlementCreditPending(true);
     setBeforeSettlementCreditError(null);
     try {
       await applyBeforeSettlementFinancialCorrectionCredit(eligibleTerminalDetail.id, {
         previewFingerprint: correctionPreview.previewFingerprint, reason: currentPaidReason.trim(),
       });
-      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: '' });
+      if (!relevant()) return;
+      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: '', value: '' });
       await Promise.all([beforeSettlementCreditQuery.refetch(), paidCreditQuery.refetch()]);
     } catch (error) {
+      if (!relevant()) return;
       setBeforeSettlementCreditError(error instanceof Error ? error.message : 'Before-settlement credit could not be applied.');
       await Promise.all([correctionPreviewQuery.refetch(), beforeSettlementCreditQuery.refetch(), terminalDetailQuery.refetch()]);
     } finally {
+      busy.current = false;
+      if (!current()) return;
       setBeforeSettlementCreditPending(false);
     }
   };
 
   const runBeforeSettlementDeduction = async () => {
+    if (!current() || busy.current || !financialTarget || financialTargetRef.current !== financialTarget) return;
     if (!eligibleTerminalDetail || !correctionPreview || !beforeSettlementDeductionState?.eligible ||
         beforeSettlementDeductionApplication || beforeSettlementDeductionPending ||
         !currentPaidReason.trim() || currentPaidReason.trim().length > 500 ||
         correctionPreview.economicDirection !== 'VENDOR_DEDUCTION' ||
         correctionPreview.difference.vendorPayableReversalMinor <= 0) return;
+    busy.current = true;
+    const target = financialTarget;
+    const relevant = () => current() && financialTargetRef.current === target;
     setBeforeSettlementDeductionPending(true);
     setBeforeSettlementDeductionError(null);
     try {
       await applyBeforeSettlementFinancialCorrectionDeduction(eligibleTerminalDetail.id, {
         previewFingerprint: correctionPreview.previewFingerprint, reason: currentPaidReason.trim(),
       });
-      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: '' });
+      if (!relevant()) return;
+      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: '', value: '' });
       await Promise.all([beforeSettlementDeductionQuery.refetch(), paidCorrectionQuery.refetch()]);
     } catch (error) {
+      if (!relevant()) return;
       setBeforeSettlementDeductionError(error instanceof Error ? error.message : 'Before-settlement deduction could not be applied.');
       await Promise.all([correctionPreviewQuery.refetch(), beforeSettlementDeductionQuery.refetch(), terminalDetailQuery.refetch()]);
     } finally {
+      busy.current = false;
+      if (!current()) return;
       setBeforeSettlementDeductionPending(false);
     }
   };
 
   const runApprovedSettlementCredit = async () => {
+    if (!current() || busy.current || !financialTarget || financialTargetRef.current !== financialTarget) return;
     if (!eligibleTerminalDetail || !correctionPreview || !approvedSettlementCreditState?.eligible ||
         approvedSettlementCreditApplication || approvedSettlementCreditPending ||
         !currentPaidReason.trim() || currentPaidReason.trim().length > 500 ||
         correctionPreview.economicDirection !== 'VENDOR_CREDIT' ||
         correctionPreview.difference.vendorPayableReversalMinor >= 0) return;
+    busy.current = true;
+    const target = financialTarget;
+    const relevant = () => current() && financialTargetRef.current === target;
     setApprovedSettlementCreditPending(true);
     setApprovedSettlementCreditError(null);
     try {
       await applyApprovedSettlementFinancialCorrectionCredit(eligibleTerminalDetail.id, {
         previewFingerprint: correctionPreview.previewFingerprint, reason: currentPaidReason.trim(),
       });
-      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: '' });
+      if (!relevant()) return;
+      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: '', value: '' });
       await Promise.all([approvedSettlementCreditQuery.refetch(), beforeSettlementCreditQuery.refetch()]);
     } catch (error) {
+      if (!relevant()) return;
       setApprovedSettlementCreditError(error instanceof Error ? error.message : 'Approved-settlement credit could not be applied.');
       await Promise.all([correctionPreviewQuery.refetch(), approvedSettlementCreditQuery.refetch(), terminalDetailQuery.refetch()]);
     } finally {
+      busy.current = false;
+      if (!current()) return;
       setApprovedSettlementCreditPending(false);
     }
   };
 
   const runApprovedSettlementDeduction = async () => {
+    if (!current() || busy.current || !financialTarget || financialTargetRef.current !== financialTarget) return;
     if (!eligibleTerminalDetail || !correctionPreview || !approvedSettlementDeductionState?.eligible ||
         approvedSettlementDeductionApplication || approvedSettlementDeductionPending ||
         !currentPaidReason.trim() || currentPaidReason.trim().length > 500 ||
         correctionPreview.economicDirection !== 'VENDOR_DEDUCTION' ||
         correctionPreview.difference.vendorPayableReversalMinor <= 0) return;
+    busy.current = true;
+    const target = financialTarget;
+    const relevant = () => current() && financialTargetRef.current === target;
     setApprovedSettlementDeductionPending(true);
     setApprovedSettlementDeductionError(null);
     try {
       await applyApprovedSettlementFinancialCorrectionDeduction(eligibleTerminalDetail.id, {
         previewFingerprint: correctionPreview.previewFingerprint, reason: currentPaidReason.trim(),
       });
-      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: '' });
+      if (!relevant()) return;
+      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: '', value: '' });
       await Promise.all([approvedSettlementDeductionQuery.refetch(), beforeSettlementDeductionQuery.refetch()]);
     } catch (error) {
+      if (!relevant()) return;
       setApprovedSettlementDeductionError(error instanceof Error ? error.message : 'Approved-settlement deduction could not be applied.');
       await Promise.all([correctionPreviewQuery.refetch(), approvedSettlementDeductionQuery.refetch(), terminalDetailQuery.refetch()]);
     } finally {
+      busy.current = false;
+      if (!current()) return;
       setApprovedSettlementDeductionPending(false);
     }
   };
 
   const runDraftPayoutCorrection = async () => {
+    if (!current() || busy.current || !financialTarget || financialTargetRef.current !== financialTarget) return;
     if (!eligibleTerminalDetail || !correctionPreview || !draftPayoutCorrectionState?.eligible ||
         !draftPayoutCorrectionState.draftPayout || draftPayoutCorrectionApplication || draftPayoutCorrectionPending ||
         !currentPaidReason.trim() || currentPaidReason.trim().length > 500 ||
         correctionPreview.economicDirection === 'NONE') return;
+    busy.current = true;
+    const target = financialTarget;
+    const relevant = () => current() && financialTargetRef.current === target;
     setDraftPayoutCorrectionPending(true);
     setDraftPayoutCorrectionError(null);
     try {
       await applyDraftPayoutFinancialCorrection(eligibleTerminalDetail.id, {
         previewFingerprint: correctionPreview.previewFingerprint, reason: currentPaidReason.trim(),
       });
-      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: '' });
+      if (!relevant()) return;
+      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: '', value: '' });
       await Promise.all([draftPayoutCorrectionQuery.refetch(), approvedSettlementCreditQuery.refetch(),
         approvedSettlementDeductionQuery.refetch()]);
     } catch (error) {
+      if (!relevant()) return;
       setDraftPayoutCorrectionError(error instanceof Error ? error.message : 'Draft payout correction could not be applied.');
       await Promise.all([correctionPreviewQuery.refetch(), draftPayoutCorrectionQuery.refetch(), terminalDetailQuery.refetch()]);
     } finally {
+      busy.current = false;
+      if (!current()) return;
       setDraftPayoutCorrectionPending(false);
     }
   };
 
   const runReviewPayoutCorrection = async () => {
+    if (!current() || busy.current || !financialTarget || financialTargetRef.current !== financialTarget) return;
     if (!eligibleTerminalDetail || !correctionPreview || !reviewPayoutCorrectionState?.eligible ||
         !reviewPayoutCorrectionState.reviewPayout || reviewPayoutCorrectionApplication || reviewPayoutCorrectionPending ||
         !currentReviewEftNotSentConfirmation || !currentPaidReason.trim() || currentPaidReason.trim().length > 500 ||
         correctionPreview.economicDirection === 'NONE') return;
+    busy.current = true;
+    const target = financialTarget;
+    const relevant = () => current() && financialTargetRef.current === target;
     setReviewPayoutCorrectionPending(true);
     setReviewPayoutCorrectionError(null);
     try {
@@ -657,40 +814,56 @@ export function AdminRefundAdjustmentsPage() {
         reason: currentPaidReason.trim(),
         confirmEftNotSent: true,
       });
-      setReviewEftNotSentConfirmation({ reviewId: eligibleTerminalDetail.id, value: false });
-      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: '' });
+      if (!relevant()) return;
+      setReviewEftNotSentConfirmation({ reviewId: eligibleTerminalDetail.id, target: '', value: false });
+      setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: '', value: '' });
       await Promise.all([reviewPayoutCorrectionQuery.refetch(), approvedSettlementCreditQuery.refetch(),
         approvedSettlementDeductionQuery.refetch()]);
     } catch (error) {
+      if (!relevant()) return;
       setReviewPayoutCorrectionError(error instanceof Error ? error.message : 'Review payout correction could not be applied.');
       await Promise.all([correctionPreviewQuery.refetch(), reviewPayoutCorrectionQuery.refetch(), terminalDetailQuery.refetch()]);
     } finally {
+      busy.current = false;
+      if (!current()) return;
       setReviewPayoutCorrectionPending(false);
     }
   };
 
   const runZeroNetAcknowledgement = async () => {
+    if (!current() || busy.current || !financialTarget || financialTargetRef.current !== financialTarget) return;
     if (!correctionPreview || !eligibleTerminalDetail || zeroNetPending || zeroNetQuery.isFetching ||
         zeroNetQuery.error || zeroNetAcknowledgement || correctionPreview.currency !== 'TRY' ||
         correctionPreview.economicDirection !== 'NONE' ||
         correctionPreview.difference.vendorPayableReversalMinor !== 0) return;
+    busy.current = true;
+    const target = financialTarget;
+    const relevant = () => current() && financialTargetRef.current === target;
     setZeroNetPending(true);
     setZeroNetError(null);
     try {
       await acknowledgeZeroNetReconciliation(eligibleTerminalDetail.id, {
         previewFingerprint: correctionPreview.previewFingerprint,
       });
+      if (!relevant()) return;
       await zeroNetQuery.refetch();
     } catch (error) {
+      if (!relevant()) return;
       setZeroNetError(error instanceof Error ? error.message : 'Zero-net reconciliation acknowledgement failed.');
       await Promise.all([correctionPreviewQuery.refetch(), zeroNetQuery.refetch(), terminalDetailQuery.refetch()]);
     } finally {
+      busy.current = false;
+      if (!current()) return;
       setZeroNetPending(false);
     }
   };
 
   const runTerminalReviewAction = async (action: 'acknowledge' | 'resolve' | 'reopen') => {
+    if (!current() || busy.current || !reviewTarget || reviewTargetRef.current !== reviewTarget) return;
     if (!terminalDetail || terminalActionPending) return;
+    busy.current = true;
+    const target = reviewTarget;
+    const relevant = () => current() && reviewTargetRef.current === target;
     setTerminalActionPending(true);
     setTerminalActionError(null);
     const freshness = {
@@ -701,7 +874,9 @@ export function AdminRefundAdjustmentsPage() {
     };
     try {
       if (action === 'acknowledge') await acknowledgeAdminRefundReview(terminalDetail.id, freshness);
+      if (!relevant()) return;
       if (action === 'reopen') await reopenAdminRefundReview(terminalDetail.id, freshness);
+      if (!relevant()) return;
       if (action === 'resolve') {
         if (!terminalResolutionOutcome) {
           setTerminalActionError('Select a resolution outcome.');
@@ -711,92 +886,35 @@ export function AdminRefundAdjustmentsPage() {
           ...freshness,
           resolutionOutcome: terminalResolutionOutcome,
         });
+      if (!relevant()) return;
       }
       setTerminalActionNote('');
       setTerminalResolutionOutcome('');
       await Promise.all([reviewQuery.refetch(), terminalDetailQuery.refetch()]);
     } catch (error) {
+      if (!relevant()) return;
       setTerminalActionError(error instanceof Error ? error.message : 'Refund review action failed.');
       await Promise.all([reviewQuery.refetch(), terminalDetailQuery.refetch()]);
     } finally {
+      busy.current = false;
+      if (!current()) return;
       setTerminalActionPending(false);
     }
   };
 
-  const runLegacyReviewAction = async (action: 'acknowledge' | 'resolve' | 'reopen') => {
-    if (!legacyDetail || legacyActionPending) return;
-    setLegacyActionPending(true);
-    setLegacyActionError(null);
-    const freshness = { expectedStatus: legacyDetail.status, expectedUpdatedAt: legacyDetail.updatedAt, expectedOccurrenceCount: legacyDetail.occurrenceCount, note: legacyActionNote || null };
-    try {
-      if (action === 'acknowledge') await acknowledgeAdminLegacyRefundReview(legacyDetail.id, freshness);
-      if (action === 'reopen') await reopenAdminLegacyRefundReview(legacyDetail.id, freshness);
-      if (action === 'resolve') {
-        if (!legacyResolutionOutcome) { setLegacyActionError('Select a resolution outcome.'); return; }
-        await resolveAdminLegacyRefundReview(legacyDetail.id, { ...freshness, resolutionOutcome: legacyResolutionOutcome });
-      }
-      setLegacyActionNote(''); setLegacyResolutionOutcome('');
-      await Promise.all([reviewQuery.refetch(), legacyDetailQuery.refetch()]);
-    } catch (error) {
-      setLegacyActionError(error instanceof Error ? error.message : 'Legacy refund finance review action failed.');
-      await Promise.all([reviewQuery.refetch(), legacyDetailQuery.refetch()]);
-    } finally { setLegacyActionPending(false); }
-  };
 
   const records = query.data?.records ?? [];
-  const advancedFilteredRecords = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase();
-    const start = periodStart ? new Date(`${periodStart}T00:00:00.000Z`).getTime() : null;
-    const end = periodEnd ? new Date(`${periodEnd}T23:59:59.999Z`).getTime() : null;
-
-    return records.filter((record) => {
-      const vendorLabel = getVendorLabel(record, currentVendorId, currentVendorName);
-      if (statusFilter !== 'all' && record.status !== statusFilter) {
-        return false;
-      }
-      if (normalizedSearch && !buildSearchHaystack(record, vendorLabel).includes(normalizedSearch)) {
-        return false;
-      }
-      const updatedTime = new Date(record.updatedAt || record.createdAt).getTime();
-      if (start !== null && updatedTime < start) {
-        return false;
-      }
-      if (end !== null && updatedTime > end) {
-        return false;
-      }
-      if (highValueOnly && Math.abs(record.amountMinor) < HIGH_VALUE_AMOUNT_MINOR) {
-        return false;
-      }
-      return true;
-    });
-  }, [currentVendorId, currentVendorName, highValueOnly, periodEnd, periodStart, records, search, statusFilter]);
-
-  const workflowCounts = WORKFLOW_TABS.reduce<Record<WorkflowTab, number>>((counts, tab) => {
-    counts[tab.id] = advancedFilteredRecords.filter((record) => matchesWorkflow(record, tab.id)).length;
-    return counts;
-  }, {
-    all: 0,
-    needs_review: 0,
-    partially_applied: 0,
-    applied: 0,
-    blocked: 0,
-    cancelled: 0,
-  });
-
-  const visibleRecords = advancedFilteredRecords.filter((record) => matchesWorkflow(record, workflowTab));
-  const selectedAdjustment = visibleRecords.find((record) => record.id === selectedId) ?? visibleRecords[0] ?? null;
+  const workflowCounts=query.data?.workflowCounts??Object.fromEntries(WORKFLOW_TABS.map(t=>[t.id,0]));
+  const visibleRecords=records;
+  const baseAdjustment=visibleRecords.find(r=>r.id===selectedId)??visibleRecords[0]??null;
+  const exactAdjustment=useWorkingResource(['adjustment-history-detail',baseAdjustment?.id??'inactive',baseAdjustment?.updatedAt??''],({signal})=>getRefundAdjustmentHistoryDetail(currentVendorId,baseAdjustment!.id,signal),{enabled:Boolean(baseAdjustment),placeholderData:()=>undefined});
+  const selectedAdjustment=exactAdjustment.data?.id===baseAdjustment?.id?exactAdjustment.data:baseAdjustment;
+  useEffect(()=>setSelectedId(null),[query.data?.page.requestCursor,historyQuery]);
   const selectedWaitingReason = selectedAdjustment ? getWaitingReason(selectedAdjustment) : null;
 
   return (
-    <section className="op-page refund-adjustments-page">
-      <div className="op-page-heading">
-        <div>
-          <p className="eyebrow">ADMIN FINANCE</p>
-          <h1>Refund Adjustments</h1>
-          <p className="page-description">Review refund deductions and balance adjustments before vendor payment.</p>
-        </div>
-      </div>
-
+    <section aria-label="Selected Vendor refund working area">
+      <p>Selected Vendor: <strong>{currentVendorName}</strong> · {currentVendorId}</p>
       <section className="settlement-review-queue refund-adjustments-queue" aria-label="Refund adjustments queue">
         <div className="orders-workflow-tabs settlement-review-tabs refund-adjustments-tabs" aria-label="Refund adjustment workflow tabs">
           {WORKFLOW_TABS.map((tab) => (
@@ -812,38 +930,11 @@ export function AdminRefundAdjustmentsPage() {
           ))}
         </div>
 
+        <FinanceHistoryNavigation history={query}/>
         <div className="op-toolbar settlement-review-filters refund-adjustments-filters" aria-label="Refund adjustment filters">
           <label className="op-search-input">
             <span>Search</span>
             <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Vendor, order, refund" />
-          </label>
-          <label>
-            <span>Vendor</span>
-            <input value={vendorFilter} onChange={(event) => {
-              setVendorFilter(event.target.value);
-              setTerminalOffset(0);
-              setLegacyOffset(0);
-              setSelectedId(null);
-              setSelectedTerminalId(null);
-              setSelectedLegacyId(null);
-              setTerminalActionNote('');
-              setTerminalResolutionOutcome('');
-              setTerminalActionError(null);
-              setLegacyActionNote('');
-              setLegacyResolutionOutcome('');
-              setLegacyActionError(null);
-              setPaidCorrectionReason({ reviewId: '', value: '' });
-              setReviewEftNotSentConfirmation({ reviewId: '', value: false });
-              setZeroNetError(null);
-              setPaidCorrectionError(null);
-              setPaidCreditError(null);
-              setBeforeSettlementCreditError(null);
-              setApprovedSettlementCreditError(null);
-              setBeforeSettlementDeductionError(null);
-              setApprovedSettlementDeductionError(null);
-              setDraftPayoutCorrectionError(null);
-              setReviewPayoutCorrectionError(null);
-            }} placeholder="Vendor id" />
           </label>
           <label>
             <span>Status</span>
@@ -1000,8 +1091,8 @@ export function AdminRefundAdjustmentsPage() {
             <select value={terminalStatusFilter} onChange={(event) => {
               setTerminalStatusFilter(event.target.value as 'all' | TerminalRefundReviewStatus);
               setTerminalOffset(0);
-              setSelectedTerminalId(null);
-              setReviewEftNotSentConfirmation({ reviewId: '', value: false });
+              invalidateTarget(); setSelectedTerminalId(null);
+              setReviewEftNotSentConfirmation({ reviewId: '', target: '', value: false });
             }}>
               <option value="all">All statuses</option>
               <option value="ACTIVE">Active</option>
@@ -1014,8 +1105,8 @@ export function AdminRefundAdjustmentsPage() {
             <select value={terminalOutcomeFilter} onChange={(event) => {
               setTerminalOutcomeFilter(event.target.value as 'all' | TerminalRefundReviewResolutionOutcome);
               setTerminalOffset(0);
-              setSelectedTerminalId(null);
-              setReviewEftNotSentConfirmation({ reviewId: '', value: false });
+              invalidateTarget(); setSelectedTerminalId(null);
+              setReviewEftNotSentConfirmation({ reviewId: '', target: '', value: false });
             }}>
               <option value="all">All outcomes</option>
               <option value="NO_CORRECTION_NEEDED">No correction needed</option>
@@ -1042,8 +1133,8 @@ export function AdminRefundAdjustmentsPage() {
                 key={review.id}
                 selected={review.id === selectedTerminalReview?.id}
                 onSelect={() => {
-                  setSelectedTerminalId(review.id);
-                  setReviewEftNotSentConfirmation({ reviewId: '', value: false });
+                  invalidateTarget(); setSelectedTerminalId(review.id);
+                  setReviewEftNotSentConfirmation({ reviewId: '', target: '', value: false });
                   setTerminalActionNote('');
                   setTerminalResolutionOutcome('');
                   setTerminalActionError(null);
@@ -1173,7 +1264,7 @@ export function AdminRefundAdjustmentsPage() {
                                 <p className="page-description">Current DRAFT payout {draftPayoutCorrectionState.draftPayout.id}: {formatMinor(draftPayoutCorrectionState.draftPayout.netAmountMinor)}. {correctionPreview.economicDirection === 'VENDOR_CREDIT'
                                   ? `Vendor credit: +${formatMinor(-correctionPreview.difference.vendorPayableReversalMinor)}. The credit requires a separate approved correction settlement before replacement payout preparation.`
                                   : `Vendor deduction: -${formatMinor(correctionPreview.difference.vendorPayableReversalMinor)}. This reduces the next payout entitlement and does not create vendor debt.`} The DRAFT payout will be cancelled but remain visible in history. No replacement payout is created automatically; prepare one afterward.</p>
-                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: event.target.value })} /></label>
+                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: financialTarget, value: event.target.value })} /></label>
                                 <button type="button" disabled={draftPayoutCorrectionPending || !currentPaidReason.trim()} onClick={() => void runDraftPayoutCorrection()}>
                                   {draftPayoutCorrectionPending ? 'Applying...' : 'Cancel Draft Payout & Apply Correction'}
                                 </button>
@@ -1186,8 +1277,8 @@ export function AdminRefundAdjustmentsPage() {
                                 <p className="page-description">Current REVIEW payout {reviewPayoutCorrectionState.reviewPayout.id}: gross {formatMinor(reviewPayoutCorrectionState.reviewPayout.grossAmountMinor)}, net {formatMinor(reviewPayoutCorrectionState.reviewPayout.netAmountMinor)}. {correctionPreview.economicDirection === 'VENDOR_CREDIT'
                                   ? `Vendor credit: +${formatMinor(-correctionPreview.difference.vendorPayableReversalMinor)}. The credit requires a separate approved correction settlement before replacement payout preparation.`
                                   : `Vendor deduction: -${formatMinor(correctionPreview.difference.vendorPayableReversalMinor)}. This reduces the next payout entitlement and does not create vendor debt.`} The REVIEW payout will be cancelled but remain visible in history. No replacement payout is created automatically; prepare one afterward.</p>
-                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: event.target.value })} /></label>
-                                <label><input type="checkbox" checked={currentReviewEftNotSentConfirmation} onChange={(event) => setReviewEftNotSentConfirmation({ reviewId: eligibleTerminalDetail.id, value: event.target.checked })} /> I confirm that no external bank/EFT instruction for this payout has been sent.</label>
+                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: financialTarget, value: event.target.value })} /></label>
+                                <label><input type="checkbox" checked={currentReviewEftNotSentConfirmation} onChange={(event) => setReviewEftNotSentConfirmation({ reviewId: eligibleTerminalDetail.id, target: financialTarget, value: event.target.checked })} /> I confirm that no external bank/EFT instruction for this payout has been sent.</label>
                                 <button type="button" disabled={reviewPayoutCorrectionPending || !currentPaidReason.trim() || !currentReviewEftNotSentConfirmation} onClick={() => void runReviewPayoutCorrection()}>
                                   {reviewPayoutCorrectionPending ? 'Applying...' : 'Cancel Review Payout & Apply Correction'}
                                 </button>
@@ -1199,7 +1290,7 @@ export function AdminRefundAdjustmentsPage() {
                               <section className="op-panel-section" aria-label="Paid correction debt application">
                                 <h5>Paid payout vendor debt</h5>
                                 <p className="page-description">Applying {formatMinor(correctionPreview.difference.vendorPayableReversalMinor)} creates a new future vendor debt. The historical PAID payout remains unchanged.</p>
-                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: event.target.value })} /></label>
+                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: financialTarget, value: event.target.value })} /></label>
                                 <button type="button" disabled={paidCorrectionPending || !currentPaidReason.trim()} onClick={() => void runPaidCorrection()}>
                                   {paidCorrectionPending ? 'Applying...' : 'Approve & Apply Correction'}
                                 </button>
@@ -1211,7 +1302,7 @@ export function AdminRefundAdjustmentsPage() {
                               <section className="op-panel-section" aria-label="Before-settlement correction deduction application">
                                 <h5>Before-settlement vendor entitlement reduction</h5>
                                 <p className="page-description">Gross Financial Correction deduction: {formatMinor(correctionPreview.difference.vendorPayableReversalMinor)}. No current settlement or payout exists for the affected finance. This reduces unpaid entitlement; it does not create vendor debt.</p>
-                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: event.target.value })} /></label>
+                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: financialTarget, value: event.target.value })} /></label>
                                 <button type="button" disabled={beforeSettlementDeductionPending || !currentPaidReason.trim()} onClick={() => void runBeforeSettlementDeduction()}>
                                   {beforeSettlementDeductionPending ? 'Applying...' : 'Approve & Apply Correction'}
                                 </button>
@@ -1223,7 +1314,7 @@ export function AdminRefundAdjustmentsPage() {
                               <section className="op-panel-section" aria-label="Approved-settlement correction deduction application">
                                 <h5>Approved settlement vendor entitlement reduction</h5>
                                 <p className="page-description">Historical approved settlement: {formatMinor(approvedSettlementDeductionState.approvedSettlement?.netPayableMinor)}. Financial Correction: -{formatMinor(correctionPreview.difference.vendorPayableReversalMinor)}. Expected first payout entitlement before existing vendor debt: {formatMinor((approvedSettlementDeductionState.approvedSettlement?.netPayableMinor ?? 0) - correctionPreview.difference.vendorPayableReversalMinor)}. The historical approved settlement remains unchanged. This does not create vendor debt.</p>
-                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: event.target.value })} /></label>
+                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: financialTarget, value: event.target.value })} /></label>
                                 <button type="button" disabled={approvedSettlementDeductionPending || !currentPaidReason.trim()} onClick={() => void runApprovedSettlementDeduction()}>
                                   {approvedSettlementDeductionPending ? 'Applying...' : 'Approve & Apply Correction'}
                                 </button>
@@ -1235,7 +1326,7 @@ export function AdminRefundAdjustmentsPage() {
                               <section className="op-panel-section" aria-label="Paid correction credit application">
                                 <h5>Paid payout vendor credit</h5>
                                 <p className="page-description">Applying {formatMinor(-correctionPreview.difference.vendorPayableReversalMinor)} creates a standalone future vendor payable credit. The historical PAID payout remains unchanged.</p>
-                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: event.target.value })} /></label>
+                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: financialTarget, value: event.target.value })} /></label>
                                 <button type="button" disabled={paidCreditPending || !currentPaidReason.trim()} onClick={() => void runPaidCredit()}>
                                   {paidCreditPending ? 'Applying...' : 'Approve & Apply Credit'}
                                 </button>
@@ -1247,7 +1338,7 @@ export function AdminRefundAdjustmentsPage() {
                               <section className="op-panel-section" aria-label="Before-settlement correction credit application">
                                 <h5>Before-settlement vendor credit</h5>
                                 <p className="page-description">Sporgym owes vendor {formatMinor(-correctionPreview.difference.vendorPayableReversalMinor)}. This creates a separate gross future payable source. No current settlement or payout exists for the affected finance.</p>
-                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: event.target.value })} /></label>
+                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: financialTarget, value: event.target.value })} /></label>
                                 <button type="button" disabled={beforeSettlementCreditPending || !currentPaidReason.trim()} onClick={() => void runBeforeSettlementCredit()}>
                                   {beforeSettlementCreditPending ? 'Applying...' : 'Approve & Apply Correction'}
                                 </button>
@@ -1259,7 +1350,7 @@ export function AdminRefundAdjustmentsPage() {
                               <section className="op-panel-section" aria-label="Approved-settlement correction credit application">
                                 <h5>Approved settlement vendor credit</h5>
                                 <p className="page-description">Historical approved settlement: {formatMinor(approvedSettlementCreditState.approvedSettlement?.netPayableMinor)}. Sporgym owes vendor an additional {formatMinor(-correctionPreview.difference.vendorPayableReversalMinor)}. No payout has been created. The historical settlement stays unchanged; this separate credit must enter an approved correction settlement before the first payout can be prepared.</p>
-                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, value: event.target.value })} /></label>
+                                <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: financialTarget, value: event.target.value })} /></label>
                                 <button type="button" disabled={approvedSettlementCreditPending || !currentPaidReason.trim()} onClick={() => void runApprovedSettlementCredit()}>
                                   {approvedSettlementCreditPending ? 'Applying...' : 'Approve & Apply Correction'}
                                 </button>
@@ -1475,18 +1566,113 @@ export function AdminRefundAdjustmentsPage() {
           </div>
         ) : null}
         {terminalPage && !terminalPage.error && (terminalPage.count > REVIEW_PAGE_SIZE || terminalOffset > 0) ? <div className="op-toolbar refund-review-pagination">
-          <button type="button" disabled={terminalOffset === 0} onClick={() => { setReviewEftNotSentConfirmation({ reviewId: '', value: false }); setTerminalOffset(Math.max(0, terminalOffset - REVIEW_PAGE_SIZE)); }}>Previous conflicts</button>
+          <button type="button" disabled={terminalOffset === 0} onClick={() => { setReviewEftNotSentConfirmation({ reviewId: '', target: '', value: false }); setTerminalOffset(Math.max(0, terminalOffset - REVIEW_PAGE_SIZE)); }}>Previous conflicts</button>
           <span>{terminalPage.items.length ? `${terminalOffset + 1}–${Math.min(terminalOffset + REVIEW_PAGE_SIZE, terminalPage.count)}` : '0'} of {terminalPage.count}</span>
-          <button type="button" disabled={terminalOffset + REVIEW_PAGE_SIZE >= terminalPage.count} onClick={() => { setReviewEftNotSentConfirmation({ reviewId: '', value: false }); setTerminalOffset(terminalOffset + REVIEW_PAGE_SIZE); }}>Next conflicts</button>
+          <button type="button" disabled={terminalOffset + REVIEW_PAGE_SIZE >= terminalPage.count} onClick={() => { setReviewEftNotSentConfirmation({ reviewId: '', target: '', value: false }); setTerminalOffset(terminalOffset + REVIEW_PAGE_SIZE); }}>Next conflicts</button>
         </div> : null}
       </section>
 
-      <section className="settlement-review-queue refund-review-queue" aria-label="Legacy refund finance">
-        <div className="op-page-heading"><div><h2>Legacy refund finance</h2><p className="page-description">Reviews persisted historical finance without recalculating or changing it.</p></div><button type="button" onClick={async () => { await syncLegacyRefundReviews(vendorFilter || null); setLegacyOffset(0); setSelectedLegacyId(null); await reviewQuery.refetch(); }}>Sync legacy reviews</button></div>
+      <LegacyRefundReviews vendorId={currentVendorId} ownerKey={ownerKey} isCurrent={current} inspection={false}/>
+
+    </section>
+  );
+}
+
+
+// Existing legacy presentation reused in selected work and in the approved inspection exception.
+function LegacyRefundReviews({ vendorId, ownerKey, isCurrent, inspection }: {
+  vendorId: string | null; ownerKey: string; isCurrent: () => boolean; inspection: boolean;
+}) {
+  const active = useRef(true), busy = useRef(false), targetRef = useRef('');
+  const [syncPending, setSyncPending] = useState(false), [syncError, setSyncError] = useState<string | null>(null);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const current = () => active.current && isCurrent();
+  const invalidateTarget = () => { targetRef.current = ''; };
+  const [legacyOffset, setLegacyOffset] = useState(0);
+  const [selectedLegacyId, setSelectedLegacyId] = useState<string | null>(null);
+  const [legacyStatusFilter, setLegacyStatusFilter] = useState<'all' | LegacyRefundReviewStatus>('all');
+  const [legacyOutcomeFilter, setLegacyOutcomeFilter] = useState<'all' | LegacyRefundReviewResolutionOutcome>('all');
+  const [legacyAttributionFilter, setLegacyAttributionFilter] = useState<'all' | 'EXACT' | 'AMBIGUOUS'>('all');
+  const [legacyActionNote, setLegacyActionNote] = useState('');
+  const [legacyResolutionOutcome, setLegacyResolutionOutcome] = useState<LegacyRefundReviewResolutionOutcome | ''>('');
+  const [legacyActionPending, setLegacyActionPending] = useState(false);
+  const [legacyActionError, setLegacyActionError] = useState<string | null>(null);
+  const reviewQuery = useQueryResource([ownerKey, 'legacy', vendorId, legacyOffset, legacyStatusFilter, legacyOutcomeFilter, legacyAttributionFilter],
+    async ({ signal }) => {
+      if (!current()) throw new Error('Admin review context changed.');
+      const result = await listAdminRefundReviews({ vendorId, terminalLimit: 1, terminalOffset: 0,
+        legacyLimit: REVIEW_PAGE_SIZE, legacyOffset,
+        legacyStatus: legacyStatusFilter === 'all' ? null : legacyStatusFilter,
+        legacyResolutionOutcome: legacyOutcomeFilter === 'all' ? null : legacyOutcomeFilter,
+        legacyAttribution: legacyAttributionFilter === 'all' ? null : legacyAttributionFilter, signal });
+      if (!current()) throw new Error('Admin review context changed.');
+      return validateReviewScope(result, vendorId);
+    }, { placeholderData: () => undefined });
+  const legacyPage = reviewQuery.data?.legacyCandidates;
+  const selectedLegacyReview = legacyPage?.items.find(row => row.id === selectedLegacyId) ?? legacyPage?.items[0] ?? null;
+  const legacyDetailQuery = useQueryResource([ownerKey, 'legacy-detail', selectedLegacyReview?.id ?? 'none', selectedLegacyReview?.observedVendorId],
+    async ({ signal }) => {
+      if (!current() || !selectedLegacyReview) throw new Error('Admin review target changed.');
+      const result = await getAdminLegacyRefundReview(selectedLegacyReview.id, signal);
+      if (!current()) throw new Error('Admin review context changed.');
+      if (result.review.id !== selectedLegacyReview.id || result.review.observedVendorId !== selectedLegacyReview.observedVendorId ||
+          (vendorId !== null && result.review.observedVendorId !== vendorId)) throw new Error('Legacy review detail ownership mismatch.');
+      return result;
+    }, { enabled: Boolean(selectedLegacyReview), placeholderData: () => undefined });
+  const legacyDetail = selectedLegacyReview && !legacyDetailQuery.isFetching && !legacyDetailQuery.error && legacyDetailQuery.data?.review.id === selectedLegacyReview.id
+    && legacyDetailQuery.data.review.observedVendorId === selectedLegacyReview.observedVendorId
+    ? legacyDetailQuery.data.review : null;
+  const allowsAction = Boolean(legacyDetail && (!inspection || legacyDetail.observedVendorId === null));
+  const canAct = allowsAction && !reviewQuery.isFetching && !reviewQuery.error;
+  const target = legacyDetail ? JSON.stringify([legacyDetail.id, legacyDetail.observedVendorId, legacyDetail.status, legacyDetail.updatedAt, legacyDetail.occurrenceCount]) : '';
+  targetRef.current = target;
+  useEffect(() => { setLegacyActionNote(''); setLegacyResolutionOutcome(''); }, [target]);
+  async function syncSelected() {
+    if (inspection || !vendorId || !current() || busy.current) return;
+    busy.current = true; setSyncPending(true); setSyncError(null); invalidateTarget();
+    try {
+      await syncLegacyRefundReviews(vendorId);
+      if (!current()) return;
+      setLegacyOffset(0); setSelectedLegacyId(null); await reviewQuery.refetch();
+    } catch (error) {
+      if (current()) setSyncError(error instanceof Error ? error.message : 'Legacy Sync failed.');
+    } finally { busy.current = false; if (current()) setSyncPending(false); }
+  }
+  const runLegacyReviewAction = async (action: 'acknowledge' | 'resolve' | 'reopen') => {
+    if (!current() || !canAct || !legacyDetail || busy.current || !target || targetRef.current !== target || legacyActionPending) return;
+    if (action === 'resolve' && !legacyResolutionOutcome) { setLegacyActionError('Select a resolution outcome.'); return; }
+    busy.current = true;
+    const actionTarget = target;
+    const relevant = () => current() && targetRef.current === actionTarget;
+    setLegacyActionPending(true);
+    setLegacyActionError(null);
+    const freshness = { expectedStatus: legacyDetail.status, expectedUpdatedAt: legacyDetail.updatedAt, expectedOccurrenceCount: legacyDetail.occurrenceCount, note: legacyActionNote || null };
+    try {
+      if (action === 'acknowledge') await acknowledgeAdminLegacyRefundReview(legacyDetail.id, freshness);
+      if (action === 'reopen') await reopenAdminLegacyRefundReview(legacyDetail.id, freshness);
+      if (action === 'resolve') {
+        if (!legacyResolutionOutcome) { setLegacyActionError('Select a resolution outcome.'); return; }
+        await resolveAdminLegacyRefundReview(legacyDetail.id, { ...freshness, resolutionOutcome: legacyResolutionOutcome });
+      }
+      if (!relevant()) return;
+      setLegacyActionNote(''); setLegacyResolutionOutcome('');
+      await Promise.all([reviewQuery.refetch(), legacyDetailQuery.refetch()]);
+    } catch (error) {
+      if (!relevant()) return;
+      setLegacyActionError(error instanceof Error ? error.message : 'Legacy refund finance review action failed.');
+      await Promise.all([reviewQuery.refetch(), legacyDetailQuery.refetch()]);
+    } finally { busy.current = false; if (current()) setLegacyActionPending(false); }
+  };
+
+  return (
+      <section className="settlement-review-queue refund-review-queue" aria-label={inspection ? 'Existing global legacy inspection' : 'Legacy refund finance'}>
+        <div className="op-page-heading"><div><h2>{inspection ? 'Legacy refund finance — inspection' : 'Legacy refund finance'}</h2><p className="page-description">Reviews persisted historical finance without recalculating or changing it.</p></div>{!inspection ? <button type="button" disabled={syncPending} onClick={() => void syncSelected()}>Sync legacy reviews</button> : null}</div>
+        {syncError ? <p role="alert">{syncError}</p> : null}
+        <p>Observed Vendor is source attribution, not proof of economic ownership. Resolve records the review outcome only; it does not apply financial Correction, create accepted evidence or clear financial blockers.</p>
         <div className="op-toolbar refund-review-filters" aria-label="Legacy refund finance filters">
-          <label><span>Status</span><select value={legacyStatusFilter} onChange={(event) => { setLegacyStatusFilter(event.target.value as 'all' | LegacyRefundReviewStatus); setLegacyOffset(0); setSelectedLegacyId(null); }}><option value="all">All statuses</option><option value="ACTIVE">Active</option><option value="ACKNOWLEDGED">Acknowledged</option><option value="RESOLVED">Resolved</option></select></label>
-          <label><span>Resolution outcome</span><select value={legacyOutcomeFilter} onChange={(event) => { setLegacyOutcomeFilter(event.target.value as 'all' | LegacyRefundReviewResolutionOutcome); setLegacyOffset(0); setSelectedLegacyId(null); }}><option value="all">All outcomes</option><option value="NO_CORRECTION_NEEDED">No correction needed</option><option value="CORRECTION_REQUIRED">Correction required</option><option value="INSUFFICIENT_EVIDENCE">Insufficient evidence</option></select></label>
-          <label><span>Attribution</span><select value={legacyAttributionFilter} onChange={(event) => { setLegacyAttributionFilter(event.target.value as 'all' | 'EXACT' | 'AMBIGUOUS'); setLegacyOffset(0); setSelectedLegacyId(null); }}><option value="all">All attribution</option><option value="EXACT">Exact</option><option value="AMBIGUOUS">Ambiguous</option></select></label>
+          <label><span>Status</span><select value={legacyStatusFilter} onChange={(event) => { setLegacyStatusFilter(event.target.value as 'all' | LegacyRefundReviewStatus); setLegacyOffset(0); invalidateTarget(); setSelectedLegacyId(null); }}><option value="all">All statuses</option><option value="ACTIVE">Active</option><option value="ACKNOWLEDGED">Acknowledged</option><option value="RESOLVED">Resolved</option></select></label>
+          <label><span>Resolution outcome</span><select value={legacyOutcomeFilter} onChange={(event) => { setLegacyOutcomeFilter(event.target.value as 'all' | LegacyRefundReviewResolutionOutcome); setLegacyOffset(0); invalidateTarget(); setSelectedLegacyId(null); }}><option value="all">All outcomes</option><option value="NO_CORRECTION_NEEDED">No correction needed</option><option value="CORRECTION_REQUIRED">Correction required</option><option value="INSUFFICIENT_EVIDENCE">Insufficient evidence</option></select></label>
+          <label><span>Attribution</span><select value={legacyAttributionFilter} onChange={(event) => { setLegacyAttributionFilter(event.target.value as 'all' | 'EXACT' | 'AMBIGUOUS'); setLegacyOffset(0); invalidateTarget(); setSelectedLegacyId(null); }}><option value="all">All attribution</option><option value="EXACT">Exact</option><option value="AMBIGUOUS">Ambiguous</option></select></label>
         </div>
         {reviewQuery.isLoading ? <p className="page-description">Loading legacy refund finance...</p> : null}
         {reviewQuery.isError || legacyPage?.error ? <SectionErrorRetry
@@ -1502,7 +1688,7 @@ export function AdminRefundAdjustmentsPage() {
         {!reviewQuery.isLoading && !reviewQuery.isError && !legacyPage?.error && legacyPage?.items.length ? (
           <div className="settlement-review-layout refund-review-layout">
           <OperationalTable columns={['Order / refund', 'Vendor', 'Allocation', 'Sources', 'Attribution', 'Status', 'Observed']} className="refund-review-table" stickyHeader={false}>
-            {legacyPage.items.map((candidate) => <OperationalTableRow key={candidate.id} selected={candidate.id === selectedLegacyReview?.id} onSelect={() => { setSelectedLegacyId(candidate.id); setLegacyActionNote(''); setLegacyResolutionOutcome(''); setLegacyActionError(null); }}>
+            {legacyPage.items.map((candidate) => <OperationalTableRow key={candidate.id} selected={candidate.id === selectedLegacyReview?.id} onSelect={() => { invalidateTarget(); setSelectedLegacyId(candidate.id); setLegacyActionNote(''); setLegacyResolutionOutcome(''); setLegacyActionError(null); }}>
               <span><strong>{candidate.sourceShopifyOrderId ?? 'UNKNOWN'}</strong><small>Refund {candidate.sourceShopifyRefundId ?? 'UNKNOWN'}</small></span>
               <span>{candidate.vendorName ?? candidate.observedVendorId ?? 'UNKNOWN'}</span>
               <span>{candidate.vendorAllocationId ?? 'UNKNOWN'}</span>
@@ -1523,7 +1709,7 @@ export function AdminRefundAdjustmentsPage() {
               <MetadataGroup title="References"><MetadataRow label="Order" value={legacyDetail.sourceShopifyOrderId ? <Link to={`/admin/orders/${encodeURIComponent(legacyDetail.sourceShopifyOrderId)}`}>{legacyDetail.sourceShopifyOrderId}</Link> : 'UNKNOWN'} /><MetadataRow label="Refund" value={legacyDetail.sourceShopifyRefundId ?? 'UNKNOWN'} /><MetadataRow label="Vendor" value={legacyDetail.vendorName ?? legacyDetail.observedVendorId ?? 'UNKNOWN'} /><MetadataRow label="Allocation" value={legacyDetail.vendorAllocationId ?? 'UNKNOWN'} /></MetadataGroup>
               <section className="op-panel-section"><h4>Source artifacts</h4><ul className="settlement-review-timeline">{legacyDetail.sources.map((source) => <li key={source.id}><strong>{source.artifactType.replaceAll('_', ' ')}</strong><span>{source.artifactId}</span><small>{formatRecordedMoney(source.recordedAmount, source.recordedAmountMinor, source.currency)}</small><small>{source.sourceState ?? 'State UNKNOWN'} · {formatDate(source.observedAt)}</small>{source.voidedAt ? <small>Voided {formatDate(source.voidedAt)}</small> : null}{source.supersededByLedgerId ? <small>Superseded</small> : null}</li>)}</ul></section>
               <section className="op-panel-section"><h4>History</h4><ul className="settlement-review-timeline">{legacyDetail.events.map((event) => <li key={event.id}><strong>{event.eventType}</strong><span>{formatDate(event.createdAt)}</span>{event.actorName || event.actorUserId ? <small>{event.actorName ?? event.actorUserId}</small> : null}{event.resolutionOutcome ? <small>{formatReviewOutcome(event.resolutionOutcome)}</small> : null}{event.note ? <small>{event.note}</small> : null}</li>)}</ul></section>
-              <section className="op-panel-section" aria-label="Legacy refund finance review actions"><h4>Review action</h4>{legacyDetail.status === 'ACKNOWLEDGED' ? <label><span>Resolution outcome</span><select value={legacyResolutionOutcome} onChange={(event) => setLegacyResolutionOutcome(event.target.value as LegacyRefundReviewResolutionOutcome)}><option value="">Select outcome</option><option value="NO_CORRECTION_NEEDED">No correction needed</option><option value="CORRECTION_REQUIRED">Correction required</option><option value="INSUFFICIENT_EVIDENCE">Insufficient evidence</option></select></label> : null}<label><span>Optional note</span><textarea value={legacyActionNote} onChange={(event) => setLegacyActionNote(event.target.value)} /></label>{legacyActionError ? <p className="op-alert op-tone-danger" role="alert">{legacyActionError}</p> : null}{legacyDetail.status === 'ACTIVE' ? <button type="button" disabled={legacyActionPending} onClick={() => void runLegacyReviewAction('acknowledge')}>Acknowledge</button> : null}{legacyDetail.status === 'ACKNOWLEDGED' ? <button type="button" disabled={legacyActionPending || !legacyResolutionOutcome} onClick={() => void runLegacyReviewAction('resolve')}>Resolve</button> : null}{legacyDetail.status === 'RESOLVED' ? <button type="button" disabled={legacyActionPending} onClick={() => void runLegacyReviewAction('reopen')}>Reopen</button> : null}</section>
+              {allowsAction ? <section className="op-panel-section" aria-label="Legacy refund finance review actions"><h4>Review action</h4>{legacyDetail.status === 'ACKNOWLEDGED' ? <label><span>Resolution outcome</span><select value={legacyResolutionOutcome} onChange={(event) => setLegacyResolutionOutcome(event.target.value as LegacyRefundReviewResolutionOutcome)}><option value="">Select outcome</option><option value="NO_CORRECTION_NEEDED">No correction needed</option><option value="CORRECTION_REQUIRED">Correction required</option><option value="INSUFFICIENT_EVIDENCE">Insufficient evidence</option></select></label> : null}<label><span>Optional note</span><textarea value={legacyActionNote} onChange={(event) => setLegacyActionNote(event.target.value)} /></label>{legacyActionError ? <p className="op-alert op-tone-danger" role="alert">{legacyActionError}</p> : null}{legacyDetail.status === 'ACTIVE' ? <button type="button" disabled={legacyActionPending || !canAct} onClick={() => void runLegacyReviewAction('acknowledge')}>Acknowledge</button> : null}{legacyDetail.status === 'ACKNOWLEDGED' ? <button type="button" disabled={legacyActionPending || !canAct || !legacyResolutionOutcome} onClick={() => void runLegacyReviewAction('resolve')}>Resolve</button> : null}{legacyDetail.status === 'RESOLVED' ? <button type="button" disabled={legacyActionPending || !canAct} onClick={() => void runLegacyReviewAction('reopen')}>Reopen</button> : null}</section> : <p role="status">Observed Vendor {legacyDetail.observedVendorId}: select that Vendor manually in the shared selector to use its working review controls. Inspection does not switch Vendor.</p>}
             </> : null}
           </aside>
           </div>
@@ -1534,6 +1720,5 @@ export function AdminRefundAdjustmentsPage() {
           <button type="button" disabled={legacyOffset + REVIEW_PAGE_SIZE >= legacyPage.count} onClick={() => setLegacyOffset(legacyOffset + REVIEW_PAGE_SIZE)}>Next legacy</button>
         </div> : null}
       </section>
-    </section>
   );
 }

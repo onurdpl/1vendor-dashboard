@@ -5,7 +5,7 @@ import { useQueryResource } from '../../hooks/useQueryResource';
 import { queryKeys } from '../../lib/api/queryKeys';
 import { runtimeServices } from '../../services/runtime-services';
 import { formatDateTime, toTitleCaseLabel } from '../../services/real/formatting';
-import type { CurrentStateOrderRepairResult, OrderStateInspectorDiagnostic } from '../../services/real/diagnostics';
+import type { CurrentStateOrderRepairResult, OrderStateInspectorDiagnostic, DiagnosticHistoryKind } from '../../services/real/diagnostics';
 import { DiagnosticsActionPanel, DiagnosticsEmptyState, DiagnosticsTechnicalDetails } from './DiagnosticsPresentation';
 import {
   EmptyStatePanel,
@@ -156,6 +156,21 @@ function normalizeRepairIdentifier(value: string, identifierKind: 'order_number'
   return trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
 }
 
+function OrderDiagnosticHistory({ orderId, kind, title }: { orderId: string; kind: DiagnosticHistoryKind; title: string }) {
+  const [offset, setOffset] = useState(0);
+  const fieldLabels: Record<string, string> = { vendorId: 'Vendor ID', financeLedgerEntryId: 'Ledger ID', allocationId: 'Allocation ID', amountMinor: 'Amount (minor units)', eventType: 'Event type' };
+  const query = useQueryResource(queryKeys.admin.diagnostics.orderHistory(orderId, kind, offset), ({ signal }) => runtimeServices.diagnostics.orderHistory(orderId, kind, offset, { signal }), { placeholderData: () => undefined });
+  const page = !query.error && query.data?.orderId === orderId && query.data.kind === kind && query.data.offset === offset ? query.data : null;
+  return <section aria-label={title} className="order-state-section-stack">
+    <h4>{title}</h4>
+    {query.error ? <p role="alert">History could not be verified. {query.error} <button type="button" onClick={() => void query.refetch()}>Retry {title}</button></p> : !page ? <p>Loading history…</p> : <>
+      <p>Returned {page.records.length} of {page.matchingCount} matching records. Separate pages are live reads.</p>
+      {page.records.length ? page.records.map(row => <article key={row.id} className="order-state-record"><code style={{ overflowWrap: 'anywhere' }}>{row.id}</code>{kind === 'signals' ? <p>Recorded status: {String(row.status)}</p> : null}<DiagnosticsTechnicalDetails label="Record metadata"><MetadataGroup>{Object.entries(row).filter(([key]) => key !== 'id').map(([key, value]) => <MetadataRow key={key} label={fieldLabels[key] ?? toTitleCaseLabel(key.replace(/([a-z])([A-Z])/g, '$1 $2'))} value={value == null ? 'Not recorded' : key.endsWith('At') && typeof value === 'string' ? formatDate(value) : typeof value === 'object' ? JSON.stringify(value) : String(value)} />)}</MetadataGroup></DiagnosticsTechnicalDetails></article>) : <p>No matching persisted records in this verified page.</p>}
+    </>}
+    <div><button type="button" disabled={!offset || query.isLoading} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous {title}</button> <button type="button" disabled={!page?.hasMore || query.isLoading} onClick={() => setOffset(offset + 50)}>Next {title}</button></div>
+  </section>;
+}
+
 export function OrderStateInspector({
   onRepairCandidateChange,
   initialOrderIdentifier,
@@ -177,7 +192,7 @@ export function OrderStateInspector({
   const inspectorQuery = useQueryResource(
     queryKeys.admin.diagnostics.orderState(normalizedOrderNumber || 'idle'),
     ({ signal }) => runtimeServices.diagnostics.inspectOrderState(normalizedOrderNumber, { signal }),
-    { enabled: Boolean(normalizedOrderNumber) },
+    { enabled: Boolean(normalizedOrderNumber), placeholderData: () => undefined },
   );
 
   const isMissingLocalOrder = Boolean(normalizedOrderNumber) && (
@@ -300,7 +315,14 @@ export function OrderStateInspector({
     void inspectorQuery.refetch();
   }
 
-  const result = isMissingLocalOrder ? null : inspectorQuery.data;
+  const evaluationError = inspectorQuery.isError || inspectorQuery.hasBackgroundError;
+  const result = isMissingLocalOrder || evaluationError ? null : inspectorQuery.data;
+  const reviewComplete = result?.financeState.reviewEvaluation === 'COMPLETE' &&
+    Array.isArray(result.financeState.reviewReasons) &&
+    result.financeState.financeReviewRequired === (result.financeState.reviewReasons.length > 0);
+  const reviewLabel = reviewComplete
+    ? (result?.financeState.financeReviewRequired ? 'Required' : 'Not required')
+    : 'Unable to verify';
   const currentSignals = result?.operationalSignals.filter(currentSignal) ?? [];
   const historicalSignals = result?.operationalSignals.filter((signal) => !currentSignal(signal)) ?? [];
   const returnRequestCount = result?.returnRefundState.returnRequests.length ?? 0;
@@ -355,10 +377,10 @@ export function OrderStateInspector({
         <SectionSkeleton title="Inspecting order state" description="Collecting persisted evidence." />
       ) : null}
 
-      {inspectorQuery.isError && !isMissingLocalOrder ? (
+      {(inspectorQuery.isError || inspectorQuery.hasBackgroundError) && !isMissingLocalOrder ? (
         <SectionErrorRetry
           title="Order state unavailable"
-          description={inspectorQuery.error ?? 'Order state could not be loaded.'}
+          description={`Financial review: Unable to verify. ${inspectorQuery.error ?? 'Order state could not be loaded.'}`}
           onRetry={handleInspectorRetry}
         />
       ) : null}
@@ -498,9 +520,9 @@ export function OrderStateInspector({
               />
               <SummaryCard
                 label="Finance"
-                value={result.projectionExplanation.finance.label}
-                detail={result.financeState.financeReviewRequired ? 'Existing finance state' : 'Clear'}
-                tone={financeTone(result.financeState.financeReviewRequired)}
+                value={reviewLabel}
+                detail="Financial review guidance; not payment approval"
+                tone={reviewComplete ? financeTone(result.financeState.financeReviewRequired) : 'warning'}
               />
               <SummaryCard
                 label="Operations"
@@ -549,12 +571,32 @@ export function OrderStateInspector({
             <div className="order-state-overview-grid order-state-finance-metrics">
               <SummaryCard label="Ledgers" value={String(result.financeState.ledgerCount)} detail={countLabel(result.financeState.saleLedgerCount, 'sale ledger')} />
               <SummaryCard
-                label="Finance review"
-                value={result.financeState.financeReviewRequired ? 'Required' : 'Not required'}
-                tone={financeTone(result.financeState.financeReviewRequired)}
+                label="Financial review"
+                value={reviewLabel}
+                tone={reviewComplete ? financeTone(result.financeState.financeReviewRequired) : 'warning'}
               />
-              <SummaryCard label="Finance events" value={String(result.financeState.events.length)} detail="Historical event count" />
+              <SummaryCard label="Finance events returned in summary" value={String(result.financeState.events.length)} detail="Complete event history is available below" />
             </div>
+            <p><strong>Financial review: {reviewLabel}</strong></p>
+            <p>{!reviewComplete
+              ? 'Complete financial review evaluation is unavailable. This does not constitute payment approval.'
+              : result.financeState.financeReviewRequired
+                ? 'Review the reasons below. Signal guidance does not create a financial hold; existing financial guards remain authoritative.'
+                : 'No applicable financial review conditions detected. This does not constitute payment approval.'}</p>
+            {reviewComplete && result.financeState.reviewReasons!.length > 0 ? (
+              <div className="order-state-record-grid" aria-label="Complete financial review reasons">
+                {result.financeState.reviewReasons!.map((reason) => (
+                  <article className="order-state-record" key={reason.id}>
+                    <h4>{reason.title}</h4>
+                    <p>{reason.kind === 'SIGNAL' ? 'Signal guidance' : 'Existing persisted condition'} — {reason.id}</p>
+                    {reason.status ? <p>Status: {reason.status}; Severity: {reason.severity}; Source: {reason.sourceArea}</p> : null}
+                    <p>{reason.description}</p>
+                    {reason.suggestedAction ? <p>Suggested action: {reason.suggestedAction}</p> : null}
+                    <p>Order: {result.orderIdentity.orderNumber}; Allocation: {reason.allocationId ?? 'Not directly linked'}; Ledger: {reason.ledgerEntryId ?? 'Not directly linked'}</p>
+                  </article>
+                ))}
+              </div>
+            ) : null}
             {result.financeState.ledgers.length ? (
               <div className="order-state-record-grid order-state-ledger-grid">
                 {result.financeState.ledgers.map((ledger) => <LedgerCard key={ledger.id} ledger={ledger} />)}
@@ -711,7 +753,11 @@ export function OrderStateInspector({
             </div>
           </OperationalSection>
 
-          <OperationalSection title="History and signals">
+          <OperationalSection title="History and signals" description="Complete persisted history navigation is separate from current-state summaries and financial review reasons.">
+            <OrderDiagnosticHistory key={`${result.orderIdentity.localOrderId}-finance-events`} orderId={result.orderIdentity.localOrderId} kind="finance-events" title="Financial event history" />
+            <OrderDiagnosticHistory key={`${result.orderIdentity.localOrderId}-signals`} orderId={result.orderIdentity.localOrderId} kind="signals" title="General signal history" />
+            <OrderDiagnosticHistory key={`${result.orderIdentity.localOrderId}-repairs`} orderId={result.orderIdentity.localOrderId} kind="repairs" title="Complete repair history" />
+            <OrderDiagnosticHistory key={`${result.orderIdentity.localOrderId}-webhooks`} orderId={result.orderIdentity.localOrderId} kind="webhooks" title="Complete Order webhook history" />
             <div className="order-state-section-stack">
               <div>
                 <h4>Current operational signals</h4>
@@ -740,11 +786,11 @@ export function OrderStateInspector({
                       </article>
                     ))}
                   </div>
-                ) : <DiagnosticsEmptyState title="No signals" description="No active signal records were returned." status="No active signals" />}
+                ) : <DiagnosticsEmptyState title="No active signals in summary" description="No active signal records were returned in this summary. Use general signal history above to inspect every matching record." status="Summary only" />}
               </div>
 
               {historicalSignals.length ? (
-                <DiagnosticsTechnicalDetails label="Resolved signal history">
+                <DiagnosticsTechnicalDetails label="Resolved signal summary">
                   <div className="order-state-record-grid">
                     {historicalSignals.map((signal) => (
                       <article key={signal.id} className="order-state-record">
@@ -784,7 +830,7 @@ export function OrderStateInspector({
                       </article>
                     ))}
                   </div>
-                ) : <DiagnosticsEmptyState title="No repair history" description="No executed repair was recorded." status="No repair history" />}
+                ) : <DiagnosticsEmptyState title="No repair history" description="No repair record was returned in this summary. Use complete repair history above." status="No repair history" />}
               </div>
 
               <div>
@@ -814,7 +860,7 @@ export function OrderStateInspector({
                       </article>
                     ))}
                   </div>
-                ) : <DiagnosticsEmptyState title="No webhook history" description={`No stored webhook event matched. Limit: ${result.limits.webhookHistory}.`} status="No webhook history" />}
+                ) : <DiagnosticsEmptyState title="No webhook history" description={`Summary page size: ${result.limits.webhookHistory}.`} status="No webhook history" />}
               </div>
             </div>
           </OperationalSection>
@@ -871,12 +917,12 @@ export function OrderStateInspector({
                 <MetadataRow label="Local updated" value={formatDate(result.orderIdentity.updatedAt)} />
               </MetadataGroup>
             </DiagnosticsTechnicalDetails>
-            <DiagnosticsTechnicalDetails label="Inspector limits">
+            <DiagnosticsTechnicalDetails label="Inspector summary page sizes">
               <MetadataGroup>
-                <MetadataRow label="Webhook history limit" value={result.limits.webhookHistory} />
-                <MetadataRow label="Operational signals limit" value={result.limits.operationalSignals} />
-                <MetadataRow label="Finance events limit" value={result.limits.financeEvents} />
-                <MetadataRow label="Repair history limit" value={result.limits.repairHistory} />
+                <MetadataRow label="Webhook summary page size" value={result.limits.webhookHistory} />
+                <MetadataRow label="Signal summary page size" value={result.limits.operationalSignals} />
+                <MetadataRow label="Financial event summary page size" value={result.limits.financeEvents} />
+                <MetadataRow label="Repair summary page size" value={result.limits.repairHistory} />
               </MetadataGroup>
             </DiagnosticsTechnicalDetails>
           </OperationalSection>

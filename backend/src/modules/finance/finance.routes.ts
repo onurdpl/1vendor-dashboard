@@ -1,3 +1,8 @@
+import {FinanceHistoryQueryError} from './finance-history-pagination.service.js';
+import {getPayoutHistoryPage} from './finance.service.js';
+import {getRefundAdjustmentHistoryPage} from './settlement-refund-adjustment.service.js';
+import {getDebtHistoryPage,getDebtHistoryEvent} from './vendor-balance.service.js';
+import {getFinancePosition} from './finance-read-model.service.js';
 import { recordPayoutPreparationFailure, parsePayoutFailureQuery, listPayoutPreparationFailures,
   getPayoutPreparationFailure, PayoutFailureQueryError, parsePayoutFailureResolution, resolvePayoutPreparationFailure } from './payout-preparation-failure.service.js';
 import { randomUUID } from 'node:crypto';
@@ -112,6 +117,11 @@ import {
 } from './settlement-logo-outgoing-invoice-sync-preview.service.js';
 import {
   backfillPendingRefundAdjustments,
+  backfillExactRefundAdjustment,
+  ExactRefundAdjustmentBackfillError,
+  discoverRefundAdjustmentEligibility,
+  previewCompleteRefundAdjustmentDiagnostics,
+  RefundAdjustmentDiagnosticQueryError,
   previewPendingRefundAdjustmentApplication,
   previewRefundAdjustmentEligibility,
   type RefundAdjustmentRecommendedAction,
@@ -126,6 +136,7 @@ import {
 } from './settlement-schedule.service.js';
 import {
   getSettlementScheduleAutoDraftJobStatus,
+  listSettlementScheduleJobRuns, getSettlementScheduleJobRun, getSettlementScheduleJobEvidence, SettlementJobHistoryQueryError,
   runAdminSettlementScheduleAutoDraftJob,
   SettlementJobReportingPersistenceError,
 } from './settlement-schedule-job.service.js';
@@ -408,6 +419,44 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
     };
   };
 
+  // WP1 GET observations only. Target payment mutations remain unregistered.
+  app.get('/finance/position', {
+    preHandler:[authMiddleware.authenticateRequest,resolveFinanceReadVendor],
+  }, async(request,reply)=>{
+    const query=request.query as Record<string,unknown>;
+    if(Object.keys(query).length) return reply.code(400).send({message:'Current position accepts no activity filters or Vendor override.'});
+    const vendorId=request.vendorContext?.vendorId;
+    if(!vendorId)return reply.code(400).send({message:'Vendor context could not be resolved.'});
+    return getFinancePosition({audience:request.authUser?.role==='admin'?'ADMIN':'VENDOR',vendorId});
+  });
+  for(const path of ['/finance/obligations','/finance/obligations/:type/:id'])app.get(path,{preHandler:[authMiddleware.authenticateRequest,resolveFinanceReadVendor]},async(request,reply)=>{
+    if((request.params as {type?:string}).type&&Object.keys(request.query as object).length)return reply.code(400).send({message:'Source detail accepts no query override.'});
+    const vendorId=request.vendorContext?.vendorId;if(!vendorId)return reply.code(400).send({message:'Vendor context required.'});
+    const {getFinancialSourceHistory,isFinancialSourceType,FinanceRegistryQueryError}=await import('./finance-read-model.service.js');const params=request.params as {type?:string;id?:string};
+    if(params.type&&!isFinancialSourceType(params.type))return reply.code(400).send({message:'Unsupported financial source type.'});
+    try{const data=await getFinancialSourceHistory({audience:request.authUser?.role==='admin'?'ADMIN':'VENDOR',vendorId},params.type&&params.id?{type:params.type as import('./finance.types.js').FinancialSourceType,id:params.id}:undefined,{query:request.query,actorId:request.authUser!.id});if(!data)return reply.code(404).send({message:'Financial source not found.'});return data;}
+    catch(e){if(e instanceof FinanceRegistryQueryError)return reply.code(400).send({message:e.message});if(e instanceof Error&&e.message.startsWith('FINANCIAL_SOURCE_RELATED_'))return reply.code(409).send({message:'Related financial evidence ownership or identity is inconsistent.'});throw e;}
+  });
+  app.get('/finance/settlements', {preHandler:[authMiddleware.authenticateRequest,resolveFinanceReadVendor]},async(request,reply)=>{
+    const vendorId=request.vendorContext?.vendorId;if(!vendorId)return reply.code(400).send({message:'Vendor context required.'});
+    const {getSettlementRegistry,FinanceRegistryQueryError}=await import('./finance-read-model.service.js');try{return await getSettlementRegistry({audience:request.authUser?.role==='admin'?'ADMIN':'VENDOR',vendorId},{query:request.query,actorId:request.authUser!.id});}catch(e){if(e instanceof FinanceRegistryQueryError)return reply.code(400).send({message:e.message});throw e;}
+  });
+  app.get('/finance/settlements/:id', {preHandler:[authMiddleware.authenticateRequest,resolveFinanceReadVendor]},async(request,reply)=>{
+    if(Object.keys(request.query as object).length)return reply.code(400).send({message:'Settlement detail accepts no Vendor override.'});
+    const vendorId=request.vendorContext?.vendorId;if(!vendorId)return reply.code(400).send({message:'Vendor context required.'});
+    const {getSettlementOrderDetail}=await import('./finance-read-model.service.js');const detail=await getSettlementOrderDetail({audience:request.authUser?.role==='admin'?'ADMIN':'VENDOR',vendorId},(request.params as {id:string}).id);
+    if(!detail)return reply.code(404).send({message:'Settlement not found.'});return detail;
+  });
+  app.get('/admin/finance/position', {preHandler:[authMiddleware.authenticateRequest]},async(request,reply)=>{
+    if(request.authUser?.role!=='admin')return reply.code(403).send({message:'Admin access required.'});
+    const query=request.query as Record<string,unknown>;
+    if(Object.keys(query).some(k=>k!=='vendorId') || (query.vendorId!==undefined&&(typeof query.vendorId!=='string'||!query.vendorId.trim())))
+      return reply.code(400).send({message:'Only an optional explicit vendorId is supported.'});
+    const vendorId=typeof query.vendorId==='string'?query.vendorId:null;
+    if(vendorId&&!await prisma.vendor.findUnique({where:{id:vendorId},select:{id:true}}))return reply.code(404).send({message:'Vendor not found.'});
+    return getFinancePosition({audience:'ADMIN',vendorId});
+  });
+
   app.get(
     '/finance/summary',
     {
@@ -464,6 +513,10 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
     },
   );
 
+  app.get('/finance/vendor-debt-history/:id',{preHandler:[authMiddleware.authenticateRequest,resolveFinanceReadVendor]},async(request,reply)=>{
+    const vendorId=request.vendorContext?.vendorId;if(!vendorId)return reply.code(400).send({message:'Vendor context required.'});if(Object.keys((request.query??{})as object).length)return reply.code(400).send({message:'Exact event query is not supported.'});const data=await getDebtHistoryEvent({actorId:request.authUser!.id,audience:request.authUser!.role==='admin'?'ADMIN':'VENDOR',vendorId},(request.params as {id:string}).id);return data??reply.code(404).send({message:'Debt event not found.'});
+  });
+
   app.get(
     '/finance/vendor-debt-history',
     {
@@ -475,6 +528,7 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
         return reply.code(400).send({ message: 'Vendor context could not be resolved.' });
       }
 
+      if((request.query as Record<string,unknown>)?.pagination!==undefined){const view=(request.query as Record<string,unknown>).view;if(view!=='events'&&view!=='offsets')return reply.code(400).send({message:'Invalid history view.'});try{return await getDebtHistoryPage({actorId:request.authUser!.id,audience:request.authUser!.role==='admin'?'ADMIN':'VENDOR',vendorId},request.query,view);}catch(e){if(e instanceof FinanceHistoryQueryError)return reply.code(400).send({message:e.message});throw e;}}
       return withDashboardRouteTiming('GET /finance/vendor-debt-history', () =>
         withSlowEndpointTiming('GET /finance/vendor-debt-history', () => getVendorDebtHistory(vendorId, 'TRY')),
       );
@@ -518,13 +572,24 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
       }
       const reference: FinanceTransactionsReference | undefined = referenceKey && referenceId
         ? { type: referenceKey, id: referenceId } : undefined;
+      let legacyReferences: import('./financePresentation.js').FinanceLegacyReference[] | undefined;
+      if (Object.prototype.hasOwnProperty.call(query, 'legacyReferences')) {
+        try {
+          const parsed: unknown = JSON.parse(String(query.legacyReferences));
+          if (reference || !Array.isArray(parsed) || !parsed.length || parsed.some((item) =>
+            !isRecord(item) || Object.keys(item).some(key => !['type', 'value'].includes(key)) ||
+            !['ledger', 'refund', 'order', 'shopifyOrder'].includes(String(item.type)) ||
+            typeof item.value !== 'string' || !item.value.trim() || item.value.length > 200)) throw new Error('Invalid aliases');
+          legacyReferences = parsed;
+        } catch { return reply.code(400).send({ message: 'Invalid legacy Finance references.' }); }
+      }
       if (search.length > 200 || status.length > 100 || !['all', 'Payout', 'Refund', 'Invoice', 'Adjustment'].includes(category) ||
           !['all', 'settlement-review'].includes(workflow)) {
         return reply.code(400).send({ message: 'Invalid Finance Transactions filters.' });
       }
       try {
         return await getVendorFinanceTransactionsPage(vendorId, {
-          search, status, category, workflow, cursor, reference,
+          search, status, category, workflow, cursor, reference, legacyReferences,
           audience: request.authUser?.role === 'admin' ? 'admin' : 'vendor',
           vendorName: request.vendorContext?.vendorName ?? vendorId,
         });
@@ -958,6 +1023,7 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
       const vendorId = typeof (request.query as { vendorId?: unknown }).vendorId === 'string'
         ? (request.query as { vendorId: string }).vendorId
         : undefined;
+      if((request.query as Record<string,unknown>)?.pagination!==undefined){if(!vendorId)return reply.code(400).send({message:'Selected Vendor required.'});try{return await getPayoutHistoryPage({actorId:request.authUser!.id,audience:'ADMIN',vendorId},request.query);}catch(e){if(e instanceof FinanceHistoryQueryError)return reply.code(400).send({message:e.message});throw e;}}
       return listPayoutBatches(vendorId);
     },
   );
@@ -1347,6 +1413,31 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
     },
   );
 
+  // Independent Admin-only read contracts. Existing status and execution contracts remain intact.
+  for (const suffix of ['', '/:id', '/:id/evidence']) {
+    app.get('/admin/finance/settlement-schedules/auto-draft-job-runs'+suffix,
+      {preHandler:[authMiddleware.authenticateRequest]},async(request,reply)=>{
+        if(request.authUser?.role!=='admin')return reply.code(403).send({message:'Admin access required.'});
+        const params=request.params as {id?:string},query=request.query;
+        if(!isRecord(query) || Object.entries(query).some(([key,value])=>
+          !(suffix.endsWith('/evidence')?['kind','cursor']:suffix?[]:['cursor']).includes(key) || typeof value!=='string'))
+          return reply.code(400).send({message:'Invalid recorded job history query.'});
+        if(suffix && (!params.id?.trim() || params.id.length>200))return reply.code(400).send({message:'Invalid JobRun identity.'});
+        if(suffix.endsWith('/evidence')&&!['outcomes','references','settlements'].includes(String(query.kind)))
+          return reply.code(400).send({message:'Invalid recorded evidence registry.'});
+        try{
+          const result=!suffix?await listSettlementScheduleJobRuns(readOptionalQueryString(query,'cursor')??undefined)
+            :suffix.endsWith('/evidence')?await getSettlementScheduleJobEvidence(params.id!,query.kind as 'outcomes'|'references'|'settlements',readOptionalQueryString(query,'cursor')??undefined)
+            :await getSettlementScheduleJobRun(params.id!);
+          if(!result)return reply.code(404).send({message:'Recorded JobRun not found.'});
+          return result;
+        }catch(error){
+          if(error instanceof SettlementJobHistoryQueryError)return reply.code(400).send({message:error.message});
+          throw error;
+        }
+      });
+  }
+
   app.post(
     '/admin/finance/settlement-schedules/run-auto-draft-job',
     {
@@ -1599,7 +1690,7 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
       }
 
       const { id } = request.params as { id: string };
-      const approval = await getSettlementApproval(id);
+      const approval = await getSettlementApproval(id, true);
       if (!approval) {
         return reply.code(404).send({ message: 'Settlement approval not found.' });
       }
@@ -1716,9 +1807,16 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
           message: 'vendorId is required.',
         });
       }
+      const query = isRecord(request.query) ? request.query : {};
+      if (query.diagnostics !== undefined && query.diagnostics !== 'complete') return reply.code(400).send({ message: 'diagnostics must be complete.' });
       const currencyCode = readOptionalQueryString(request.query, 'currencyCode');
       const pagination = resolvePagination(request.query, { limit: 100, offset: 0 });
 
+      if (query.diagnostics === 'complete') {
+        if (Object.keys(query).some(key => !['vendorId', 'currencyCode', 'limit', 'diagnostics'].includes(key)) ||
+          Object.values(query).some(value => typeof value !== 'string')) return reply.code(400).send({ message: 'Invalid complete diagnostics query.' });
+        return previewCompleteRefundAdjustmentDiagnostics({ vendorId, currencyCode, limit: pagination.limit });
+      }
       return previewPendingRefundAdjustmentApplication({
         vendorId,
         currencyCode,
@@ -1737,6 +1835,15 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
         return reply.code(403).send({ message: 'Admin access required.' });
       }
 
+      const query = isRecord(request.query) ? request.query : {};
+      if (query.pagination !== undefined || query.cursor !== undefined || query.refundFinanceLedgerEntryId !== undefined) {
+        try {
+          return await discoverRefundAdjustmentEligibility(request.authUser.id, query);
+        } catch (error) {
+          if (error instanceof RefundAdjustmentDiagnosticQueryError) return reply.code(error.statusCode).send({ message: error.message });
+          throw error;
+        }
+      }
       const vendorId = readOptionalQueryString(request.query, 'vendorId');
       const orderNumber = readOptionalQueryString(request.query, 'orderNumber');
       const requestedAction = readOptionalQueryString(request.query, 'recommendedAction')
@@ -1771,6 +1878,28 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
           writesPerformed: false,
           message: 'Refund adjustment backfill confirmation is required.',
         });
+      }
+
+      const query = isRecord(request.query) ? request.query : {};
+      const exactAttempt = request.body.mode !== undefined || request.body.refundFinanceLedgerEntryId !== undefined ||
+        query.mode !== undefined || query.refundFinanceLedgerEntryId !== undefined;
+      if (exactAttempt) {
+        if (request.body.mode !== 'exact_ledger' || Object.keys(query).length !== 0 ||
+            Object.keys(request.body).some(key => !['mode', 'vendorId', 'refundFinanceLedgerEntryId', 'confirmRefundAdjustmentBackfill'].includes(key)) ||
+            typeof request.body.vendorId !== 'string' || !request.body.vendorId.trim() ||
+            typeof request.body.refundFinanceLedgerEntryId !== 'string' || !request.body.refundFinanceLedgerEntryId.trim()) {
+          return reply.code(400).send({ ok: false, writesPerformed: false, message: 'Invalid exact-ledger backfill request.' });
+        }
+        if (!request.authUser.id) return reply.code(403).send({ ok: false, writesPerformed: false, message: 'Authenticated Admin identity required.' });
+        try {
+          return await backfillExactRefundAdjustment({ vendorId: request.body.vendorId.trim(),
+            refundFinanceLedgerEntryId: request.body.refundFinanceLedgerEntryId.trim(), createdBy: request.authUser.id });
+        } catch (error) {
+          if (error instanceof ExactRefundAdjustmentBackfillError) return reply.code(error.statusCode).send({
+            ok: false, writesPerformed: false, message: error.message,
+          });
+          throw error;
+        }
       }
 
       const vendorId = readOptionalBodyString(request.body, 'vendorId')
@@ -2336,6 +2465,7 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
         return reply.code(403).send({ message: 'Admin access required.' });
       }
 
+      if((request.query as Record<string,unknown>)?.pagination!==undefined){const vendorId=readOptionalQueryString(request.query,'vendorId');if(!vendorId)return reply.code(400).send({message:'Selected Vendor required.'});try{return await getRefundAdjustmentHistoryPage({actorId:request.authUser!.id,audience:'ADMIN',vendorId},request.query);}catch(e){if(e instanceof FinanceHistoryQueryError)return reply.code(400).send({message:e.message});throw e;}}
       const status = readOptionalQueryString(request.query, 'status')?.toUpperCase();
       const vendorId = readOptionalQueryString(request.query, 'vendorId');
       const pagination = resolvePagination(request.query, { limit: 100, offset: 0 });

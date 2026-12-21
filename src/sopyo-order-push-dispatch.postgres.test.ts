@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { dispatchSopyoOrderPush } from '../backend/src/modules/vendor-integration/sopyo-order-push-dispatch.service.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
@@ -20,7 +21,7 @@ describeWithPostgres('Sopyo order-push claim on isolated PostgreSQL', () => {
         target.pathname.slice(1) !== 'sopyo_order_push_dispatch_validation') {
       throw new Error('Sopyo dispatcher test requires isolated local sopyo_order_push_dispatch_validation.');
     }
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     await db.vendor.create({ data: { id: vendorId, name: vendorId } });
     const order = await db.shopifyOrder.create({ data: {

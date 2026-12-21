@@ -10,6 +10,17 @@ import {
   type VendorBillingProfileInputDto,
 } from './vendor-billing-profile.service.js';
 
+/** Public banking failures never return a database exception or submitted value. */
+function safeBillingMessage(error: unknown, fallback: string) {
+  if (!(error instanceof Error)) return fallback;
+  const allowed = new Set(['Vendor could not be found.', 'BANK_IBAN_REQUIRED', 'BANK_IBAN_INVALID',
+    'BANK_ACTIVE_ADMIN_REQUIRED', 'BANK_BENEFICIARY_REQUIRES_IBAN']);
+  if (allowed.has(error.message)) return error.message;
+  if (/^(legalCompanyName|taxNumber|taxOffice|billingAddress) is required\.$/.test(error.message) ||
+      /^(billingCity|billingDistrict|iban|bankBeneficiaryName|authorizedPerson|billingEmail|billingPhone|legalEntityType|logoIsbasiCustomerCode) must be a string or null\.$/.test(error.message)) return error.message;
+  return fallback;
+}
+
 async function requireVendorRole(request: FastifyRequest, reply: FastifyReply) {
   if (request.authUser?.role !== 'vendor') {
     return reply.code(403).send({ message: 'Vendor access required.' });
@@ -34,7 +45,7 @@ export function registerVendorBillingProfileRoutes(app: FastifyInstance, env: Ap
       try {
         return await getVendorBillingLegalSelfView(vendorId);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Vendor billing profile could not be loaded.';
+        const message = safeBillingMessage(error, 'Vendor billing profile could not be loaded.');
         return reply.code(400).send({ message });
       }
     },
@@ -54,7 +65,7 @@ export function registerVendorBillingProfileRoutes(app: FastifyInstance, env: Ap
       try {
         return await getVendorBillingProfile(vendorId);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Vendor billing profile could not be loaded.';
+        const message = safeBillingMessage(error, 'Vendor billing profile could not be loaded.');
         return reply.code(400).send({ message });
       }
     },
@@ -79,7 +90,10 @@ export function registerVendorBillingProfileRoutes(app: FastifyInstance, env: Ap
           },
         });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Vendor billing profile could not be saved.';
+        const message = safeBillingMessage(error, 'Vendor billing profile could not be saved.');
+        if (message === 'Vendor billing profile could not be saved.') {
+          request.log.error({event:'vendor_billing_profile_update_failed'}, 'Vendor billing profile update failed; sensitive error detail withheld.');
+        }
         return reply.code(400).send({ message });
       }
     },

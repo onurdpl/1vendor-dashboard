@@ -98,7 +98,7 @@ const SAFE_PROVIDER_METADATA_PREFIXES = [
 ];
 
 const SECRET_FIELD_PATTERN = /password|secret|token|api[_-]?key|authorization|cookie|credential/i;
-const MASKED_FIELD_PATTERN = /taxnumber|tckn|vkn|iban|billingemail|email|billingphone|phone|billingaddress|address/i;
+const MASKED_FIELD_PATTERN = /bankbeneficiaryname|taxnumber|tckn|vkn|iban|billingemail|email|billingphone|phone|billingaddress|address/i;
 
 function hasAuditDelegate() {
   return Boolean((prisma as unknown as { vendorProfileAuditLog?: unknown }).vendorProfileAuditLog);
@@ -236,7 +236,7 @@ function fieldImpact(section: VendorProfileAuditSection, fieldName: string): Ven
     return VendorProfileSnapshotImpact.FUTURE_SETTLEMENT_APPROVALS_ONLY;
   }
 
-  if (fieldName === 'iban') {
+  if (fieldName === 'iban' || fieldName === 'bankBeneficiaryName') {
     return VendorProfileSnapshotImpact.FUTURE_PAYOUT_RELEVANT;
   }
 
@@ -400,14 +400,15 @@ function valuesChanged(beforeValue: unknown, afterValue: unknown) {
   return stableJson(normalizeComparableValue(beforeValue)) !== stableJson(normalizeComparableValue(afterValue));
 }
 
-export async function auditVendorProfileChanges(input: AuditVendorProfileChangesInput) {
-  const delegate = (prisma as unknown as {
+export async function auditVendorProfileChanges(input: AuditVendorProfileChangesInput, db: Pick<typeof prisma, 'vendorProfileAuditLog'> = prisma) {
+  const delegate = (db as unknown as {
     vendorProfileAuditLog?: {
       createMany: (args: { data: Array<Record<string, unknown>> }) => Promise<unknown>;
     };
   }).vendorProfileAuditLog;
 
-  if (!delegate || !hasAuditDelegate()) {
+  if (!delegate) {
+    if (db !== prisma) throw new Error('PROFILE_AUDIT_PERSISTENCE_REQUIRED');
     return { created: 0 };
   }
 

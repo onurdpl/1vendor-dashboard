@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const databaseName = 'p5_05a_replay_validation';
@@ -22,7 +23,7 @@ describe.skipIf(!databaseUrl)('Vendor Integration replay ownership on isolated P
     }
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = databaseUrl;
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     const [identity] = await db.$queryRaw<Array<{ database: string; version: string }>>`
       SELECT current_database() AS database, current_setting('server_version_num') AS version

@@ -1,3 +1,4 @@
+import { coordinateAllocationFinancialVendors } from '../finance/financial-vendor-coordination.service.js';
 import type { FastifyInstance } from 'fastify';
 import { Prisma } from '@prisma/client';
 import type { AppEnv } from '../../config/env.js';
@@ -452,8 +453,10 @@ async function markLocalReturnRecordsCancelled(records: ReturnAutoCancelRecord[]
   skippedReason?: string | null;
 }) {
   const affectedReturnRecordIds = records.map((record) => record.id);
-  for (const record of records) {
-    await prisma.returnRecord.update({
+  await prisma.$transaction(async (tx) => {
+    await coordinateAllocationFinancialVendors(tx, records.map(record => record.vendorAllocationId));
+    for (const record of records) {
+    await tx.returnRecord.update({
       where: { id: record.id },
       data: {
         returnLifecycleStatus: 'cancelled',
@@ -471,7 +474,8 @@ async function markLocalReturnRecordsCancelled(records: ReturnAutoCancelRecord[]
         }) as Prisma.InputJsonValue,
       },
     });
-  }
+    }
+  });
 }
 
 async function findRelatedReturnRecords(record: ReturnAutoCancelRecord) {

@@ -315,6 +315,8 @@ function paidCorrectionFixture() {
   Object.assign(input.sale, { payoutStatus: 'PAID', settlementStatus: 'SETTLED', voidedAt: null });
   let authority: Record<string, unknown> | null = null;
   let debt: Record<string, unknown> | null = null;
+  let vendorLocked = false;
+  let vendorCoordinated = false;
   const paidAt = new Date('2026-09-03T00:00:00.000Z');
   const line = {
     financeLedgerEntryId: 'sale-1', settlementApprovalLineId: 'settlement-line-1',
@@ -326,17 +328,22 @@ function paidCorrectionFixture() {
   };
   const payoutLines = vi.fn().mockResolvedValue([line]);
   const createAuthority = vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+    expect(vendorCoordinated).toBe(true);
     authority = { ...data, authorizedAt: new Date('2026-09-04T00:00:00.000Z'), appliedAt: new Date('2026-09-04T00:00:00.000Z'), debtEvent: null };
     return authority;
   });
   const createDebt = vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+    expect(vendorCoordinated).toBe(true);
     debt = { id: 'debt-1', ...data };
     if (authority) authority.debtEvent = debt;
     return debt;
   });
   const findAuthority = vi.fn(async ({ where }: { where: { reviewId?: string; id?: string } }) =>
     authority && (where.reviewId === authority.reviewId || where.id === authority.id) ? authority : null);
-  const createClaim = vi.fn().mockResolvedValue({ id: 'claim-1' });
+  const createClaim = vi.fn(async () => {
+    expect(vendorCoordinated).toBe(true);
+    return { id: 'claim-1' };
+  });
   const tx = {
     refundTerminalEvidenceReview: input.db.refundTerminalEvidenceReview,
     refundTerminalEvidenceReviewEvent: { findFirst: vi.fn().mockResolvedValue({ id: 'resolved-1', eventType: 'RESOLVED', resolutionOutcome: 'CORRECTION_REQUIRED' }) },
@@ -346,11 +353,31 @@ function paidCorrectionFixture() {
     financeLedgerEntry: { findUnique: vi.fn().mockResolvedValue(input.sale) },
     payoutBatchLine: { findMany: payoutLines },
     vendorBalanceEvent: { create: createDebt },
-    $queryRaw: vi.fn().mockResolvedValue([{ id: 'locked' }]),
+    $queryRaw: vi.fn(async (query: Prisma.Sql) => {
+      const sql = query.sql.replace(/\s+/g, ' ').trim();
+      if (sql === 'SELECT "id" FROM "Vendor" WHERE "id" = ? FOR UPDATE') {
+        expect(query.values).toEqual(['vendor-1']);
+        vendorLocked = true;
+        return [{ id: 'vendor-1' }];
+      }
+      expect(vendorCoordinated).toBe(true);
+      expect(sql).toMatch(/^SELECT "id" FROM "(RefundTerminalEvidenceReview|RefundEvidenceSnapshot|PayoutBatch)" WHERE "id" = \? FOR UPDATE$/);
+      return [{ id: query.values[0] }];
+    }),
+    $executeRaw: vi.fn(async (query: Prisma.Sql) => {
+      expect(vendorLocked).toBe(true);
+      expect(query.sql.replace(/\s+/g, ' ').trim()).toBe('UPDATE "Vendor" SET "id" = "id" WHERE "id" = ?');
+      expect(query.values).toEqual(['vendor-1']);
+      vendorCoordinated = true;
+      return 1;
+    }),
   };
   const db = {
     ...tx,
-    $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => {
+    $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>, options: { isolationLevel: string }) => {
+      expect(options).toEqual({ isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      vendorLocked = false;
+      vendorCoordinated = false;
       try { return await callback(tx); }
       catch (error) { authority = null; debt = null; throw error; }
     }),
@@ -360,6 +387,31 @@ function paidCorrectionFixture() {
 }
 
 describe('paid-payout financial correction vendor debt', () => {
+  it('propagates Vendor coordination write failures before creating financial effects', async () => {
+    const test = paidCorrectionFixture();
+    const preview = await previewTerminalFinancialCorrection('review-1', test.input.db);
+    const failure = new Error('Vendor coordination failed');
+    test.tx.$executeRaw.mockRejectedValueOnce(failure);
+    await expect(applyPaidFinancialCorrectionDebt({ reviewId: 'review-1', previewFingerprint: preview.previewFingerprint,
+      actorUserId: 'admin-1', reason: 'Verified' }, test.db)).rejects.toBe(failure);
+    expect(test.tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(test.tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(test.createClaim).not.toHaveBeenCalled();
+    expect(test.createAuthority).not.toHaveBeenCalled();
+    expect(test.createDebt).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 2])('rejects Vendor coordination affected-row count %s before financial effects', async (count) => {
+    const test = paidCorrectionFixture();
+    const preview = await previewTerminalFinancialCorrection('review-1', test.input.db);
+    test.tx.$executeRaw.mockResolvedValueOnce(count);
+    await expect(applyPaidFinancialCorrectionDebt({ reviewId: 'review-1', previewFingerprint: preview.previewFingerprint,
+      actorUserId: 'admin-1', reason: 'Verified' }, test.db)).rejects.toThrow('FINANCIAL_VENDOR_COORDINATION_CHANGED');
+    expect(test.createClaim).not.toHaveBeenCalled();
+    expect(test.createAuthority).not.toHaveBeenCalled();
+    expect(test.createDebt).not.toHaveBeenCalled();
+  });
+
   it('reads the serialized PAID_VENDOR_DEBT application without another financial write', async () => {
     const test = paidCorrectionFixture();
     const preview = await previewTerminalFinancialCorrection('review-1', test.input.db);

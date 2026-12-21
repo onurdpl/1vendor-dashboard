@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../backend/src/modules/finance/financial-vendor-coordination.service.js',()=>({coordinateAllocationFinancialVendors:vi.fn(async()=>{})}));
 
 const prismaMock = vi.hoisted(() => ({
   $transaction: vi.fn(),

@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const previewRefundAdjustmentEligibilityMock = vi.hoisted(() => vi.fn());
 const backfillPendingRefundAdjustmentsMock = vi.hoisted(() => vi.fn());
+const backfillExactRefundAdjustmentMock = vi.hoisted(() => vi.fn());
+const discoverRefundAdjustmentEligibilityMock = vi.hoisted(() => vi.fn());
+const previewCompleteRefundAdjustmentDiagnosticsMock = vi.hoisted(() => vi.fn());
 const previewPendingRefundAdjustmentApplicationMock = vi.hoisted(() => vi.fn());
 const getSettlementRefundAdjustmentDetailMock = vi.hoisted(() => vi.fn());
 const listAdminRefundReviewsMock = vi.hoisted(() => vi.fn());
@@ -54,6 +57,11 @@ vi.mock('../backend/src/modules/finance/admin-legacy-refund-review.service.js', 
 
 vi.mock('../backend/src/modules/finance/settlement-refund-adjustment-eligibility-diagnostics.service.js', () => ({
   backfillPendingRefundAdjustments: backfillPendingRefundAdjustmentsMock,
+  backfillExactRefundAdjustment: backfillExactRefundAdjustmentMock,
+  ExactRefundAdjustmentBackfillError: class extends Error { constructor(message: string, readonly statusCode = 400) { super(message); } },
+  discoverRefundAdjustmentEligibility: discoverRefundAdjustmentEligibilityMock,
+  previewCompleteRefundAdjustmentDiagnostics: previewCompleteRefundAdjustmentDiagnosticsMock,
+  RefundAdjustmentDiagnosticQueryError: class extends Error { constructor(message: string, readonly statusCode = 400) { super(message); } },
   previewPendingRefundAdjustmentApplication: previewPendingRefundAdjustmentApplicationMock,
   previewRefundAdjustmentEligibility: previewRefundAdjustmentEligibilityMock,
 }));
@@ -282,6 +290,32 @@ describe('refund adjustment eligibility preview route', () => {
     previewTerminalFinancialCorrectionMock.mockRejectedValue(new FinancialCorrectionPreviewError('terminal_review_missing'));
     expect(await handler?.({ authUser: { role: 'admin' }, params: { reviewId: 'legacy-review' } }, buildReply()))
       .toMatchObject({ status: 404, body: { reasonCode: 'terminal_review_missing' } });
+  });
+
+  it('R04E2 binds opt-in discovery to authenticated Admin and preserves raw query context', async () => {
+    const gets = new Map<string, (request: any, reply: any) => any>();
+    const app = { get: vi.fn((path, _options, handler) => gets.set(path, handler)), post: vi.fn(), put: vi.fn(), delete: vi.fn() };
+    registerFinanceRoutes(app as never, {} as never);
+    discoverRefundAdjustmentEligibilityMock.mockReset().mockResolvedValue({ ok: true, writesPerformed: false });
+    const query = { pagination: 'cursor', vendorId: 'v', limit: '100', cursor: 'opaque' };
+    await gets.get('/admin/finance/refund-adjustments/eligibility-preview')!({ authUser: { role: 'admin', id: 'actor' }, query }, buildReply());
+    expect(discoverRefundAdjustmentEligibilityMock).toHaveBeenCalledWith('actor', query);
+    const before = discoverRefundAdjustmentEligibilityMock.mock.calls.length;
+    expect(await gets.get('/admin/finance/refund-adjustments/eligibility-preview')!({ authUser: { role: 'vendor', id: 'v' }, query }, buildReply())).toMatchObject({ status: 403 });
+    expect(discoverRefundAdjustmentEligibilityMock).toHaveBeenCalledTimes(before);
+    expect(backfillPendingRefundAdjustmentsMock).not.toHaveBeenCalled();
+  });
+
+  it('R04E2 requests complete exclusions explicitly without changing the legacy financial request', async () => {
+    const gets = new Map<string, (request: any, reply: any) => any>();
+    const app = { get: vi.fn((path, _options, handler) => gets.set(path, handler)), post: vi.fn(), put: vi.fn(), delete: vi.fn() };
+    registerFinanceRoutes(app as never, {} as never);
+    previewCompleteRefundAdjustmentDiagnosticsMock.mockReset().mockResolvedValue({ ok: true });
+    const handler = gets.get('/admin/finance/refund-adjustments/application-preview')!;
+    await handler({ authUser: { role: 'admin' }, query: { vendorId: 'v', currencyCode: 'TRY', diagnostics: 'complete', limit: '25' } }, buildReply());
+    expect(previewCompleteRefundAdjustmentDiagnosticsMock).toHaveBeenCalledWith({ vendorId: 'v', currencyCode: 'TRY', limit: 25 });
+    expect(previewPendingRefundAdjustmentApplicationMock).not.toHaveBeenCalled();
+    expect(await handler({ authUser: { role: 'admin' }, query: { vendorId: 'v', diagnostics: 'complete', cursor: 'bad' } }, buildReply())).toMatchObject({ status: 400 });
   });
 
   it('requires admin auth', async () => {
@@ -580,5 +614,53 @@ describe('refund adjustment eligibility preview route', () => {
       body: { message: 'Admin access required.' },
     });
     expect(getSettlementRefundAdjustmentDetailMock).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('R04E4 exact-ledger backfill route', () => {
+  const body = { mode: 'exact_ledger', vendorId: 'own', refundFinanceLedgerEntryId: 'old-refund', confirmRefundAdjustmentBackfill: true };
+  function handler() {
+    let run: any;
+    registerFinanceRoutes({ get: vi.fn(), put: vi.fn(), delete: vi.fn(), post: vi.fn((path, _options, callback) => {
+      if (path === '/admin/finance/refund-adjustments/backfill') run = callback;
+    }) } as never, {} as never);
+    return run;
+  }
+  beforeEach(() => { backfillExactRefundAdjustmentMock.mockReset(); backfillPendingRefundAdjustmentsMock.mockReset(); });
+  it('passes only the explicitly confirmed Vendor,exact ledger and authenticated actor to the new service', async () => {
+    const result = { ok: true, writesPerformed: true, createdRecords: [{ id: 'one' }] };
+    backfillExactRefundAdjustmentMock.mockResolvedValue(result);
+    expect(await handler()({ authUser: { role: 'admin', id: 'actor' }, body, query: {} }, buildReply())).toBe(result);
+    expect(backfillExactRefundAdjustmentMock).toHaveBeenCalledExactlyOnceWith({ vendorId: 'own', refundFinanceLedgerEntryId: 'old-refund', createdBy: 'actor' });
+    expect(backfillPendingRefundAdjustmentsMock).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['missing mode', { ...body, mode: undefined }],
+    ['wrong mode', { ...body, mode: 'cursor' }],
+    ['missing Vendor', { ...body, vendorId: undefined }],
+    ['empty Vendor', { ...body, vendorId: ' ' }],
+    ['missing ledger', { ...body, refundFinanceLedgerEntryId: undefined }],
+    ['non-string ledger', { ...body, refundFinanceLedgerEntryId: ['old-refund'] }],
+    ['limit conflict', { ...body, limit: 500 }],
+    ['Order conflict', { ...body, orderNumber: '#other' }],
+    ['cursor conflict', { ...body, cursor: 'opaque' }],
+    ['unconfirmed', { ...body, confirmRefundAdjustmentBackfill: false }],
+  ])('rejects %s without legacy fallback', async (_label, payload) => {
+    expect(await handler()({ authUser: { role: 'admin', id: 'actor' }, body: payload, query: {} }, buildReply())).toMatchObject({ status: 400 });
+    expect(backfillExactRefundAdjustmentMock).not.toHaveBeenCalled();
+    expect(backfillPendingRefundAdjustmentsMock).not.toHaveBeenCalled();
+  });
+  it('rejects query scope and Vendor-role/missing actor requests without fallback', async () => {
+    const run = handler();
+    expect(await run({ authUser: { role: 'admin', id: 'actor' }, body, query: { vendorId: 'other' } }, buildReply())).toMatchObject({ status: 400 });
+    expect(await run({ authUser: { role: 'vendor', id: 'actor' }, body, query: {} }, buildReply())).toMatchObject({ status: 403 });
+    expect(await run({ authUser: { role: 'admin' }, body, query: {} }, buildReply())).toMatchObject({ status: 403 });
+    expect(backfillExactRefundAdjustmentMock).not.toHaveBeenCalled(); expect(backfillPendingRefundAdjustmentsMock).not.toHaveBeenCalled();
+  });
+  it('propagates unexpected exact failures without invoking legacy processing', async () => {
+    const failure = new Error('transaction failed');backfillExactRefundAdjustmentMock.mockRejectedValue(failure);
+    await expect(handler()({ authUser: { role: 'admin', id: 'actor' }, body, query: {} }, buildReply())).rejects.toBe(failure);
+    expect(backfillPendingRefundAdjustmentsMock).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+vi.mock('../backend/src/modules/finance/financial-vendor-coordination.service.js',()=>({coordinateOrderFinancialVendors:vi.fn(async()=>{}),coordinateAllocationFinancialVendors:vi.fn(async()=>{})}));
 
 vi.mock('../backend/src/modules/returns/return-closure-evidence.js', () => ({
   observeCanonicalReturnClosures: (load: () => Promise<unknown>) => load(),

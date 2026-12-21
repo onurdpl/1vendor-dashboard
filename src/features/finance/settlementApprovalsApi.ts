@@ -1,7 +1,19 @@
+export type RecoveryProjection={
+ financialStatus:string;financialResult:'CONFIRMED_AUTOMATIC_SUCCESS'|'COMPLETED_INDEPENDENTLY'|'CANCELLED'|'UNRESOLVED';
+ evidenceStatus:'COMPLETE'|'UNSUPPORTED'|'INCOMPLETE'|'CONTRADICTORY';chainStatus:string;
+ rootId:string|null;parentId:string|null;successorId:string|null;position:number|null;
+ eligibility:string;nextEligibleAt:string|null;technicalExpiresAt:string|null;executionTimeKnown:false;
+ allocation:{maximum:number|null;allocated:number|null;remaining:number|null;authorized:number|null;observed:null;successful:number};
+ evidenceCoverage?:{complete:boolean;attempts:number;events:number;frozenReferences:number;adjustments:number;refundEvidenceSnapshots:number};
+ errors:Array<{category:string;sqlState:string|null;phase:string|null}>;
+ retired:boolean;continuationGranted:boolean;originalCauseAvailable:boolean;asOf:string;
+};
+
 import { apiClient } from '../../lib/api-client';
 
 export type AutoApprovalAttemptOutcome = 'STARTED' | 'APPROVED' | 'BLOCKED' | 'TECHNICAL_FAILURE' | 'UNKNOWN';
 export type AutoApprovalAttemptEvent = {
+  authorizationNumber?:number;
   id: string;
   outcome: AutoApprovalAttemptOutcome;
   reasonCode: string | null;
@@ -21,6 +33,7 @@ export type AutoApprovalAttemptSummary = {
   exactSuccessfulAttempt: boolean;
   latestEvent: AutoApprovalAttemptEvent | null;
   eventCount: number;
+  recovery?:RecoveryProjection|null;
 };
 export type AutoApprovalAttemptPage = {
   ok: true;
@@ -32,7 +45,7 @@ export type AutoApprovalAttemptEventsPage = {
   ok: true;
   writesPerformed: false;
   attempt: Pick<AutoApprovalAttemptSummary, 'id' | 'settlementApprovalId' | 'vendorId' | 'actorId' |
-    'outcome' | 'reasonCode' | 'createdAt' | 'completedAt' | 'currentSettlementStatus' | 'exactSuccessfulAttempt'>;
+    'outcome' | 'reasonCode' | 'createdAt' | 'completedAt' | 'currentSettlementStatus' | 'exactSuccessfulAttempt' | 'recovery'>;
   events: AutoApprovalAttemptEvent[];
   nextCursor: string | null;
 };
@@ -249,6 +262,7 @@ export type SettlementApprovalPreview = {
 };
 
 export type SettlementApproval = {
+  orderSummary?: import('../../lib/api/contracts').SettlementOrderDetail | null;
   ok: true;
   writesPerformed: boolean;
   id: string;

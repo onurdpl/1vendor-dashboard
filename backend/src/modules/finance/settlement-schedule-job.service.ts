@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Prisma, SettlementScheduleJobRunStatus, type SettlementScheduleJobRun } from '@prisma/client';
 import type { AppEnv } from '../../config/env.js';
 import { prisma } from '../../db/prisma.js';
@@ -306,13 +307,13 @@ function existingRunResponse(
   };
 }
 
-async function latestJobRun() {
-  return prisma.settlementScheduleJobRun.findFirst({
+async function latestJobRun(db: Prisma.TransactionClient) {
+  return db.settlementScheduleJobRun.findFirst({
     orderBy: { startedAt: 'desc' },
   });
 }
 
-async function readJobEvidence(run: SettlementScheduleJobRun): Promise<SettlementScheduleJobEvidence> {
+async function readJobEvidence(run: SettlementScheduleJobRun, db: Prisma.TransactionClient): Promise<SettlementScheduleJobEvidence> {
   const metadata = asRecord(run.metadataJson);
   const metadataSummary = asRecord(metadata?.summary);
   const rawClaims = metadata?.createdDrafts;
@@ -340,7 +341,7 @@ async function readJobEvidence(run: SettlementScheduleJobRun): Promise<Settlemen
     nonNegativeCount(metadataSummary?.failed) === failedOutcomes.length;
   const jobOutcomesTruncated = (skippedOutcomes?.length ?? 0) + (failedOutcomes?.length ?? 0) > 100;
   const claimIds = claims.slice(0, 100).map((claim) => claim.settlementApprovalId);
-  const rows = await prisma.settlementApproval.findMany({
+  const rows = await db.settlementApproval.findMany({
     where: {
       OR: [
         { scheduledRunDate: run.runDate, scheduledCycleKey: { not: null } },
@@ -416,8 +417,9 @@ async function readJobEvidence(run: SettlementScheduleJobRun): Promise<Settlemen
 export async function getSettlementScheduleAutoDraftJobStatus(
   env: JobInput['env'],
 ): Promise<SettlementScheduleAutoDraftJobStatusResponse> {
-  const lastRun = await latestJobRun();
-  const evidence = lastRun ? await readJobEvidence(lastRun) : null;
+  return jobInspectionSnapshot(async (tx) => {
+  const lastRun = await latestJobRun(tx);
+  const evidence = lastRun ? await readJobEvidence(lastRun, tx) : null;
   return {
     ok: true,
     writesPerformed: false,
@@ -446,6 +448,7 @@ export async function getSettlementScheduleAutoDraftJobStatus(
         : 'Write mode is enabled; confirmation is required before drafts can be created.',
     ],
   };
+  });
 }
 
 export async function runSettlementScheduleAutoDraftJob(
@@ -680,4 +683,136 @@ async function runSettlementScheduleAutoDraftJobWithOrigin(
       },
     };
   }
+}
+
+
+// Read-only historical inspection. Execution and admission code above is unchanged.
+export type SettlementJobEvidenceKind = 'outcomes' | 'references' | 'settlements';
+export class SettlementJobHistoryQueryError extends Error {}
+
+async function jobInspectionSnapshot<T>(read: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+    return read(tx);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+function recordedJob(run: SettlementScheduleJobRun) {
+  return { id: run.id, runDate: toSettlementRunDateKey(run.runDate), status: run.status,
+    writesPerformed: run.writesPerformed, startedAt: run.startedAt.toISOString(), finishedAt: toIso(run.finishedAt),
+    recordedCounters: { createdDrafts: run.createdDraftCount, skipped: run.skippedCount, blocked: run.blockedCount } };
+}
+
+function historyPosition(cursor: string | undefined, binding: string): number {
+  if (!cursor) return 0;
+  try {
+    if (!/^[A-Za-z0-9_-]+$/.test(cursor) || cursor.length > 4096) throw new Error();
+    const value = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    if (value.version !== 1 || value.binding !== binding || !Number.isSafeInteger(value.offset) || value.offset < 0) throw new Error();
+    return value.offset;
+  } catch { throw new SettlementJobHistoryQueryError('Recorded evidence or query changed. Refresh this registry.'); }
+}
+
+function inspectionPage<T>(records: T[], binding: string, cursor?: string, available = true) {
+  const offset = historyPosition(cursor, binding);
+  if (offset > records.length) throw new SettlementJobHistoryQueryError('Invalid recorded evidence continuation.');
+  const visible = records.slice(offset, offset + 50), hasNextPage = offset + visible.length < records.length;
+  return { records: visible, coverage: { available, totalRecords: available ? records.length : null,
+    knownRecords: records.length, returnedRecords: visible.length, pageSize: 50 as const, hasNextPage,
+    nextCursor: hasNextPage ? Buffer.from(JSON.stringify({version:1,binding,offset:offset+visible.length})).toString('base64url') : null } };
+}
+
+function jobMetadata(run: SettlementScheduleJobRun) {
+  const metadata = asRecord(run.metadataJson);
+  const skipped = historicalVendorRows(metadata?.skipped, 'SKIPPED');
+  const failed = historicalVendorRows(metadata?.failed, 'FAILED');
+  const raw = metadata?.createdDrafts;
+  const claims = Array.isArray(raw) && raw.every(value => {
+    const row = asRecord(value);
+    return row && typeof row.vendorId === 'string' && typeof row.settlementApprovalId === 'string';
+  }) ? raw as Array<{vendorId:string;settlementApprovalId:string}> : null;
+  const outcomes = [
+    ...(skipped ?? []).map(row => ({vendorId:row.vendorId,state:'SKIPPED' as const,reason:row.skippedReason!})),
+    ...(failed ?? []).map(row => ({vendorId:row.vendorId,state:'FAILED' as const,reason:row.skippedReason!})),
+  ].map((row,position)=>({...row,position}));
+  return { claims, outcomes, outcomesAvailable:skipped!==null&&failed!==null, error: typeof metadata?.error === 'string' ? metadata.error : null };
+}
+
+async function jobRelations(tx: Prisma.TransactionClient, run: SettlementScheduleJobRun, claims: ReturnType<typeof jobMetadata>['claims']) {
+  const ids = [...new Set((claims ?? []).map(row=>row.settlementApprovalId))];
+  const candidates = await tx.settlementApproval.findMany({
+    where: { OR: [{id:{in:ids}}, {scheduledRunDate:run.runDate,scheduledCycleKey:{not:null}}] },
+    orderBy:{id:'asc'},
+    select:{id:true,vendorId:true,status:true,scheduledRunDate:true,scheduledCycleKey:true,_count:{select:{lines:true}}},
+  });
+  // Date alone is not a relationship. Keep exact metadata references or the existing structured cycle identity.
+  return candidates.filter(row=>ids.includes(row.id) ||
+    row.scheduledRunDate?.getTime() === run.runDate.getTime() &&
+      row.scheduledCycleKey === buildScheduledSettlementCycleKey(row.vendorId,run.runDate));
+}
+
+function historyBinding(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
+
+export async function listSettlementScheduleJobRuns(cursor?: string) {
+  return jobInspectionSnapshot(async tx => {
+    let position: {startedAt:Date;id:string} | undefined;
+    if (cursor) try {
+      if (!/^[A-Za-z0-9_-]+$/.test(cursor) || cursor.length>4096) throw new Error();
+      const raw=JSON.parse(Buffer.from(cursor,'base64url').toString('utf8'));
+      if(raw.version!==1 || raw.kind!=='recorded-runs' || typeof raw.id!=='string' || !raw.id ||
+        typeof raw.startedAt!=='string' || !Number.isFinite(Date.parse(raw.startedAt)) || new Date(raw.startedAt).toISOString()!==raw.startedAt) throw new Error();
+      position={startedAt:new Date(raw.startedAt),id:raw.id};
+    } catch {throw new SettlementJobHistoryQueryError('Invalid recorded job history cursor.');}
+    const totalRecords=await tx.settlementScheduleJobRun.count();
+    const rows=await tx.settlementScheduleJobRun.findMany({
+      where:position?{OR:[{startedAt:{lt:position.startedAt}},{startedAt:position.startedAt,id:{lt:position.id}}]}:undefined,
+      orderBy:[{startedAt:'desc'},{id:'desc'}],take:51,
+    });
+    const visible=rows.slice(0,50),last=visible.at(-1),hasNextPage=rows.length>50;
+    return {readOnly:true as const,asOf:new Date().toISOString(),records:visible.map(recordedJob),
+      coverage:{available:true,totalRecords,knownRecords:totalRecords,returnedRecords:visible.length,pageSize:50 as const,hasNextPage,
+        nextCursor:hasNextPage&&last?Buffer.from(JSON.stringify({version:1,kind:'recorded-runs',startedAt:last.startedAt.toISOString(),id:last.id})).toString('base64url'):null}};
+  });
+}
+
+export async function getSettlementScheduleJobRun(id: string) {
+  return jobInspectionSnapshot(async tx=>{
+    const run=await tx.settlementScheduleJobRun.findUnique({where:{id}});
+    if(!run)return null;
+    const metadata=jobMetadata(run),relations=await jobRelations(tx,run,metadata.claims);
+    return {readOnly:true as const,asOf:new Date().toISOString(),run:recordedJob(run),jobError:metadata.error,
+      counts:{outcomes:metadata.outcomesAvailable?metadata.outcomes.length:null,references:metadata.claims?.length??null,settlements:relations.length},
+      notes:['Recorded JobRuns are not a complete scheduler invocation history.',
+        'Recorded counters do not prove complete financial membership. Current Settlement state is separate from historical job evidence.',
+        'Each response uses a read-only snapshot; separate pages are not one frozen multi-request snapshot.',
+        ...(run.status==='PROCESSING'?['PROCESSING does not prove that a worker is currently running.']:[]),
+        ...(run.status==='FAILED'?['FAILED does not prove that no Settlement committed.']:[]),
+        ...(!metadata.outcomesAvailable||metadata.claims===null?['Missing or invalid historical metadata remains UNKNOWN.']:[])]};
+  });
+}
+
+export async function getSettlementScheduleJobEvidence(id: string, kind: SettlementJobEvidenceKind, cursor?: string) {
+  return jobInspectionSnapshot(async tx=>{
+    const run=await tx.settlementScheduleJobRun.findUnique({where:{id}});
+    if(!run)return null;
+    const metadata=jobMetadata(run);
+    const relations=kind==='outcomes'?[]:await jobRelations(tx,run,metadata.claims);
+    const binding=historyBinding({id,kind,run,relations});
+    const byId=new Map(relations.map(row=>[row.id,row]));
+    const rows=kind==='outcomes'?metadata.outcomes??[]:kind==='references'?(metadata.claims??[]).map((claim,position)=>{
+      const row=byId.get(claim.settlementApprovalId);
+      const matched=row?.vendorId===claim.vendorId && row?.scheduledRunDate?.getTime()===run.runDate.getTime() &&
+        row?.scheduledCycleKey===buildScheduledSettlementCycleKey(claim.vendorId,run.runDate);
+      return {position,vendorId:claim.vendorId,settlementApprovalId:claim.settlementApprovalId,
+        evidence:matched?'MATCHED' as const:row?'CONTRADICTORY' as const:'MISSING_OR_UNLISTED' as const};
+    }):relations.map((row,position)=>({position,vendorId:row.vendorId,settlementApprovalId:row.id,status:row.status,
+      lineCount:row._count.lines,cycleAligned:row.scheduledRunDate?.getTime()===run.runDate.getTime() &&
+        row.scheduledCycleKey===buildScheduledSettlementCycleKey(row.vendorId,run.runDate),
+      jobProvenance:(metadata.claims??[]).some(claim=>claim.vendorId===row.vendorId && claim.settlementApprovalId===row.id) &&
+        row.scheduledRunDate?.getTime()===run.runDate.getTime() && row.scheduledCycleKey===buildScheduledSettlementCycleKey(row.vendorId,run.runDate)
+          ?'MATCHED_METADATA' as const:'UNKNOWN' as const}));
+    const available=kind==='outcomes'?metadata.outcomesAvailable:kind==='references'?metadata.claims!==null:true;
+    return {readOnly:true as const,asOf:new Date().toISOString(),jobRunId:id,kind,
+      ...inspectionPage<(typeof rows)[number]>(rows,binding,cursor,available)};
+  });
 }

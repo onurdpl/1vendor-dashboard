@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../backend/src/modules/finance/financial-vendor-coordination.service.js',()=>({coordinateOrderFinancialVendors:vi.fn(async()=>{}),coordinateAllocationFinancialVendors:vi.fn(async()=>{})}));
 import type { AppEnv } from '../backend/src/config/env.js';
 import type { CanonicalShopifyOrderSnapshot } from '../backend/src/modules/shopify/shopify-admin.types.js';
 
 const prismaMock = vi.hoisted(() => ({
+  $queryRaw:vi.fn(async()=>[]),
   $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback(prismaMock)),
   shopifyOrder: {
     findUnique: vi.fn(),

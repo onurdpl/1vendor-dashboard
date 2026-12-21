@@ -1,3 +1,5 @@
+import { acquireShopifyOrderTransactionLock } from '../shopify/orders-create-ownership.service.js';
+import { coordinateOrderFinancialVendors } from '../finance/financial-vendor-coordination.service.js';
 import {
   OperationalSignalSeverity,
   OperationalSignalSourceArea,
@@ -1548,7 +1550,11 @@ export function createReconciliationService(env: AppEnv) {
           canonicalValue: expectedSaleLedgerId,
         };
         await prisma.$transaction(async (tx) => {
-          await upsertSaleLedgerForAllocation(tx, allocation.id);
+          await acquireShopifyOrderTransactionLock(tx,shopifyOrder.sourceShopifyOrderId);
+          await coordinateOrderFinancialVendors(tx,shopifyOrder.sourceShopifyOrderId,[allocation.assignedVendorId]);
+          const current = await tx.vendorAllocation.findUnique({where:{id:allocation.id},select:{assignedVendorId:true}});
+          if(current?.assignedVendorId !== allocation.assignedVendorId) throw new Error('Sale repair economic owner changed.');
+          await upsertSaleLedgerForAllocation(tx, allocation.id, 'MISSING_SALE_RECONCILIATION');
         });
         staleFields.push(change);
         repairedFields.push(change);

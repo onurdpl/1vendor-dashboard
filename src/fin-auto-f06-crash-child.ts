@@ -1,4 +1,7 @@
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
+const ciPostgresPort = process.env.FIN_AUTO_CI_TEST_PORT ?? '5432';
+if (!/^[0-9]+$/.test(ciPostgresPort) || Number(ciPostgresPort) < 1024 || Number(ciPostgresPort) > 65535) throw new Error('Invalid isolated test PostgreSQL port.');
 
 const target = process.env.TEST_DATABASE_URL;
 const vendorId = process.env.FIN_AUTO_F06_VENDOR_ID;
@@ -17,12 +20,12 @@ const ci = process.env.GITHUB_ACTIONS === 'true' && process.env.CI === 'true' &&
   process.env.FIN_AUTO_CI_DB_PROOF?.match(/^[a-f0-9]{64}$/) &&
   process.env.FIN_AUTO_CI_CLUSTER_ID?.match(/^\d+$/) &&
   parsed.username === 'postgres' && parsed.password === 'postgres' &&
-  parsed.port === '5432' && parsed.pathname === '/fin_auto_f06_ci_validation';
+  parsed.port === ciPostgresPort && parsed.pathname === '/fin_auto_f06_ci_validation';
 if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1' ||
     parsed.searchParams.get('schema') !== 'public' || parsed.searchParams.size !== 1 ||
     parsed.hash || !(local || ci)) throw new Error('F-06 child target is not approved.');
 
-const db = new PrismaClient({ datasources: { db: { url: target } } });
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: target }) });
 const [identity] = await db.$queryRaw<Array<{ name: string; port: number; version: string;
   systemId: bigint; owner: string; proof: string | null }>>`
   SELECT current_database() AS name, inet_server_port() AS port,
@@ -47,6 +50,38 @@ if (!process.send) throw new Error('F-06 child requires a test-owned IPC channel
 process.once('message', async (message) => {
   try {
     if (message !== 'GO') throw new Error('F-06 child was not explicitly released.');
+    if (mode === 'APPROVE' && process.env.FIN_AUTO_F06_CANONICAL_GATE === '1') {
+      const originalTransaction = prisma.$transaction.bind(prisma);
+      let gated = false;
+      prisma.$transaction = ((...args: unknown[]) => {
+        const callback = args[0];
+        if (typeof callback !== 'function') return Reflect.apply(originalTransaction, prisma, args);
+        return Reflect.apply(originalTransaction, prisma, [async (tx: object) => callback(new Proxy(tx, {
+          get(target, key) {
+            const delegate = Reflect.get(target, key);
+            if (key !== 'settlementApproval') return typeof delegate === 'function' ? delegate.bind(target) : delegate;
+            return new Proxy(delegate, { get(model, method) {
+              const value = Reflect.get(model, method);
+              if (method !== 'update') return typeof value === 'function' ? value.bind(model) : value;
+              return async (...parameters: unknown[]) => {
+                const input = parameters[0];
+                if (!gated && typeof input === 'object' && input !== null && 'data' in input &&
+                    typeof input.data === 'object' && input.data !== null && 'status' in input.data && input.data.status === 'APPROVED') {
+                  gated = true;
+                  const release = new Promise<void>(resolve => process.once('message', message => {
+                    if (message !== 'RELEASE_CANONICAL') throw new Error('Invalid canonical test gate release.');
+                    resolve();
+                  }));
+                  process.send?.({ kind: 'CANONICAL_READY' });
+                  await release;
+                }
+                return Reflect.apply(value, model, parameters);
+              };
+            } });
+          },
+        })), args[1]]);
+      }) as typeof prisma.$transaction;
+    }
     if (mode === 'APPROVE') {
       const { approveSettlementDraftInternally } = await import(
         '../backend/src/modules/finance/settlement-auto-approval.service.js');

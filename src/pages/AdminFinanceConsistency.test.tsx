@@ -19,6 +19,19 @@ function getStyleBlock(styles: string, selector: string) {
 }
 
 describe('Admin Finance queue consistency', () => {
+  it('adds Admin Overview while retaining every existing Finance navigation entry and role boundary',()=>{
+    const shell=readProjectFile('src/components/AppShell.tsx'),app=readProjectFile('src/App.tsx');
+    expect(shell).toContain("{ to: '/admin/finance', label: 'Finance Overview'");
+    expect(shell).toContain('const suppressVendorContext = isAdminVendorProfileRoute(location.pathname);');
+    const overview=readProjectFile('src/pages/AdminFinanceOverviewPage.tsx');
+    expect(overview).toContain('getCurrentVendorContext().vendorId===vendor.vendorId');
+    expect(overview).not.toContain('VendorSelector');
+    expect(overview).not.toContain('Tüm Vendorlar');
+    const vendorNav=shell.slice(shell.indexOf('const vendorNavItems'),shell.indexOf('const adminNavItems'));
+    expect(vendorNav).not.toContain('/admin/finance');
+    expect(app).toContain('path="/admin/finance" element={<RequirePermission permission="orders:write">');
+    for(const path of ['/admin/finance/settlement-approvals','/admin/finance/settlement-schedules','/admin/finance/refund-adjustments','/admin/finance/payment-preparation'])expect(shell).toContain(path);
+  });
   it('keeps queue pages on the shared header and queue IA', () => {
     financeQueuePages.forEach((path) => {
       const source = readProjectFile(path);

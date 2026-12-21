@@ -186,6 +186,8 @@ export type DiagnosticsReconciliationItem = {
 };
 
 type WebhooksResponseDto = {
+  coverage?: { matchingCount: number; returnedCount: number; offset: number; pageSize: number; hasMore: boolean };
+  topics?: string[];
   summary: DiagnosticsWebhookSummary;
   events: DiagnosticsWebhookEvent[];
 };
@@ -468,6 +470,19 @@ export type OrderStateInspectorDiagnostic = {
     ledgerCount: number;
     saleLedgerCount: number;
     financeReviewRequired: boolean;
+    reviewEvaluation?: 'COMPLETE';
+    reviewReasons?: Array<{
+      id: string;
+      kind: 'SIGNAL' | 'CANCELLATION_CONFLICT' | 'UNVOIDED_SALE' | 'LEDGER_HOLD';
+      title: string;
+      description: string;
+      allocationId: string | null;
+      ledgerEntryId: string | null;
+      status?: string;
+      severity?: string;
+      sourceArea?: string;
+      suggestedAction?: string | null;
+    }>;
     ledgers: Array<{
       id: string;
       allocationId: string | null;
@@ -745,10 +760,11 @@ export type NavlungoCarrierDiagnostics = {
   fetchError: { name: string; message: string; cause: { name: string; message: string } | string | null } | null;
 };
 
-export async function listWebhookDiagnostics(options: { limit?: number; offset?: number; signal?: AbortSignal } = {}) {
+export async function listWebhookDiagnostics(options: { limit?: number; offset?: number; search?: string; topic?: string; status?: string; payload?: string; eligibility?: string; signal?: AbortSignal } = {}) {
   const params = new URLSearchParams();
   if (options.limit) params.set('limit', String(options.limit));
   if (options.offset) params.set('offset', String(options.offset));
+  for (const key of ['search', 'topic', 'status', 'payload', 'eligibility'] as const) if (options[key]) params.set(key, options[key]);
   return apiClient.get<WebhooksResponseDto>(`/admin/diagnostics/webhooks${params.size ? `?${params.toString()}` : ''}`, {
     signal: options.signal,
   });
@@ -806,4 +822,26 @@ export async function reconcileShopifyOrder(shopifyOrderId: string) {
 
 export async function canonicalReconciliationSummary(options: { signal?: AbortSignal } = {}) {
   return apiClient.get<CanonicalReconciliationSummaryResponse>('/admin/reconciliation/canonical/summary', { signal: options.signal });
+}
+
+export type DiagnosticHistoryKind = 'finance-events' | 'signals' | 'repairs' | 'webhooks';
+export type DiagnosticHistoryPage = { orderId: string; kind: DiagnosticHistoryKind; records: Array<Record<string, unknown> & { id: string }>; matchingCount: number; offset: number; pageSize: number; hasMore: boolean };
+export function getOrderDiagnosticHistory(orderId: string, kind: DiagnosticHistoryKind, offset: number, options: { signal?: AbortSignal } = {}) {
+  return apiClient.get<DiagnosticHistoryPage>(`/admin/diagnostics/orders/${encodeURIComponent(orderId)}/history/${kind}?offset=${offset}&limit=50`, { signal: options.signal });
+}
+
+export function getReconciliationHistory(offset: number, options: { signal?: AbortSignal } = {}) {
+  return apiClient.get<{ items: DiagnosticsReconciliationItem[]; matchingCount: number; offset: number; pageSize: number; hasMore: boolean }>(`/admin/diagnostics/reconciliation/history?limit=50&offset=${offset}`, { signal: options.signal });
+}
+
+export type ProcessingReviewHistoryStatus = 'ALL' | 'ACTIVE' | 'ACKNOWLEDGED' | 'RESOLVED' | 'IGNORED';
+export type ProcessingReviewHistoryPage = {
+  records: Array<Record<string, unknown> & { id: string; status: string; title: string; description: string; triggeredAt: string; resolvedAt: string | null }>;
+  matchingCount: number; offset: number; pageSize: number; hasMore: boolean;
+  status: ProcessingReviewHistoryStatus; signalId: string | null;
+};
+export function getProcessingReviewSignalHistory(offset: number, status: ProcessingReviewHistoryStatus, signalId: string, options: { signal?: AbortSignal } = {}) {
+  const query = new URLSearchParams({ offset: String(offset), limit: '50', status });
+  if (signalId) query.set('signalId', signalId);
+  return apiClient.get<ProcessingReviewHistoryPage>(`/admin/diagnostics/processing-review/history?${query}`, { signal: options.signal });
 }

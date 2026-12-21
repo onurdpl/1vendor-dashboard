@@ -1,3 +1,4 @@
+import { coordinateFinancialVendor } from './financial-vendor-coordination.service.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
@@ -230,9 +231,7 @@ export async function applyDraftPayoutFinancialCorrection(input: {
   if (!lockKey?.economicVendorId) return fail('REVIEW_NOT_ELIGIBLE');
   try {
     return await db.$transaction(async (tx) => {
-      const vendor = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        SELECT "id" FROM "Vendor" WHERE "id" = ${lockKey.economicVendorId} FOR UPDATE
-      `);
+      const vendor = await coordinateFinancialVendor(tx, lockKey.economicVendorId);
       if (vendor.length !== 1) return fail('HISTORICAL_FINANCE_MISMATCH');
       await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT "id" FROM "RefundTerminalEvidenceReview" WHERE "id" = ${input.reviewId} FOR UPDATE

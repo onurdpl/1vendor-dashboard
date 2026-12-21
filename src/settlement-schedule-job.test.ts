@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const prismaMock = vi.hoisted(() => ({
+  $transaction:vi.fn(),$executeRaw:vi.fn(),
   settlementApproval: { findMany: vi.fn() },
   settlementScheduleJobRun: {
-    findFirst: vi.fn(),
+    findFirst: vi.fn(),findMany:vi.fn(),count:vi.fn(),
     findUnique: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock('../backend/src/modules/finance/settlement-schedule.service.js', () => (
 const {
   getSettlementScheduleAutoDraftJobStatus,
   runSettlementScheduleAutoDraftJob,
+  listSettlementScheduleJobRuns,getSettlementScheduleJobRun,getSettlementScheduleJobEvidence,
 } = await import('../backend/src/modules/finance/settlement-schedule-job.service.js');
 
 const envDisabled = {
@@ -176,6 +178,8 @@ function createResult(overrides: Record<string, unknown> = {}) {
 describe('settlement schedule auto draft job service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.$transaction.mockImplementation(async read=>read(prismaMock));
+    prismaMock.$executeRaw.mockResolvedValue(0);
     dryRunMock.mockResolvedValue(dryRunResponse());
     createDraftsMock.mockResolvedValue(createResult());
     prismaMock.settlementScheduleJobRun.findFirst.mockResolvedValue(null);
@@ -695,4 +699,32 @@ describe('settlement schedule auto draft job service', () => {
     expect(result.vendors).toEqual([]);
     expect(createDraftsMock).not.toHaveBeenCalled();
   });
+});
+
+
+describe('R04G2 reader contracts',()=>{
+ beforeEach(()=>{vi.clearAllMocks();prismaMock.$transaction.mockImplementation(async read=>read(prismaMock));prismaMock.$executeRaw.mockResolvedValue(0);prismaMock.settlementApproval.findMany.mockResolvedValue([]);});
+ const run={id:'recorded',runDate:new Date('2024-01-01'),startedAt:new Date('2024-01-02'),finishedAt:null,status:'FAILED',createdDraftCount:0,skippedCount:0,blockedCount:0,writesPerformed:false,metadataJson:{summary:{failed:0},createdDrafts:[],skipped:[],failed:[]}};
+ it('uses a read-only Repeatable Read transaction and deterministic50-record registry',async()=>{
+  prismaMock.settlementScheduleJobRun.count.mockResolvedValue(51);
+  prismaMock.settlementScheduleJobRun.findMany.mockResolvedValue(Array.from({length:51},(_,i)=>({...run,id:'job-'+i})));
+  const page=await listSettlementScheduleJobRuns();expect(page.records).toHaveLength(50);expect(page.coverage.hasNextPage).toBe(true);expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function),{isolationLevel:'RepeatableRead'});expect(prismaMock.$executeRaw).toHaveBeenCalled();expect(prismaMock.settlementScheduleJobRun.findMany).toHaveBeenCalledWith(expect.objectContaining({take:51,orderBy:[{startedAt:'desc'},{id:'desc'}]}));expect(prismaMock.settlementScheduleJobRun.create).not.toHaveBeenCalled();
+ });
+ it('preserves unknown metadata rather than returning a verified zero',async()=>{
+  prismaMock.settlementScheduleJobRun.findUnique.mockResolvedValue({...run,metadataJson:null});
+  const detail=await getSettlementScheduleJobRun(run.id),page=await getSettlementScheduleJobEvidence(run.id,'outcomes');expect(detail?.counts.outcomes).toBeNull();expect(page?.coverage).toMatchObject({available:false,totalRecords:null,returnedRecords:0});
+ });
+ it('binds child continuation to the exact job,branch and persisted evidence',async()=>{
+  prismaMock.settlementScheduleJobRun.findUnique.mockResolvedValue({...run,metadataJson:{summary:{failed:0},createdDrafts:[],skipped:Array.from({length:51},(_,i)=>({vendorId:'v'+i,reason:'Not due'})),failed:[]}});
+  const page=await getSettlementScheduleJobEvidence(run.id,'outcomes');expect(page?.records).toHaveLength(50);
+  await expect(getSettlementScheduleJobEvidence(run.id,'references',page!.coverage.nextCursor!)).rejects.toThrow('changed');
+  prismaMock.settlementScheduleJobRun.findUnique.mockResolvedValue({...run,metadataJson:null});await expect(getSettlementScheduleJobEvidence(run.id,'outcomes',page!.coverage.nextCursor!)).rejects.toThrow();
+ });
+});
+
+it('R04G2 preserves verified failed outcomes when historical skipped metadata is absent',async()=>{
+ prismaMock.$transaction.mockImplementation(async read=>read(prismaMock));prismaMock.$executeRaw.mockResolvedValue(0);
+ prismaMock.settlementScheduleJobRun.findUnique.mockResolvedValue({id:'partial',runDate:new Date('2024-01-01'),startedAt:new Date('2024-01-02'),finishedAt:null,status:'FAILED',createdDraftCount:0,skippedCount:0,blockedCount:51,writesPerformed:false,metadataJson:{summary:{failed:51},createdDrafts:[],failed:Array.from({length:51},(_,i)=>({vendorId:'v'+i,reason:'Verified failure '+i}))}});
+ const first=await getSettlementScheduleJobEvidence('partial','outcomes');expect(first?.records).toHaveLength(50);expect(first?.coverage).toMatchObject({available:false,totalRecords:null,knownRecords:51,hasNextPage:true});
+ const second=await getSettlementScheduleJobEvidence('partial','outcomes',first!.coverage.nextCursor!);expect(second?.records).toHaveLength(1);expect(second?.coverage.hasNextPage).toBe(false);
 });

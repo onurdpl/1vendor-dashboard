@@ -297,6 +297,7 @@ const billingProfile: VendorBillingProfile = {
   billingCity: 'Istanbul',
   billingDistrict: 'Atasehir',
   iban: 'TR000000000000000000000000',
+  bankBeneficiaryName: 'Declared synthetic beneficiary',
   authorizedPerson: 'Demo Authorized Person',
   billingEmail: 'billing@example.test',
   billingPhone: '+905551112233',
@@ -321,6 +322,7 @@ const vendorBillingLegalSelfView: VendorBillingLegalSelfView = {
   billingEmail: billingProfile.billingEmail,
   billingPhone: billingProfile.billingPhone,
   iban: billingProfile.iban,
+  bankBeneficiaryName: billingProfile.bankBeneficiaryName,
 };
 
 const activeVendorStatus: VendorStatus = {
@@ -1061,7 +1063,7 @@ describe('VendorProfilePage', () => {
 
     const billingLegalSection = (await screen.findByRole('heading', { name: 'Billing & Legal' })).closest('section');
     expect(billingLegalSection).not.toBeNull();
-    expect(await within(billingLegalSection!).findAllByText('Not configured')).toHaveLength(11);
+    expect(await within(billingLegalSection!).findAllByText('Not configured')).toHaveLength(12);
     expect(within(billingLegalSection!).queryByRole('button', { name: /edit|save|update/i })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Request Changes' })).toBeInTheDocument();
   });

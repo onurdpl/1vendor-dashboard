@@ -1,3 +1,6 @@
+import {adjustmentHistoryFixture} from '../../tests/support/finance-position-ui-fixtures';
+import {getCurrentVendorContext} from '../lib/auth/vendorContext';
+const historyFixtureAdjustments=vi.hoisted(()=>new Map<string,RefundAdjustmentRecord>());
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -53,7 +56,10 @@ import {
   type DraftPayoutFinancialCorrectionApplication,
   type ReviewPayoutFinancialCorrectionApplication,
 } from '../features/finance/refundAdjustmentsApi';
-import { setCurrentVendorId, setSession, type CurrentUser } from '../lib/auth';
+import { clearToken, markAuthConfirmed, setCurrentVendorId, setSession, type CurrentUser } from '../lib/auth';
+
+import { runtimeConfig } from '../config/runtime';
+import { verifyAdminVendorSelection } from '../lib/auth/vendorContext';
 
 vi.mock('../features/finance/refundAdjustmentsApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../features/finance/refundAdjustmentsApi')>();
@@ -61,6 +67,8 @@ vi.mock('../features/finance/refundAdjustmentsApi', async (importOriginal) => {
     ...actual,
     listAdminRefundReviews: vi.fn(),
     listRefundAdjustments: vi.fn(),
+    listRefundAdjustmentHistory:vi.fn(async input=>{const data=await listRefundAdjustments({vendorId:input.vendorId,signal:input.signal});if(data.records.some(r=>r.vendorId!==input.vendorId))throw Error('Adjustment response does not match the selected Vendor.');for(const r of data.records)historyFixtureAdjustments.set(input.vendorId+':'+r.id,r);return adjustmentHistoryFixture(input.vendorId,data.records,input.query,getCurrentVendorContext().vendorName);}),
+    getRefundAdjustmentHistoryDetail:vi.fn(async(v,id)=>historyFixtureAdjustments.get(v+':'+id)),
     getAdminRefundReview: vi.fn(),
     getAdminFinancialCorrectionPreview: vi.fn(),
     getZeroNetReconciliationAcknowledgement: vi.fn(),
@@ -144,9 +152,9 @@ const adminUser: CurrentUser = {
   name: 'Admin User',
   role: 'admin',
   status: 'active',
-  vendorAccess: ['yalispor'],
-  vendorDetails: [{ vendorId: 'yalispor', vendorName: 'Yalı Spor' }],
-  canSwitchVendors: false,
+  vendorAccess: ['yalispor', 'sporjinal'],
+  vendorDetails: [{ vendorId: 'yalispor', vendorName: 'Yalı Spor' }, { vendorId: 'sporjinal', vendorName: 'Sporjinal' }],
+  canSwitchVendors: true,
   defaultVendorId: 'yalispor',
 };
 
@@ -444,7 +452,7 @@ describe('AdminRefundAdjustmentsPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Refund Adjustments' })).toBeInTheDocument();
     expect(screen.getByText('ADMIN FINANCE')).toBeInTheDocument();
-    expect(screen.getByText('Review refund deductions and balance adjustments before vendor payment.')).toBeInTheDocument();
+    expect(screen.getByText('Review selected-Vendor adjustments and refund conflicts before vendor payment.')).toBeInTheDocument();
 
     const tabs = screen.getByLabelText('Refund adjustment workflow tabs');
     for (const label of ['All', 'Needs Review', 'In Review', 'Approved', 'Blocked', 'Cancelled']) {
@@ -1128,7 +1136,7 @@ describe('AdminRefundAdjustmentsPage', () => {
     expect(screen.getByLabelText('Refund adjustment detail panel')).toBeInTheDocument();
   });
 
-  it('pages the two read-only lists independently and reuses the existing vendor filter', async () => {
+  it('pages the two read-only lists independently and uses the canonical selected Vendor', async () => {
     const user = userEvent.setup();
     listAdminRefundReviewsMock.mockImplementation(async (input) => reviewResponse({
       terminalReviews: { error: null, count: 60, limit: 25, offset: input.terminalOffset ?? 0, items: [] },
@@ -1139,11 +1147,9 @@ describe('AdminRefundAdjustmentsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Next conflicts' }));
     await waitFor(() => expect(listAdminRefundReviewsMock).toHaveBeenCalledWith(expect.objectContaining({ terminalOffset: 25, legacyOffset: 0 })));
     await user.click(screen.getByRole('button', { name: 'Next legacy' }));
-    await waitFor(() => expect(listAdminRefundReviewsMock).toHaveBeenCalledWith(expect.objectContaining({ terminalOffset: 25, legacyOffset: 25 })));
-    const vendorInput = within(screen.getByLabelText('Refund adjustment filters')).getByRole('textbox', { name: 'Vendor' });
-    await user.clear(vendorInput);
-    await user.type(vendorInput, 'other-vendor');
-    await waitFor(() => expect(listAdminRefundReviewsMock).toHaveBeenCalledWith(expect.objectContaining({ vendorId: 'other-vendor', terminalOffset: 0, legacyOffset: 0 })));
+    await waitFor(() => expect(listAdminRefundReviewsMock).toHaveBeenCalledWith(expect.objectContaining({ terminalOffset: 0, legacyOffset: 25 })));
+    act(() => setCurrentVendorId('sporjinal'));
+    await waitFor(() => expect(listAdminRefundReviewsMock).toHaveBeenCalledWith(expect.objectContaining({ vendorId: 'sporjinal', terminalOffset: 0, legacyOffset: 0 })));
   });
 
   it('shows review loading without claiming either list is empty', async () => {
@@ -1155,7 +1161,7 @@ describe('AdminRefundAdjustmentsPage', () => {
     expect(screen.queryByText('No legacy refund finance')).not.toBeInTheDocument();
   });
 
-  it('hides all three previous-Vendor finance areas and action drafts while the local filter changes', async () => {
+  it('hides all three previous-Vendor finance areas and action drafts while the canonical Vendor changes', async () => {
     const user = userEvent.setup();
     const vendorAAdjustment = makeAdjustment({ id: 'adjustment-a' });
     const vendorBAdjustment = makeAdjustment({
@@ -1198,27 +1204,27 @@ describe('AdminRefundAdjustmentsPage', () => {
     }));
     renderPage();
 
-    const queue = screen.getByLabelText('Refund adjustments queue');
-    const conflicts = screen.getByLabelText('Refund evidence conflicts');
-    const legacy = screen.getByLabelText('Legacy refund finance');
+    const queue = () => screen.getByLabelText('Refund adjustments queue');
+    const conflicts = () => screen.getByLabelText('Refund evidence conflicts');
+    const legacy = () => screen.getByLabelText('Legacy refund finance');
     await waitFor(() => {
-      expect(queue).toHaveTextContent('Order #1097');
-      expect(conflicts).toHaveTextContent('refund-a');
-      expect(legacy).toHaveTextContent('legacy-refund-a');
-      expect(within(conflicts).getByRole('textbox', { name: 'Optional note' })).toBeInTheDocument();
-      expect(within(legacy).getByRole('textbox', { name: 'Optional note' })).toBeInTheDocument();
+      expect(queue()).toHaveTextContent('Order #1097');
+      expect(conflicts()).toHaveTextContent('refund-a');
+      expect(legacy()).toHaveTextContent('legacy-refund-a');
+      expect(within(conflicts()).getByRole('textbox', { name: 'Optional note' })).toBeInTheDocument();
+      expect(within(legacy()).getByRole('textbox', { name: 'Optional note' })).toBeInTheDocument();
     });
-    fireEvent.change(within(conflicts).getByRole('textbox', { name: 'Optional note' }), { target: { value: 'Vendor A note' } });
-    fireEvent.change(within(legacy).getByRole('textbox', { name: 'Optional note' }), { target: { value: 'Vendor A legacy note' } });
+    fireEvent.change(within(conflicts()).getByRole('textbox', { name: 'Optional note' }), { target: { value: 'Vendor A note' } });
+    fireEvent.change(within(legacy()).getByRole('textbox', { name: 'Optional note' }), { target: { value: 'Vendor A legacy note' } });
 
-    const vendorInput = within(screen.getByLabelText('Refund adjustment filters')).getByRole('textbox', { name: 'Vendor' });
-    fireEvent.change(vendorInput, { target: { value: 'sporjinal' } });
-    expect(vendorInput).toHaveValue('sporjinal');
-    expect(queue).not.toHaveTextContent('Order #1097');
-    expect(conflicts).not.toHaveTextContent('refund-a');
-    expect(legacy).not.toHaveTextContent('legacy-refund-a');
-    expect(within(conflicts).queryByRole('button', { name: 'Acknowledge' })).not.toBeInTheDocument();
-    expect(within(legacy).queryByRole('button', { name: 'Acknowledge' })).not.toBeInTheDocument();
+
+    act(() => setCurrentVendorId('sporjinal'));
+    expect(screen.queryByPlaceholderText('Vendor id')).not.toBeInTheDocument();
+    expect(queue()).not.toHaveTextContent('Order #1097');
+    expect(conflicts()).not.toHaveTextContent('refund-a');
+    expect(legacy()).not.toHaveTextContent('legacy-refund-a');
+    expect(within(conflicts()).queryByRole('button', { name: 'Acknowledge' })).not.toBeInTheDocument();
+    expect(within(legacy()).queryByRole('button', { name: 'Acknowledge' })).not.toBeInTheDocument();
     expect(acknowledgeAdminRefundReviewMock).not.toHaveBeenCalled();
     expect(acknowledgeAdminLegacyRefundReviewMock).not.toHaveBeenCalled();
     expect(listRefundAdjustmentsMock).toHaveBeenCalledWith(expect.objectContaining({ vendorId: 'sporjinal' }));
@@ -1232,22 +1238,24 @@ describe('AdminRefundAdjustmentsPage', () => {
       }));
     });
     await waitFor(() => {
-      expect(queue).toHaveTextContent('Order #2200');
-      expect(conflicts).toHaveTextContent('refund-b');
-      expect(legacy).toHaveTextContent('legacy-refund-b');
-      expect(within(conflicts).getByRole('textbox', { name: 'Optional note' })).toHaveValue('');
-      expect(within(legacy).getByRole('textbox', { name: 'Optional note' })).toHaveValue('');
+      expect(queue()).toHaveTextContent('Order #2200');
+      expect(conflicts()).toHaveTextContent('refund-b');
+      expect(legacy()).toHaveTextContent('legacy-refund-b');
+      expect(within(conflicts()).getByRole('textbox', { name: 'Optional note' })).toHaveValue('');
+      expect(within(legacy()).getByRole('textbox', { name: 'Optional note' })).toHaveValue('');
     });
-    await user.click(within(conflicts).getByRole('button', { name: 'Acknowledge' }));
+    await user.click(within(conflicts()).getByRole('button', { name: 'Acknowledge' }));
     await waitFor(() => expect(acknowledgeAdminRefundReviewMock).toHaveBeenCalledWith('review-b', expect.anything()));
     expect(acknowledgeAdminRefundReviewMock).not.toHaveBeenCalledWith('review-a', expect.anything());
 
-    fireEvent.change(vendorInput, { target: { value: '' } });
-    await waitFor(() => expect(listRefundAdjustmentsMock).toHaveBeenCalledWith(expect.objectContaining({ vendorId: null })));
-    expect(vendorInput).toHaveValue('');
+    const calls = listRefundAdjustmentsMock.mock.calls.length;
+    act(() => { setSession('test-session', { ...adminUser, vendorAccess: [], vendorDetails: [], defaultVendorId: '' }); setCurrentVendorId(''); });
+    expect(await screen.findByText('Verified Vendor selection required')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Selected Vendor refund working area')).not.toBeInTheDocument();
+    expect(listRefundAdjustmentsMock).toHaveBeenCalledTimes(calls);
   });
 
-  it('does not accept a delayed B response after the local filter returns to A', async () => {
+  it('does not accept a delayed B response after the canonical selection returns to A', async () => {
     const delayedAdjustments = deferred<RefundAdjustmentsListResponse>();
     const delayedReviews = deferred<AdminRefundReviewsResponse>();
     listRefundAdjustmentsMock.mockImplementation((input) => input.vendorId === 'sporjinal'
@@ -1260,15 +1268,15 @@ describe('AdminRefundAdjustmentsPage', () => {
         legacyCandidates: { error: null, count: 1, limit: 25, offset: 0, items: [makeLegacyReview({ id: 'legacy-a', sourceShopifyRefundId: 'legacy-a' })] },
       })));
     renderPage();
-    const queue = screen.getByLabelText('Refund adjustments queue');
-    const conflicts = screen.getByLabelText('Refund evidence conflicts');
-    const legacy = screen.getByLabelText('Legacy refund finance');
-    await waitFor(() => expect(queue).toHaveTextContent('Order #1097'));
-    const vendorInput = within(screen.getByLabelText('Refund adjustment filters')).getByRole('textbox', { name: 'Vendor' });
-    fireEvent.change(vendorInput, { target: { value: 'sporjinal' } });
+    const queue = () => screen.getByLabelText('Refund adjustments queue');
+    const conflicts = () => screen.getByLabelText('Refund evidence conflicts');
+    const legacy = () => screen.getByLabelText('Legacy refund finance');
+    await waitFor(() => expect(queue()).toHaveTextContent('Order #1097'));
+
+    act(() => setCurrentVendorId('sporjinal'));
     await waitFor(() => expect(listAdminRefundReviewsMock).toHaveBeenCalledWith(expect.objectContaining({ vendorId: 'sporjinal' })));
-    fireEvent.change(vendorInput, { target: { value: 'yalispor' } });
-    await waitFor(() => expect(queue).toHaveTextContent('Order #1097'));
+    act(() => setCurrentVendorId('yalispor'));
+    await waitFor(() => expect(queue()).toHaveTextContent('Order #1097'));
     await act(async () => {
       delayedAdjustments.resolve(response([makeAdjustment({
         id: 'adjustment-b', vendorId: 'sporjinal',
@@ -1279,35 +1287,288 @@ describe('AdminRefundAdjustmentsPage', () => {
         legacyCandidates: { error: null, count: 1, limit: 25, offset: 0, items: [makeLegacyReview({ id: 'legacy-b', observedVendorId: 'sporjinal', sourceShopifyRefundId: 'legacy-b' })] },
       }));
     });
-    expect(vendorInput).toHaveValue('yalispor');
-    expect(queue).not.toHaveTextContent('Order #2200');
-    expect(conflicts).not.toHaveTextContent('refund-b');
-    expect(legacy).not.toHaveTextContent('legacy-b');
+    expect(screen.queryByPlaceholderText('Vendor id')).not.toBeInTheDocument();
+    expect(queue()).not.toHaveTextContent('Order #2200');
+    expect(conflicts()).not.toHaveTextContent('refund-b');
+    expect(legacy()).not.toHaveTextContent('legacy-b');
   });
 
-  it('keeps its local Vendor filter independent of Workspace Vendor changes', async () => {
-    setSession('test-session', {
-      ...adminUser,
-      vendorAccess: ['yalispor', 'sporjinal'],
-      vendorDetails: [
-        { vendorId: 'yalispor', vendorName: 'Yalı Spor' },
-        { vendorId: 'sporjinal', vendorName: 'Sporjinal' },
-      ],
-      canSwitchVendors: true,
-    });
-    const vendorBAdjustment = makeAdjustment({
-      id: 'adjustment-b', vendorId: 'sporjinal',
-      references: { orderLabel: 'Order #2200', refundLabel: 'Refund #B-2200', originalSettlementLabel: null, originalCommissionInvoiceLabel: null },
-    });
-    listRefundAdjustmentsMock.mockImplementation(async (input) => response(input.vendorId === 'sporjinal' ? [vendorBAdjustment] : [makeAdjustment({ id: 'adjustment-a' })]));
-    renderPage();
-    const vendorInput = within(screen.getByLabelText('Refund adjustment filters')).getByRole('textbox', { name: 'Vendor' });
-    fireEvent.change(vendorInput, { target: { value: 'sporjinal' } });
-    await waitFor(() => expect(screen.getByLabelText('Refund adjustments queue')).toHaveTextContent('Order #2200'));
+  it('uses the canonical Workspace Vendor instead of an independent local filter', async () => {
+    listRefundAdjustmentsMock.mockImplementation(async input => response([makeAdjustment({
+      vendorId: input.vendorId!, references: { orderLabel: input.vendorId === 'sporjinal' ? 'Order #2200' : 'Order #1097', refundLabel: 'Refund #scope', originalSettlementLabel: null, originalCommissionInvoiceLabel: null },
+    })]));
+    renderPage(); await screen.findAllByText('Order #1097');
+    expect(screen.queryByPlaceholderText('Vendor id')).not.toBeInTheDocument();
     act(() => setCurrentVendorId('sporjinal'));
+    await waitFor(() => expect(screen.getByLabelText('Refund adjustments queue')).toHaveTextContent('Order #2200'));
     act(() => setCurrentVendorId('yalispor'));
-    expect(vendorInput).toHaveValue('sporjinal');
-    expect(screen.getByLabelText('Refund adjustments queue')).toHaveTextContent('Order #2200');
-    expect(listRefundAdjustmentsMock).toHaveBeenCalledWith(expect.objectContaining({ vendorId: 'sporjinal' }));
+    await waitFor(() => expect(screen.getByLabelText('Refund adjustments queue')).toHaveTextContent('Order #1097'));
+    expect(screen.getByLabelText('Refund adjustments queue')).not.toHaveTextContent('Order #2200');
   });
+});
+
+
+describe('Correction03 verified scope and preserved legacy inspection', () => {
+  const initialMode = runtimeConfig.apiMode;
+  beforeEach(() => {
+    runtimeConfig.apiMode = 'real'; setCurrentVendorId(''); markAuthConfirmed();
+    listRefundAdjustmentsMock.mockImplementation(async input => response([makeAdjustment({
+      vendorId: input.vendorId!, id: 'adjustment-' + input.vendorId,
+      references: { orderLabel: 'Order ' + input.vendorId, refundLabel: 'Refund ' + input.vendorId, originalSettlementLabel: null, originalCommissionInvoiceLabel: null },
+    })]));
+    listAdminRefundReviewsMock.mockResolvedValue(reviewResponse());
+  });
+  afterEach(() => { runtimeConfig.apiMode = initialMode; });
+  const status = (vendorId: string) => ({ vendorId, vendorName: vendorId, status: 'active', restricted: false,
+    restrictionReason: null, changedByUserId: null, changedByEmail: null, changedAt: null });
+  async function select(vendorId: string) {
+    await act(async () => { setCurrentVendorId(vendorId); await verifyAdminVendorSelection(async id => status(id), async () => undefined); });
+  }
+  async function financial(vendorId = 'yalispor') {
+    await select(vendorId);
+    listAdminRefundReviewsMock.mockImplementation(async input => reviewResponse({ terminalReviews: {
+      error: null, count: 1, limit: 25, offset: 0,
+      items: [makeTerminalReview({ id: 'review-' + input.vendorId, economicVendorId: input.vendorId!, status: 'RESOLVED', resolutionOutcome: 'CORRECTION_REQUIRED' })],
+    } }));
+    getAdminRefundReviewMock.mockImplementation(async id => ({ ok: true, review: makeTerminalDetail({
+      id, economicVendorId: id.replace('review-', ''), status: 'RESOLVED', resolutionOutcome: 'CORRECTION_REQUIRED',
+    }) }));
+    getAdminFinancialCorrectionPreviewMock.mockImplementation(async id => ({ ok: true, writesPerformed: false,
+      preview: makeCorrectionPreview({ reviewId: id, vendorId: id.replace('review-', ''), previewFingerprint: 'fp-' + id }) }));
+    getPaidCorrectionStateMock.mockResolvedValue({ ok: true, writesPerformed: false, application: null, eligible: true, reasonCode: null });
+  }
+  async function reason(value = 'Current exact evidence') {
+    const area = screen.getByLabelText('Selected Vendor refund working area');
+    const input = await within(area).findByRole('textbox', { name: 'Required Admin reason' });
+    await userEvent.type(input, value);
+    return within(area).getByRole('button', { name: 'Approve & Apply Correction', exact: true });
+  }
+  const nullRow = () => makeLegacyReview({ id: 'unassigned-review', observedVendorId: null, vendorName: null, attribution: 'ambiguous', sourceShopifyRefundId: null, vendorAllocationId: null });
+  const nullDetail = () => makeLegacyDetail({ ...nullRow() });
+  async function inspection() {
+    fireEvent.click(screen.getByText('Existing legacy inspection (all Vendors)'));
+    return screen.findByLabelText('Existing global legacy inspection');
+  }
+  function globalNull() {
+    listAdminRefundReviewsMock.mockImplementation(async input => input.vendorId === null ? reviewResponse({ legacyCandidates: {
+      error: null, count: 1, limit: 25, offset: input.legacyOffset ?? 0, items: [nullRow()],
+    } }) : reviewResponse());
+    getAdminLegacyRefundReviewMock.mockResolvedValue({ ok: true, review: nullDetail() });
+  }
+  it('requires verified selection without inventing a first Vendor or issuing a working read', () => {
+    renderPage(); expect(screen.getByText('Verified Vendor selection required')).toBeInTheDocument();
+    expect(listRefundAdjustmentsMock).not.toHaveBeenCalled(); expect(listAdminRefundReviewsMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Sync legacy reviews' })).not.toBeInTheDocument();
+  });
+  it('does not trust stored ID until actual existing verification completes', async () => {
+    setCurrentVendorId('yalispor'); renderPage(); expect(listRefundAdjustmentsMock).not.toHaveBeenCalled();
+    expect(screen.getByText('Verified Vendor selection required')).toBeInTheDocument();
+    await select('yalispor'); await screen.findAllByText('Order yalispor');
+    expect(listRefundAdjustmentsMock).toHaveBeenCalledWith(expect.objectContaining({ vendorId: 'yalispor' }));
+  });
+  it('uses explicit Vendor for all ordinary lists and Sync; no ordinary global filter', async () => {
+    await select('yalispor'); renderPage(); await screen.findAllByText('Order yalispor');
+    await userEvent.click(screen.getByRole('button', { name: 'Sync legacy reviews' }));
+    await waitFor(() => expect(syncLegacyRefundReviewsMock).toHaveBeenCalledExactlyOnceWith('yalispor'));
+    expect(listAdminRefundReviewsMock.mock.calls.every(([input]) => input.vendorId === 'yalispor')).toBe(true);
+    expect(screen.queryByPlaceholderText('Vendor id')).not.toBeInTheDocument();
+  });
+  it.each(['adjustment', 'terminal', 'legacy'] as const)('rejects mismatched %s list ownership instead of filtering foreign rows', async kind => {
+    await select('yalispor');
+    if (kind === 'adjustment') listRefundAdjustmentsMock.mockResolvedValue(response([makeAdjustment({ vendorId: 'foreign' })]));
+    else listAdminRefundReviewsMock.mockResolvedValue(reviewResponse(kind === 'terminal'
+      ? { terminalReviews: { error: null, count: 1, limit: 25, offset: 0, items: [makeTerminalReview({ economicVendorId: 'foreign' })] } }
+      : { legacyCandidates: { error: null, count: 1, limit: 25, offset: 0, items: [makeLegacyReview({ observedVendorId: 'foreign' })] } }));
+    renderPage(); await screen.findAllByText(kind === 'adjustment' ? 'Adjustment response does not match the selected Vendor.' : 'Review response does not match the selected Vendor.');
+    expect(getAdminRefundReviewMock).not.toHaveBeenCalled(); expect(getAdminLegacyRefundReviewMock).not.toHaveBeenCalled();
+  });
+  it('rejects foreign exact terminal detail before requesting a financial preview', async () => {
+    await financial(); getAdminRefundReviewMock.mockResolvedValue({ ok: true, review: makeTerminalDetail({ id: 'review-yalispor', economicVendorId: 'foreign' }) });
+    renderPage(); await screen.findByText('Refund review detail ownership mismatch.'); expect(getAdminFinancialCorrectionPreviewMock).not.toHaveBeenCalled();
+  });
+  it('rejects a foreign Correction preview without using observed Vendor as economic authority', async () => {
+    await financial(); getAdminFinancialCorrectionPreviewMock.mockResolvedValue({ ok: true, writesPerformed: false, preview: makeCorrectionPreview({ reviewId: 'review-yalispor', vendorId: 'foreign' }) });
+    renderPage(); await screen.findByText(/Correction preview ownership mismatch/);
+    expect(screen.queryByRole('button', { name: 'Approve & Apply Correction' })).not.toBeInTheDocument(); expect(applyPaidCorrectionMock).not.toHaveBeenCalled();
+  });
+  it('preserves ambiguous selected legacy attribution without treating observed Vendor as missing', async () => {
+    await select('yalispor');
+    listAdminRefundReviewsMock.mockResolvedValue(reviewResponse({ legacyCandidates: { error: null, count: 1, limit: 25, offset: 0, items: [makeLegacyReview({ attribution: 'ambiguous' })] } }));
+    getAdminLegacyRefundReviewMock.mockResolvedValue({ ok: true, review: makeLegacyDetail({ attribution: 'ambiguous' }) });
+    renderPage(); const area = await screen.findByLabelText('Legacy refund finance review detail panel');
+    await within(area).findByText('ambiguous'); expect(area).toHaveTextContent('Yalı Spor');
+    expect(within(area).getByRole('button', { name: 'Acknowledge' })).toBeEnabled();
+  });
+  it('rejects legacy detail whose observed identity contradicts its selected list row', async () => {
+    await select('yalispor'); listAdminRefundReviewsMock.mockResolvedValue(reviewResponse({ legacyCandidates: { error: null, count: 1, limit: 25, offset: 0, items: [makeLegacyReview()] } }));
+    getAdminLegacyRefundReviewMock.mockResolvedValue({ ok: true, review: makeLegacyDetail({ observedVendorId: null }) });
+    renderPage(); await screen.findByText('Legacy review detail ownership mismatch.'); expect(acknowledgeAdminLegacyRefundReviewMock).not.toHaveBeenCalled();
+  });
+  it('retains global synthetic null-review inspection without a Vendor, with only approved lifecycle actions', async () => {
+    globalNull(); renderPage(); const area = await inspection();
+    const button = await within(area).findByRole('button', { name: 'Acknowledge' }); await userEvent.click(button);
+    await waitFor(() => expect(acknowledgeAdminLegacyRefundReviewMock).toHaveBeenCalledWith('unassigned-review', {
+      expectedStatus: 'ACTIVE', expectedUpdatedAt: '2026-07-04T00:00:00Z', expectedOccurrenceCount: 1, note: null,
+    }));
+    expect(within(area).queryByRole('button', { name: 'Sync legacy reviews' })).not.toBeInTheDocument();
+    expect(within(area).queryByRole('button', { name: /Apply Correction|backfill/i })).not.toBeInTheDocument();
+    expect(listRefundAdjustmentsMock).not.toHaveBeenCalled();
+    expect(area).toHaveTextContent('does not apply financial Correction');
+  });
+  it.each(['ACKNOWLEDGED', 'RESOLVED'] as const)('preserves null-review %s transition and existing outcome requirements', async state => {
+    globalNull(); getAdminLegacyRefundReviewMock.mockResolvedValue({ ok: true, review: makeLegacyDetail({ ...nullRow(), status: state, resolutionOutcome: state === 'RESOLVED' ? 'CORRECTION_REQUIRED' : null }) });
+    renderPage(); const area = await inspection();
+    if (state === 'ACKNOWLEDGED') {
+      const button = await within(area).findByRole('button', { name: 'Resolve' }); expect(button).toBeDisabled();
+      await userEvent.selectOptions(within(within(area).getByLabelText('Legacy refund finance review actions')).getByRole('combobox', { name: 'Resolution outcome' }), 'INSUFFICIENT_EVIDENCE');
+      await userEvent.click(button); await waitFor(() => expect(resolveAdminLegacyRefundReviewMock).toHaveBeenCalledWith('unassigned-review', expect.objectContaining({ expectedStatus: state, resolutionOutcome: 'INSUFFICIENT_EVIDENCE' })));
+    } else { await userEvent.click(await within(area).findByRole('button', { name: 'Reopen' })); await waitFor(() => expect(reopenAdminLegacyRefundReviewMock).toHaveBeenCalledWith('unassigned-review', expect.objectContaining({ expectedStatus: state }))); }
+  });
+  it('keeps global known-Vendor records read-only and requires manual selection for ordinary review controls', async () => {
+    listAdminRefundReviewsMock.mockResolvedValue(reviewResponse({ legacyCandidates: { error: null, count: 1, limit: 25, offset: 0, items: [makeLegacyReview()] } }));
+    renderPage(); const area = await inspection(); await within(area).findByText(/select that Vendor manually/);
+    expect(within(area).queryByRole('button', { name: 'Acknowledge' })).not.toBeInTheDocument();
+    expect(acknowledgeAdminLegacyRefundReviewMock).not.toHaveBeenCalled();
+  });
+  it('global inspection pagination uses the existing global list, never a new null-only API', async () => {
+    listAdminRefundReviewsMock.mockImplementation(async input => reviewResponse({ legacyCandidates: { error: null, count: 60, limit: 25, offset: input.legacyOffset ?? 0, items: [] } }));
+    renderPage(); const area = await inspection(); await userEvent.click(await within(area).findByRole('button', { name: 'Next legacy' }));
+    await waitFor(() => expect(listAdminRefundReviewsMock).toHaveBeenCalledWith(expect.objectContaining({ vendorId: null, legacyOffset: 25 })));
+    expect(syncLegacyRefundReviewsMock).not.toHaveBeenCalled();
+  });
+  it('does not tie an unassigned-review submitted result to incidental Vendor selection', async () => {
+    globalNull(); const result = deferred<{ok: true; review: LegacyRefundReviewDetail}>(); acknowledgeAdminLegacyRefundReviewMock.mockReturnValue(result.promise);
+    renderPage(); const area = await inspection(); await userEvent.click(await within(area).findByRole('button', { name: 'Acknowledge' }));
+    await select('sporjinal'); await screen.findAllByText('Order sporjinal');
+    await act(async () => result.resolve({ ok: true, review: nullDetail() }));
+    expect(screen.getByLabelText('Existing global legacy inspection')).toBe(area);
+    expect(acknowledgeAdminLegacyRefundReviewMock).toHaveBeenCalledTimes(1); expect(applyPaidCorrectionMock).not.toHaveBeenCalled();
+  });
+  it('invalidates an unassigned-review stale click on session reset before React commits', async () => {
+    globalNull(); renderPage(); const area = await inspection(); const button = await within(area).findByRole('button', { name: 'Acknowledge' });
+    act(() => { clearToken(); fireEvent.click(button); });
+    expect(acknowledgeAdminLegacyRefundReviewMock).not.toHaveBeenCalled();
+  });
+  it('prevents duplicate unassigned lifecycle submissions', async () => {
+    globalNull(); const pending = deferred<{ok: true; review: LegacyRefundReviewDetail}>(); acknowledgeAdminLegacyRefundReviewMock.mockReturnValue(pending.promise);
+    renderPage(); const area = await inspection(); const button = await within(area).findByRole('button', { name: 'Acknowledge' });
+    act(() => { fireEvent.click(button); fireEvent.click(button); }); expect(acknowledgeAdminLegacyRefundReviewMock).toHaveBeenCalledTimes(1);
+    await act(async () => pending.resolve({ ok: true, review: nullDetail() }));
+  });
+  it.each(['vendor', 'session', 'storage'] as const)('invalidates a prepared financial action on %s change with no stale POST', async kind => {
+    await financial(); renderPage(); const old = await reason();
+    act(() => {
+      if (kind === 'session') setSession('next-session', adminUser);
+      else if (kind === 'storage') window.dispatchEvent(new StorageEvent('storage', { key: 'vendor-dashboard.current-vendor-id' }));
+      else setCurrentVendorId('sporjinal');
+      fireEvent.click(old);
+    });
+    expect(applyPaidCorrectionMock).not.toHaveBeenCalled();
+    await select('sporjinal'); const fresh = await reason('Vendor B exact evidence'); await userEvent.click(fresh);
+    await waitFor(() => expect(applyPaidCorrectionMock).toHaveBeenCalledExactlyOnceWith('review-sporjinal', { previewFingerprint: 'fp-review-sporjinal', reason: 'Vendor B exact evidence' }));
+  });
+  it('clears prepared reason/confirmation through A-B-A rather than reviving an old target', async () => {
+    await financial(); renderPage(); const old = await reason(); await select('sporjinal'); await select('yalispor');
+    fireEvent.click(old); expect(applyPaidCorrectionMock).not.toHaveBeenCalled();
+    const area = screen.getByLabelText('Selected Vendor refund working area');
+    await waitFor(() => expect(within(area).getByRole('textbox', { name: 'Required Admin reason' })).toHaveValue(''));
+  });
+  it('rejects delayed A adjustment/review reads after B verification', async () => {
+    await select('yalispor'); const old = deferred<RefundAdjustmentsListResponse>();
+    listRefundAdjustmentsMock.mockImplementation(input => input.vendorId === 'yalispor' ? old.promise : Promise.resolve(response([makeAdjustment({ vendorId: 'sporjinal', references: { orderLabel: 'Only B', refundLabel: 'B', originalSettlementLabel: null, originalCommissionInvoiceLabel: null } })])));
+    renderPage(); await select('sporjinal'); await screen.findAllByText('Only B');
+    await act(async () => old.resolve(response([makeAdjustment({ references: { orderLabel: 'OLD A', refundLabel: 'A', originalSettlementLabel: null, originalCommissionInvoiceLabel: null } })])));
+    expect(screen.queryByText('OLD A')).not.toBeInTheDocument();
+  });
+  it.each(['detail', 'preview'] as const)('rejects delayed A %s after B becomes current', async kind => {
+    await financial(); const oldDetail = deferred<{ok: true; review: TerminalRefundReviewDetail}>(), oldPreview = deferred<{ok:true; writesPerformed:false; preview:AdminFinancialCorrectionPreview}>();
+    if (kind === 'detail') getAdminRefundReviewMock.mockImplementation(id => id === 'review-yalispor' ? oldDetail.promise : Promise.resolve({ok:true,review:makeTerminalDetail({id,economicVendorId:'sporjinal',status:'RESOLVED',resolutionOutcome:'CORRECTION_REQUIRED'})}));
+    else getAdminFinancialCorrectionPreviewMock.mockImplementation(id => id === 'review-yalispor' ? oldPreview.promise : Promise.resolve({ok:true,writesPerformed:false,preview:makeCorrectionPreview({reviewId:id,vendorId:'sporjinal',previewFingerprint:'fp-review-sporjinal'})}));
+    renderPage(); await select('sporjinal'); await reason();
+    await act(async () => { oldDetail.resolve({ok:true,review:makeTerminalDetail({id:'review-yalispor'})}); oldPreview.resolve({ok:true,writesPerformed:false,preview:makeCorrectionPreview({reviewId:'review-yalispor',previewFingerprint:'OLD'})}); });
+    await userEvent.click(screen.getByRole('button', {name:'Approve & Apply Correction',exact:true}));
+    await waitFor(() => expect(applyPaidCorrectionMock).toHaveBeenCalledWith('review-sporjinal', expect.objectContaining({previewFingerprint:'fp-review-sporjinal'})));
+  });
+  it('does not present a submitted A failure under B or repeat the operation', async () => {
+    await financial(); let reject!: (error: Error) => void; applyPaidCorrectionMock.mockReturnValue(new Promise((_resolve,no) => {reject=no;}));
+    renderPage(); await userEvent.click(await reason()); await select('sporjinal'); await reason('B ready');
+    await act(async () => reject(new Error('OLD A mutation failure')));
+    expect(screen.queryByText('OLD A mutation failure')).not.toBeInTheDocument(); expect(applyPaidCorrectionMock).toHaveBeenCalledTimes(1);
+  });
+  it('rejects a Correction preview that contradicts the exact stored accepted snapshot', async () => {
+    await financial(); getAdminFinancialCorrectionPreviewMock.mockResolvedValue({ok:true,writesPerformed:false,preview:makeCorrectionPreview({reviewId:'review-yalispor',acceptedEvidence:{id:'foreign-snapshot',hash:'foreign',version:1,normalizationVersion:1}})});
+    renderPage(); await screen.findByText(/Correction preview ownership mismatch/); expect(applyPaidCorrectionMock).not.toHaveBeenCalled();
+  });
+  it('prevents duplicate ordinary Correction submission while the exact request is pending', async () => {
+    await financial(); const pending = deferred<{ok:true;application:PaidFinancialCorrectionApplication}>(); applyPaidCorrectionMock.mockReturnValue(pending.promise);
+    renderPage(); const button = await reason(); act(() => {fireEvent.click(button);fireEvent.click(button);});
+    expect(applyPaidCorrectionMock).toHaveBeenCalledTimes(1); await act(async () => pending.resolve({ok:true,application:{...appliedPaidCorrection,reviewId:'review-yalispor'}}));
+  });
+  it('does not present a submitted A success or refresh its history under B', async () => {
+    await financial(); const pending = deferred<{ok:true;application:PaidFinancialCorrectionApplication}>(); applyPaidCorrectionMock.mockReturnValue(pending.promise);
+    renderPage(); await userEvent.click(await reason()); await select('sporjinal'); await reason(); const calls = getPaidCorrectionStateMock.mock.calls.length;
+    await act(async () => pending.resolve({ok:true,application:{...appliedPaidCorrection,reviewId:'review-yalispor'}}));
+    expect(getPaidCorrectionStateMock).toHaveBeenCalledTimes(calls); expect(applyPaidCorrectionMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('correction-1')).not.toBeInTheDocument();
+  });
+  it('rejects a delayed selected legacy detail after another Vendor is verified', async () => {
+    await select('yalispor'); const old = deferred<{ok:true;review:LegacyRefundReviewDetail}>();
+    listAdminRefundReviewsMock.mockImplementation(async input => reviewResponse({legacyCandidates:{error:null,count:1,limit:25,offset:0,items:[makeLegacyReview({id:'legacy-'+input.vendorId,observedVendorId:input.vendorId!,sourceShopifyRefundId:'refund-'+input.vendorId})]}}));
+    getAdminLegacyRefundReviewMock.mockImplementation(id=>id==='legacy-yalispor'?old.promise:Promise.resolve({ok:true,review:makeLegacyDetail({id,observedVendorId:'sporjinal',sourceShopifyRefundId:'refund-sporjinal'})}));
+    renderPage(); await select('sporjinal'); await screen.findAllByText('refund-sporjinal');
+    await act(async()=>old.resolve({ok:true,review:makeLegacyDetail({id:'legacy-yalispor',sourceShopifyRefundId:'OLD LEGACY DETAIL'})}));
+    expect(screen.queryByText('OLD LEGACY DETAIL')).not.toBeInTheDocument();
+  });
+  it('keeps global lifecycle action results separate after selecting another exact inspection record', async () => {
+    globalNull(); const foreign = makeLegacyReview({id:'known-legacy',observedVendorId:'known-vendor',vendorName:'Known Vendor'});
+    listAdminRefundReviewsMock.mockResolvedValue(reviewResponse({legacyCandidates:{error:null,count:2,limit:25,offset:0,items:[nullRow(),foreign]}}));
+    getAdminLegacyRefundReviewMock.mockImplementation(async id=>({ok:true,review:id==='unassigned-review'?nullDetail():makeLegacyDetail({...foreign})}));
+    let reject!: (error:Error)=>void; acknowledgeAdminLegacyRefundReviewMock.mockReturnValue(new Promise((_yes,no)=>{reject=no;}));
+    renderPage(); const area=await inspection(); await userEvent.click(await within(area).findByRole('button',{name:'Acknowledge'}));
+    const row=within(area).getAllByRole('button').find(button=>button.classList.contains('op-table-row')&&button.textContent?.includes('Known Vendor'))!;
+    await userEvent.click(row); await within(area).findByText(/select that Vendor manually/); await act(async()=>reject(new Error('OLD NULL ACTION ERROR')));
+    expect(within(area).queryByText('OLD NULL ACTION ERROR')).not.toBeInTheDocument(); expect(acknowledgeAdminLegacyRefundReviewMock).toHaveBeenCalledTimes(1);
+  });
+  it('actual frontend wrappers keep explicit list/Sync scope and omit incidental Vendor on exact legacy Admin contracts', async () => {
+    await select('yalispor');
+    const api = await vi.importActual<typeof import('../features/finance/refundAdjustmentsApi')>('../features/finance/refundAdjustmentsApi');
+    const {setCsrfToken,clearCsrfToken}=await import('../lib/api-client'); setCsrfToken('synthetic-csrf');
+    const calls:Array<{url:string;init:RequestInit}> = [];
+    vi.stubGlobal('fetch',vi.fn(async (input:RequestInfo|URL,init:RequestInit={})=>{
+      calls.push({url:String(input),init});
+      const url=String(input); const payload=url.includes('/legacy-refund-reviews/')?{ok:true,review:nullDetail()}:url.includes('/refund-reviews')?reviewResponse():response();
+      return new Response(JSON.stringify(payload),{status:200,headers:{'Content-Type':'application/json'}});
+    }));
+    try {
+      await api.listRefundAdjustments({vendorId:'yalispor'});
+      await api.listAdminRefundReviews({vendorId:'yalispor'});
+      await api.listAdminRefundReviews({vendorId:null,legacyOffset:25});
+      await api.getAdminLegacyRefundReview('unassigned-review');
+      const freshness={expectedStatus:'ACTIVE' as const,expectedUpdatedAt:'2026-07-04T00:00:00Z',expectedOccurrenceCount:1,note:null};
+      await api.acknowledgeAdminLegacyRefundReview('unassigned-review',freshness);
+      await api.resolveAdminLegacyRefundReview('unassigned-review',{...freshness,expectedStatus:'ACKNOWLEDGED',resolutionOutcome:'INSUFFICIENT_EVIDENCE'});
+      await api.reopenAdminLegacyRefundReview('unassigned-review',{...freshness,expectedStatus:'RESOLVED'});
+      await api.syncLegacyRefundReviews('yalispor');
+      expect(calls).toHaveLength(8);
+      expect(calls[0].url).toContain('vendorId=yalispor');expect(calls[1].url).toContain('vendorId=yalispor');expect(calls[2].url).not.toContain('vendorId=');
+      for(const call of calls.slice(1,7))expect(new Headers(call.init.headers).has('X-Vendor-Id')).toBe(false);
+      expect(JSON.parse(String(calls[4].init.body))).toEqual(freshness);
+      expect(JSON.parse(String(calls[7].init.body))).toEqual({vendorId:'yalispor'});
+    } finally {vi.unstubAllGlobals();clearCsrfToken();}
+  });
+
+  it('invalidates an old reason when the backend refresh changes the exact preview fingerprint', async () => {
+    await financial(); let calls = 0;
+    getAdminFinancialCorrectionPreviewMock.mockImplementation(async id => ({ok:true,writesPerformed:false,preview:makeCorrectionPreview({reviewId:id,previewFingerprint:++calls===1?'fp-old':'fp-new'})}));
+    applyPaidCorrectionMock.mockRejectedValueOnce(new Error('STALE_PREVIEW'));
+    renderPage(); await userEvent.click(await reason('Old approved reason'));
+    await waitFor(()=>expect(getAdminFinancialCorrectionPreviewMock.mock.calls.length).toBeGreaterThan(1));
+    const area=screen.getByLabelText('Selected Vendor refund working area');
+    await waitFor(()=>expect(within(area).getByRole('textbox',{name:'Required Admin reason'})).toHaveValue(''));
+    expect(within(area).getByRole('button',{name:'Approve & Apply Correction',exact:true})).toBeDisabled(); expect(applyPaidCorrectionMock).toHaveBeenCalledTimes(1);
+  });
+
+});
+it('R03B working Adjustment navigation finds older sources without changing review or Sync authority',async()=>{
+ listRefundAdjustmentsMock.mockResolvedValue(response(Array.from({length:251},(_,i)=>makeAdjustment({id:'r03-adjustment-'+i,vendorId:'yalispor',references:{orderLabel:'Order #'+(9000+i),refundLabel:'Refund #'+i,originalSettlementLabel:null,originalCommissionInvoiceLabel:null}}))));renderPage();const area=screen.getByRole('region',{name:'Selected Vendor refund working area'});await waitFor(()=>expect(within(area).getByText(/251 matching \/ 251 authorized/)).toBeVisible());fireEvent.change(within(area).getByPlaceholderText('Vendor, order, refund'),{target:{value:'9250'}});await within(area).findAllByText('Order #9250');await waitFor(()=>expect(within(area).getByText(/1 matching \/ 251 authorized/)).toBeVisible());expect(syncLegacyRefundReviewsMock).not.toHaveBeenCalled();
 });

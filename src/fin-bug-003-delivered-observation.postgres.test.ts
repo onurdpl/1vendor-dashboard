@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -20,7 +21,7 @@ describeWithPostgres('FIN-BUG-003 Phase 3 delivered observation on isolated Post
     process.env.DATABASE_URL = databaseUrl;
     ({ recordVerifiedDeliveredObservation: record } = await import('../backend/src/modules/shipping/allocation-delivered-observation.service.js'));
     ({ refreshKargonomiShipmentProviderData: refreshKargonomi } = await import('../backend/src/modules/shipping/shipping-execution.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
   });
 

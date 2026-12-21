@@ -1,3 +1,4 @@
+import {assertHistoryResponse,type RefundHistoryPage,type HistoryReadQuery} from '../../lib/api/contracts';
 import { apiClient } from '../../lib/api-client';
 
 export type RefundAdjustmentStatus = 'pending' | 'partially_applied' | 'applied' | 'blocked' | 'cancelled';
@@ -186,7 +187,7 @@ export function listAdminRefundReviews(input: {
   if (input.legacyResolutionOutcome) params.set('legacyResolutionOutcome', input.legacyResolutionOutcome);
   if (input.legacyAttribution) params.set('legacyAttribution', input.legacyAttribution);
   if (input.legacyArtifactType) params.set('legacyArtifactType', input.legacyArtifactType);
-  return apiClient.get<AdminRefundReviewsResponse>(`/admin/finance/refund-reviews?${params}`, { signal: input.signal });
+  return apiClient.get<AdminRefundReviewsResponse>(`/admin/finance/refund-reviews?${params}`, { signal: input.signal, skipVendorContext: true });
 }
 
 export function getAdminRefundReview(reviewId: string, signal?: AbortSignal) {
@@ -547,7 +548,7 @@ export function syncLegacyRefundReviews(vendorId?: string | null) {
 export function getAdminLegacyRefundReview(reviewId: string, signal?: AbortSignal) {
   return apiClient.get<{ ok: true; review: LegacyRefundReviewDetail }>(
     `/admin/finance/legacy-refund-reviews/${encodeURIComponent(reviewId)}`,
-    { signal },
+    { signal, skipVendorContext: true },
   );
 }
 
@@ -562,9 +563,13 @@ function postLegacyReviewAction(reviewId: string, action: 'acknowledge' | 'resol
   return apiClient.post<{ ok: true; review: LegacyRefundReviewDetail }>(
     `/admin/finance/legacy-refund-reviews/${encodeURIComponent(reviewId)}/${action}`,
     input,
+    { skipVendorContext: true },
   );
 }
 
 export function acknowledgeAdminLegacyRefundReview(reviewId: string, input: LegacyReviewActionInput) { return postLegacyReviewAction(reviewId, 'acknowledge', input); }
 export function resolveAdminLegacyRefundReview(reviewId: string, input: LegacyReviewActionInput & { resolutionOutcome: LegacyRefundReviewResolutionOutcome }) { return postLegacyReviewAction(reviewId, 'resolve', input); }
 export function reopenAdminLegacyRefundReview(reviewId: string, input: LegacyReviewActionInput) { return postLegacyReviewAction(reviewId, 'reopen', input); }
+
+export async function listRefundAdjustmentHistory(input:{vendorId:string;query:HistoryReadQuery;signal?:AbortSignal}){const query={...input.query,pagination:'keyset',vendorId:input.vendorId};const data=await apiClient.get<RefundHistoryPage>('/admin/finance/refund-adjustments?'+new URLSearchParams(query),{signal:input.signal});assertHistoryResponse(data,input.vendorId,'ADMIN',query,data.records.length);if(new Set(data.records.map(r=>r.id)).size!==data.records.length)throw Error('Duplicate history identity.');if(data.records.some(r=>r.vendorId!==input.vendorId))throw Error('Adjustment history row scope mismatch.');return data;}
+export async function getRefundAdjustmentHistoryDetail(vendorId:string,id:string,signal?:AbortSignal){const data=await apiClient.get<{adjustment:RefundAdjustmentRecord}>('/admin/finance/refund-adjustments/'+encodeURIComponent(id),{signal});if(data.adjustment.id!==id||data.adjustment.vendorId!==vendorId)throw Error('Adjustment detail scope mismatch.');return data.adjustment;}

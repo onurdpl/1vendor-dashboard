@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { evaluateSaleSettlementDelay } from '../backend/src/modules/finance/settlement-delay-eligibility.service.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
@@ -25,7 +26,7 @@ describeWithPostgres('Sopyo cargo polling and local projection on isolated Postg
     ({ pollSopyoCargo: poll } = await import('../backend/src/modules/vendor-integration/sopyo-cargo-poll.service.js'));
     ({ saveOrReplaceSopyoCredential: saveCredential } = await import('../backend/src/modules/vendor-integration/sopyo-credential.service.js'));
     ({ recordVerifiedDeliveredObservation: recordDelivery } = await import('../backend/src/modules/shipping/allocation-delivered-observation.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
   });
 

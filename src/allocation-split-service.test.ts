@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+vi.mock('../backend/src/modules/finance/financial-vendor-coordination.service.js',()=>({coordinateAllocationFinancialVendors:vi.fn(async()=>{})}));
 import {
   __allocationSplitServiceTesting,
   AllocationSplitValidationError,
@@ -265,6 +266,7 @@ function createSplitDb(sourceOverrides: Record<string, unknown> = {}) {
       },
     },
     financeEvent: {
+      findMany: async ({where}:any)=>state.financeEvents.filter((row:any)=>row.financeLedgerEntryId===where.financeLedgerEntryId&&row.eventType===where.eventType),
       createMany: async ({ data }: any) => {
         state.financeEvents.push(...data);
         return { count: data.length };

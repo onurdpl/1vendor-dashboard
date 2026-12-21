@@ -37,7 +37,7 @@ import { useAppReadiness, type AppReadinessState } from '../lib/appReadiness';
 import { getCurrentVendorContext, isVendorContextRestricted, RESTRICTED_ACTION_MESSAGE } from '../lib/auth';
 import { getPageReadinessState } from '../lib/pageReadiness';
 import { listReturns } from '../features/returns/api';
-import { getFinanceDashboard } from '../features/finance/api';
+import { getOrderFinanceRecords } from '../features/finance/api';
 import { escalateVendorSupportTicket, listAdminSupportTickets, listVendorSupportTickets, type SupportTicket } from '../features/support/api';
 import { OperationalLinkCards, OperationalTimeline } from '../components/OperationalTimeline';
 import { AdminCollaborationNotes } from '../components/AdminCollaborationNotes';
@@ -1485,14 +1485,13 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
       placeholderData: () => undefined,
     },
   );
-  const { data: relatedFinanceData } = useQueryResource(
-    queryKeys.finance.summary(currentVendor.vendorId),
-    ({ signal }) => getFinanceDashboard({ vendorId: currentVendor.vendorId, signal }),
-    {
-      enabled: authContextReady && Boolean(order),
-      placeholderData: () => undefined,
-    },
+  const relatedFinanceQuery = useQueryResource(
+    ['finance', 'order-records', currentVendor.vendorId, isAdmin ? 'admin' : 'vendor', order?.id ?? '', order?.sourceShopifyOrderId ?? ''],
+    ({ signal }) => getOrderFinanceRecords({ vendorId: currentVendor.vendorId,
+      sourceShopifyOrderId: order!.sourceShopifyOrderId, audience: isAdmin ? 'admin' : 'vendor', signal }),
+    { enabled: authContextReady && Boolean(order?.sourceShopifyOrderId), placeholderData: () => undefined },
   );
+  const relatedFinanceData = relatedFinanceQuery.data?.vendorId === currentVendor.vendorId ? relatedFinanceQuery.data : undefined;
   const { data: relatedSupportTicketsData } = useQueryResource(
     isAdmin ? queryKeys.admin.support.tickets() : queryKeys.support.tickets(currentVendor.vendorId),
     ({ signal }) => (isAdmin ? listAdminSupportTickets({ signal }) : listVendorSupportTickets({ signal })),
@@ -3138,15 +3137,8 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
       ),
     [order?.id, order?.sourceShopifyOrderId, order?.sourceShopifyOrderNumber, relatedReturnsData],
   );
-  const relatedFinanceRecords = useMemo(
-    () =>
-      (relatedFinanceData?.transactions ?? []).filter(
-        (record) =>
-          sameOperationalOrderNumber(record.shopifyOrderNumber, order?.sourceShopifyOrderNumber) ||
-          sameShopifyIdentifier(record.shopifyOrderId, order?.sourceShopifyOrderId),
-      ),
-    [order?.sourceShopifyOrderId, order?.sourceShopifyOrderNumber, relatedFinanceData?.transactions],
-  );
+  // The server's exact persisted Order reference supplies membership; displayed numbers are labels.
+  const relatedFinanceRecords = relatedFinanceData?.records ?? [];
   const relatedSupportTickets = useMemo(
     () =>
       dedupeSupportTickets(
@@ -6864,6 +6856,9 @@ function OrderDetailContent({ appReadiness }: { appReadiness: AppReadinessState 
                 tone={orderSettlementGuidance.tone}
               />
             )}
+            {relatedFinanceQuery.isError ? <SectionErrorRetry title="Related finance unavailable"
+              description="The complete related finance records could not be loaded."
+              onRetry={() => void relatedFinanceQuery.refetch()} /> : null}
             {settlementSummaryRows.length ? (
             <div className={`order-financial-impact-grid order-finance-preview-grid${isActiveVendorBlockedOrder ? ' order-finance-preview-held' : ''}`} aria-label="Settlement summary values">
               {settlementSummaryRows.map((row) => (

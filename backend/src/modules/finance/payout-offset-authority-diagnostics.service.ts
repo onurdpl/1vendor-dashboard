@@ -11,6 +11,8 @@ export type PayoutOffsetSourceDiagnostic = {
   verifiedAt: string | null;
   originalAmountMinor: number;
   appliedAmountMinor: number | null;
+  /** Opt-in observation only; absent from all existing writer-facing results. */
+  knownAttributableAppliedMinor?: number;
   remainingAmountMinor: number | null;
   activeReservationMinor: number;
   unreservedAmountMinor: number | null;
@@ -50,10 +52,19 @@ export async function reconcilePayoutOffsetAuthority(input: {
   });
 }
 
-/** The writer calls this only after taking the vendor lock in a Serializable transaction. */
+/** Read-only snapshot reconciliation. This function grants no mutation authority.
+ * Writer contract (01B3.2.1): same owning transaction coordinates economic Vendor
+ * through coordinateFinancialVendor BEFORE authority decisions, retains applicable
+ * exact source locks, and revalidates Vendor/currency/selected lines. All relevant
+ * source publishers join that Vendor protocol. RC obtains current statements under
+ * the held fence; S/RR must reject a stale snapshot through the physical version.
+ * Conditional source/claim writes, exact attribution and conservation remain
+ * mandatory. No nested independent writer or use of public RR result as a grant.
+ * Standalone read-only diagnostics intentionally use RR without a write fence.
+ */
 export async function reconcilePayoutOffsetAuthorityInTransaction(
   tx: Prisma.TransactionClient,
-  input: { vendorId: string; currency: string },
+  input: { vendorId: string; currency: string; includeKnownAttribution?: boolean },
 ): Promise<PayoutOffsetAuthorityDiagnostics> {
     const [adjustments, debtEvents, aggregateOffsets, ambiguousDebtChanges, claims] = await Promise.all([
       tx.settlementRefundAdjustment.findMany({
@@ -247,6 +258,7 @@ export async function reconcilePayoutOffsetAuthorityInTransaction(
         refundFinanceLedgerEntryId: event.financeLedgerEntryId,
         vendorId: event.vendorId, currency: event.currency, verifiedAt,
         originalAmountMinor: -event.amountMinor,
+        ...(input.includeKnownAttribution ? { knownAttributableAppliedMinor: attributedMinor } : {}),
         appliedAmountMinor: reasons.length === 0 ? finalizedMinor : null,
         remainingAmountMinor: reasons.length === 0 ? remainingMinor : null,
         activeReservationMinor, unreservedAmountMinor,

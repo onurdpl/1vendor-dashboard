@@ -1,3 +1,5 @@
+import {captureSaleQuantityEvidence,readSaleQuantityEvidence,sameQuantityMembership,quantityMetadata} from '../finance/sale-quantity-evidence.service.js';
+import { coordinateAllocationFinancialVendors } from '../finance/financial-vendor-coordination.service.js';
 import {
   AllocationStatus,
   CancellationReason,
@@ -359,6 +361,8 @@ async function createSplitSaleLedger(input: {
   sourceAllocationId: string;
   ledgerRole: 'remaining_source' | 'child_blocked';
   movedLineIds: string[];
+  quantityRows: Array<{id:string;shopifyLineItemId:string;quantity:number;shopifyOrderLineItem?:{shopifyOrderId:string}}>;
+  quantityContradiction: boolean;
 }) {
   const amountString = toAmountString(input.amount);
   const ledger = await input.tx.financeLedgerEntry.create({
@@ -423,6 +427,7 @@ async function createSplitSaleLedger(input: {
     [
       {
         ...baseEvent,
+        metadataJson:{...baseEvent.metadataJson,...quantityMetadata(input.quantityContradiction?null:captureSaleQuantityEvidence({financeLedgerEntryId:input.ledgerId,economicVendorId:input.allocation.assignedVendorId,localOrderId:input.allocation.order.id,sourceShopifyOrderId:input.allocation.order.sourceShopifyOrderId,vendorAllocationId:input.allocation.id,currency:baseEvent.currency,frozenGrossMinor:String(grossMinor)},input.ledgerRole==='remaining_source'?'SPLIT_REMAINING':'SPLIT_CHILD',input.quantityRows,{predecessorLedgerId:input.sourceLedger.id,splitEventId:input.splitEventId}))},
         eventType: FinanceEventType.SALE_RECORDED,
         amountMinor: grossMinor,
         idempotencyKey: `${input.ledgerId}:SALE_RECORDED`,
@@ -466,6 +471,12 @@ export async function splitAllocationForLineItemReject(
   const selectedInputLineIds = (input.selectedVendorAllocationLineItemIds ?? []).map(normalizeText).filter(Boolean);
 
   const run = async (tx: Prisma.TransactionClient): Promise<AllocationSplitServiceResult> => {
+    await assertAllocationActionable(tx, vendorAllocationId);
+    const provisional = await tx.vendorAllocation.findUnique({where:{id:vendorAllocationId},select:{assignedVendorId:true}});
+    await coordinateAllocationFinancialVendors(tx,[vendorAllocationId],provisional ? [provisional.assignedVendorId] : []);
+    if (provisional && (await tx.vendorAllocation.findUnique({where:{id:vendorAllocationId},select:{assignedVendorId:true}}))?.assignedVendorId !== provisional.assignedVendorId) {
+      throw new AllocationSplitValidationError('allocation_changed','Economic ownership changed before split.',409);
+    }
     const sourceForId = await loadSourceAllocationForWrite(tx, vendorAllocationId);
     if (!sourceForId) {
       throw new AllocationSplitValidationError('allocation_missing', 'Vendor allocation could not be found.', 404);
@@ -542,7 +553,6 @@ export async function splitAllocationForLineItemReject(
       childLedgerId,
     });
 
-    await assertAllocationActionable(tx, vendorAllocationId);
 
     const planner = await planAllocationSplitForLineItemReject({
       vendorAllocationId,
@@ -656,6 +666,8 @@ export async function splitAllocationForLineItemReject(
       throw new AllocationSplitValidationError('source_remaining_lines_invalid', 'Source allocation must retain remaining line items after split.');
     }
 
+    const sourceQuantity=await readSaleQuantityEvidence(tx,{financeLedgerEntryId:sourceLedger.id,economicVendorId:sourceLedger.vendorId,localOrderId:freshSource.order.id,sourceShopifyOrderId:freshSource.order.sourceShopifyOrderId,vendorAllocationId:freshSource.id,currency:freshSource.order.currency??'TRY',frozenGrossMinor:String(toMinorUnits(sourceLedger.amount))});
+    const quantityContradiction=sourceQuantity.present&&(!sourceQuantity.evidence||!sameQuantityMembership(sourceQuantity.evidence,freshSource.lineItems));
     const remainingLedger = await createSplitSaleLedger({
       tx,
       ledgerId: remainingLedgerId,
@@ -674,6 +686,7 @@ export async function splitAllocationForLineItemReject(
       sourceAllocationId: freshSource.id,
       ledgerRole: 'remaining_source',
       movedLineIds: selectedLineIds,
+      quantityRows:freshSource.lineItems.filter(row=>remainingLineIds.includes(row.id)),quantityContradiction,
     });
     const childLedger = await createSplitSaleLedger({
       tx,
@@ -693,6 +706,7 @@ export async function splitAllocationForLineItemReject(
       sourceAllocationId: freshSource.id,
       ledgerRole: 'child_blocked',
       movedLineIds: selectedLineIds,
+      quantityRows:freshSource.lineItems.filter(row=>selectedLineIds.includes(row.id)),quantityContradiction,
     });
 
     await tx.financeLedgerEntry.update({

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../backend/src/modules/finance/financial-vendor-coordination.service.js',()=>({coordinateAllocationFinancialVendors:vi.fn(async()=>{})}));
 
 const prismaMock = vi.hoisted(() => ({
   $transaction: vi.fn(),
@@ -491,6 +492,8 @@ describe('customer cancellation request persistence and hold foundation', () => 
       },
     });
   });
+
+  beforeEach(()=>{prismaMock.customerCancellationRequestItem.findMany.mockResolvedValue([{vendorAllocationId:'allocation-a'},{vendorAllocationId:'allocation-b'}]);});
 
   it('transitions only a pending item to approved-for-refund under the canonical order lock', async () => {
     prismaMock.customerCancellationRequestItem.findUnique

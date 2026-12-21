@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const prismaMock = vi.hoisted(() => ({
   $transaction: vi.fn(),
   $queryRaw: vi.fn(),
+  $executeRaw: vi.fn(),
+  financeEvent: {findMany: vi.fn(async()=>[])},
   financeLedgerEntry: {
     findMany: vi.fn(),
     findUnique: vi.fn(),
@@ -55,6 +57,7 @@ const prismaMock = vi.hoisted(() => ({
     create: vi.fn(),
   },
   payoutOffsetClaim: {
+    groupBy: vi.fn(),
     count: vi.fn(),
     findMany: vi.fn(),
   },
@@ -64,6 +67,17 @@ const prismaMock = vi.hoisted(() => ({
   financeIntegrityAlert: {
     findMany: vi.fn(),
   },
+}));
+
+// Historical-only unit fixture: no target calculation/application rows exist.
+// Real target ownership and compatibility guards are verified in PostgreSQL.
+vi.mock('../backend/src/modules/finance/settlement-monetary-application.service.js', async original => ({
+  ...await original<typeof import('../backend/src/modules/finance/settlement-monetary-application.service.js')>(),
+  assertHistoricalMonetaryPreparation: async()=>{},
+  readMonetaryCalculation: async()=>null,
+  validateSettlementMonetaryApplications: async()=>null,
+  finalizeSettlementMonetaryApplications: async()=>{},
+  releaseSettlementMonetaryApplications: async()=>{},
 }));
 
 vi.mock('../backend/src/db/prisma.js', () => ({
@@ -332,6 +346,8 @@ describe('settlement approval foundation', () => {
   beforeEach(() => {
     prismaMock.$transaction.mockReset();
     prismaMock.$transaction.mockImplementation(async (callback: (tx: typeof prismaMock) => unknown) => callback(prismaMock));
+    prismaMock.$executeRaw.mockReset();
+    prismaMock.$executeRaw.mockResolvedValue(1);
     prismaMock.$queryRaw.mockReset();
     prismaMock.$queryRaw.mockResolvedValue([]);
     prismaMock.financeLedgerEntry.findMany.mockReset();
@@ -378,6 +394,8 @@ describe('settlement approval foundation', () => {
     prismaMock.settlementRefundAdjustmentEvent.create.mockReset();
     prismaMock.vendorBillingProfile.findUnique.mockReset();
     prismaMock.payoutBatch.create.mockReset();
+    prismaMock.payoutOffsetClaim.groupBy.mockReset();
+    prismaMock.payoutOffsetClaim.groupBy.mockResolvedValue([]);
     prismaMock.payoutOffsetClaim.count.mockReset();
     prismaMock.payoutOffsetClaim.count.mockResolvedValue(0);
     prismaMock.payoutOffsetClaim.findMany.mockReset();
@@ -2045,6 +2063,12 @@ describe('settlement approval foundation', () => {
         reason: 'Refund after invoiced settlement requires future settlement adjustment.',
       },
     ]);
+    // C3 performs a separate current-authority read after the asserted application write.
+    const previewSources = await prismaMock.settlementRefundAdjustment.findMany();
+    prismaMock.settlementRefundAdjustment.findMany.mockImplementation(async (args) =>
+      args?.select?.originalAmountMinor && Object.keys(args.select).length === 4
+        ? [{ id: 'adjustment-1', originalAmountMinor: 40000, appliedAmountMinor: 40000, remainingAmountMinor: 0 }]
+        : previewSources);
     prismaMock.settlementApprovalLine.count.mockResolvedValue(0);
     prismaMock.vendorBillingProfile.findUnique.mockResolvedValue(buildBillingProfile());
     prismaMock.settlementApproval.create.mockImplementation(async ({ data }) => ({
@@ -2212,6 +2236,12 @@ describe('settlement approval foundation', () => {
         reason: 'Refund after approved settlement requires future settlement adjustment.',
       },
     ]);
+    // C3 performs a separate current-authority read after the asserted application write.
+    const previewSources = await prismaMock.settlementRefundAdjustment.findMany();
+    prismaMock.settlementRefundAdjustment.findMany.mockImplementation(async (args) =>
+      args?.select?.originalAmountMinor && Object.keys(args.select).length === 4
+        ? [{ id: 'adjustment-1', originalAmountMinor: 10000, appliedAmountMinor: 8800, remainingAmountMinor: 1200 }]
+        : previewSources);
     prismaMock.settlementApprovalLine.count.mockResolvedValue(0);
     prismaMock.vendorBillingProfile.findUnique.mockResolvedValue(buildBillingProfile());
     prismaMock.settlementRefundAdjustmentApplication.create.mockResolvedValueOnce({

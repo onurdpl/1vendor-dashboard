@@ -7,6 +7,7 @@ const prismaMock = vi.hoisted(() => ({
     findUnique: vi.fn(),
     update: vi.fn(),
   },
+  vendorBillingProfile: {findUnique:vi.fn()},
   vendorShippingConfig: { findUnique: vi.fn() },
   vendorIntegrationClient: { findFirst: vi.fn() },
   $queryRaw: vi.fn(),
@@ -62,6 +63,7 @@ function statusAudit(reason: string | null, overrides: Record<string, unknown> =
 describe('vendor status service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.vendorBillingProfile.findUnique.mockResolvedValue({iban:'AT611904300234573201'});
     prismaMock.vendorProfileAuditLog.createMany.mockResolvedValue({ count: 0 });
     prismaMock.vendorProfileAuditLog.findFirst.mockResolvedValue(null);
     prismaMock.vendor.findUnique.mockResolvedValue(vendorRecord('active'));

@@ -462,3 +462,157 @@ This document does not:
 - integrate accounting providers
 - change Shopify, return, refund, fulfillment, or shipping provider behavior
 - decide seller-of-record or tax policy
+
+
+## 01B3.2 owner-approved target contract — 2026-12-09
+
+**Approved target, not operationally activated.** K01–K04 below are local descriptive labels from the owner's authorization, not new permanent FIN-DESIGN identifiers. Earlier sections describe historical implementation or prior design phases; these decisions define the future activation contract without converting existing records.
+
+### K01 — Financial consumption finalization
+
+DRAFT selects and provisionally reserves eligible monetary sources. APPROVED finalizes financial application; approved amounts and exact source attribution remain immutable. Payout allocates and executes approved payable authority. Cancelling a payout must not reopen an approved monetary application. Financial calculation closure and payment completion remain separate. EFT and Mark Paid remain manual. Existing controlled Settlement cancellation/reversal remains; no unrestricted cancellation right is introduced.
+
+### K02 — Cutoff and carry-forward
+
+Keep existing cutoffs and Controlled Replacement lineage. Record accepted facts promptly, preserving original dates and acceptance times. Eligible adjustments accepted within the applicable cutoff can participate subject to existing source eligibility and DRAFT revalidation. Those after cutoff, and ordinary monetary differences arising after APPROVED, enter a subsequent eligible Settlement. Never silently rewrite frozen DRAFT/APPROVED amounts. Invalid authority and safety holds remain actionable after cutoff. Exact manual/scheduled scope assignment and invalidated-DRAFT handling require a defined activation contract; this approval does not invent a timestamp or silently rebuild a DRAFT.
+
+### K03 — Partial consumption and residual obligation
+
+Eligible negative sources can be consumed partially up to available eligible capacity, with exact remainder carried to later eligible Settlements. No negative bank payment and no fictitious EFT for zero-payable completion. No future capacity means an outstanding obligation remains. External collection, write-off and a new negative-Settlement representation are not authorized. Existing whole-source Correction consumers have not yet been converted.
+
+### K04 — Monetary difference versus integrity exception
+
+Ordinary verified post-approval monetary adjustments carry forward without recalculating already approved payout amounts solely for that difference. Return/Cancellation Holds, source identity, duplicate prevention, Vendor/currency validation and integrity checks remain mandatory. Invalid/duplicate authority is not made payable by Approval. Missing/conflicting evidence or destination problems retain safety controls. Uncertain EFT requires reconciliation; confirmed completed EFT is immutable. No universal integrity-exception cancellation mechanism is implied. Existing controlled reconciliation, cancellation and Replacement contracts remain until compatibility is explicitly established.
+
+### Historical FIN-DESIGN-007 and activation boundary
+
+Historical Scenario A preserves a selected400.00 payout when a genuinely separate later Correction liability17.60 arises. Historical Scenario B permits conditional cancellation/correction for the same included authority under the existing contract, including explicit no-EFT evidence where required. Preserve both historical decisions and their tests. The newly approved target routes ordinary monetary differences in both scenarios to subsequent eligible Settlement accounting after financial closure. It is not yet executable policy. No ordinary-refund timing ambiguity is retrospectively resolved by the earlier narrow Scenario A approval. The selected400.00 versus later-approved88.00 rule remains unchanged.
+
+Activation requires an explicit compatible source-application representation, provisional-to-approved finalization, exact residual attribution, historical source ownership/versioning and safe handling of in-flight DRAFT/APPROVED/RESERVED/FINALIZED/PAID records. No schema, monetary routing, R1 removal, data conversion or activation is implemented by01B3.2.
+
+### Future Admin and Vendor Finance Workspace
+
+Required read models distinguish pending maturity, eligible/unapproved authority, approved/unpaid, payment preparation, held authority, positive/negative pending adjustments, outstanding debt, completed bank payments and noncash completion. Show original and consuming Settlement identities, payment/invoice references and audit history. Overlapping amounts must not be added as independent balances. Maintain strict Vendor isolation. This task adds no UI or projection. Owner clarification (01B3.3): payment maturity is Vendor-specific and configured by Admin under the commercial agreement. There is no mandatory minimum21-day floor. Preserve the existing default, supported range, delivery-based evaluator and frozen historical snapshots. The earlier minimum-floor interpretation was incorrect; historical reports remain unchanged. No customer-return policy change is authorized.
+
+
+### 01B3.2.1 readiness boundary
+
+Common current transaction safety and exact consumed-debt continuation are completed in a separate local candidate. K01–K04 remain approved and **not activated**. Current payout/R1/source monetary behavior remains, except that exactly reconciled fully consumed historical debt no longer blocks a later valid claimless payout.01B3.3 must implement explicit Settlement calculation and source-attributed provisional/approved application with exact remainders and historical compatibility. No future application schema or Vendor Debt movement into Settlement occurs in01B3.2.1.
+
+
+### 01B3.3 owner FIFO clarification — target inactive
+
+Eligible negative sources share oldest-established-authority-first ordering across categories. Refund Adjustment and refund-origin Vendor Debt use exact accepted RefundEvidenceSnapshot.capturedAt; Correction-origin debt and eligible negative Correction use exact authorized FinancialCorrectionAuthority.appliedAt. Record/source insertion, backfill, reservation, release and residual carry-forward must not change that date. Equal dates use a permanent deterministic category-independent technical order, not proportional sharing. Eligibility and exact historical ownership precede ordering. This approval does not change historical Payout/R1 ordering or activate the target lifecycle.
+
+
+## 01B3.3 inactive Settlement-owned source consumption
+
+Owner authorization: K01–K04, common category-independent FIFO, exact accepted/authorized dates, stable equal-time order, explicit-or-captured manual cutoff, and automatic outstanding/residual carry-forward. No mandatory minimum21-day maturity exists; current Vendor-specific delay/default/0–365 validation/delivery evaluation/frozen snapshots remain unchanged.
+
+### Contract and representation
+
+`SettlementMonetaryCalculation` extends only an explicitly created target Settlement with `SETTLEMENT_SOURCES_V1`, persisted effective cutoff/origin, PROVISIONAL/FINALIZED/RELEASED lifecycle and exact base/negative totals. Existing rows without an extension retain historical semantics; dates never infer contract version. `SettlementMonetaryApplication` stores one exact positive Credit or negative source slice, typed original FK, Vendor/currency, original amount, signed net effect, authoritative establishment date, stable ordering identity, source evidence snapshot and lifecycle timestamps. No historical monetary rows are converted.
+
+The extra records are necessary because existing Refund Adjustment ACTIVE application and payout-owned claims cannot express target DRAFT reservation versus APPROVED closure across debt and partial Correction sources. Existing source records remain financial authority; this is not another monetary engine. Existing calculator/eligibility and canonical Approval/cancellation are reused.
+
+### Eligibility, FIFO and automatic carry-forward
+
+Refund Adjustment/refund-origin debt use exact accepted `RefundEvidenceSnapshot.capturedAt`. Authorized Correction debt/Deduction use exact `FinancialCorrectionAuthority.appliedAt`. Refund gross is not Vendor-net: frozen historical commission/VAT component calculation is verified. Missing/conflicting attribution fails closed. Historical source consumption and active RESERVED claims reduce availability; RELEASED history does not consume. Query all outstanding verified source obligations on every target calculation, not only those created in the newest period. No expiry, write-off, manual transfer or source recreation occurs.
+
+Eligible negative sources are ordered by establishment date, then persisted SHA-256 digest of a fixed protocol namespace plus exact typed source identity. This is a category-independent technical order, not lexical source-type priority. It is not regenerated randomly per calculation; residual/release/backfill/cancellation and process restart cannot change it. A detected digest collision fails closed. Positive Credits retain existing whole-source semantics, including Credit-only calculation; no proportional allocation rule is added.
+
+Manual explicit end dates retain existing exact Date interpretation. If absent, capture selection time once after Vendor ownership and persist it as effective cutoff. Financial cutoff never advances during Approval/Recovery. Manual maturity retains current/asOf evaluation; scheduled UTC asOf/cutoff remains unchanged. Apply cutoff to carried source established dates before FIFO. Frozen DRAFTs do not silently append newly accepted ordinary sources.
+
+### Lifecycle and conservation
+
+DRAFT provisionally owns exact applications in the same RC Vendor/source transaction. APPROVED revalidates exact source identity, original amount, establishment date, availability, Credit source line and totals; changes applications and canonical Approval/automatic success atomically in existing S transaction. No bank completion is required. Cancellation releases only its own provisional slices in the existing cancellation transaction. Duplicate Approval/cancellation cannot add consumption or restoration. Finalized target reversal fails closed; no new compensation or approved-history rewriting is authorized.
+
+For negative source `O`: exact historical finalized/applied use `H`, historical RESERVED `R`, live target PROVISIONAL `P`, target FINALIZED `F`, freely available `A` satisfy `O = H + R + P + F + A`, subject to source-specific exact historical reconciliation. RELEASED rows are excluded. Refund Adjustment's original historical counters keep their meaning (`original=applied+remaining`); target-owned amounts are tracked separately and cannot be added twice to historical `applied`. Vendor Debt uses exact claim-linked offsets; no universal aggregate-balance assumption. Credit target application is whole and backed by its existing ACTIVE exact Credit Settlement line; it is not counted twice as a second economic effect.
+
+Zero-payable target Approval is financial closure only. No payout, EFT reference, paidAt or reused R1 cashless record is fabricated. No capacity leaves obligations outstanding.
+
+### Inactive operational boundary and compatibility
+
+`createSettlementMonetaryDraft` is an internal non-routed, non-scheduled production-service entry for controlled local tests. Existing public/manual/scheduler creators keep historical behavior. A live target calculation fences historical preparation for that Vendor with `SETTLEMENT_MONETARY_TARGET_REQUIRES_COMPATIBLE_CONSUMER`; existing vendors without target records retain their behavior. This conservative isolation prevents a historical consumer from double-spending target monetary slices or interpreting target zero/net totals through old payout formulas. Existing payout cancellation may still release its own historical reservations; finalized target applications remain finalized.
+
+An ordinary post-closure Deduction originating from a finalized target Settlement uses the distinct `SETTLEMENT_CARRY_FORWARD_VENDOR_DEDUCTION_V1` authority route and no historical approved-payout coverage. Original approved amounts stay frozen; exact source becomes available to a subsequent eligible target calculation. Existing historical approved/DRAFT/REVIEW/PAID routing remains. DB route/direction/exclusive-economic-effect checks are extended only for this verified target-origin route. No simultaneous old coverage and new source claim is allowed.
+
+Controlled Replacement uses the original target cutoff and exact released predecessor negative-source slices/Credit identities, checks current availability, and retains existing fresh Serializable late-refund bridge. Distinct late refunds remain separately attributable. No new source can join merely because Replacement occurred later.
+
+### Migration and later obligations
+
+Three forward-only focused migrations create the two records and extend existing Correction route/direction guards. All137 original migrations remain unchanged. Candidate bootstrap snapshots/manifests are refreshed using the existing controlled tool for PG16/18; original published snapshots remain preserved in the prior worktree/evidence. Fresh schema and populated historical-record preservation must pass locally. Creating tables/restrict FKs and replacing CHECK/trigger functions requires database DDL locks during later controlled deployment. No production migration is authorized. Roll back application activation first; retain audit/application rows. Do not drop populated target tables or rewrite history as an automatic rollback.
+
+01B3.4 still owes comprehensive historical/in-flight compatibility and adoption proof.01B3.5 must implement compatible payout allocation/execution projections and zero-payable payment-facing representation before removing the conservative legacy-preparation fence.01B3.6 owns authoritative Admin/Vendor visibility: exact original/consuming source, dates/order, cutoff, provisional/finalized/released amounts and residual, components, invoices/payments/audit. No frontend or Logo/tax-netting behavior is implemented here. Global deadlock freedom, production load and provider/legal accounting remain unclaimed. Target is not operationally activated.
+
+
+## 01B3.4 historical compatibility — inactive foundation
+
+Contract identity is durable, not inferred from amount, date or payment status. `resolveSettlementFinancialContract` reads the exact Settlement and optional `SettlementMonetaryCalculation` extension inside the caller transaction/consistent read snapshot. No extension retains HISTORICAL ownership and the existing payout-side calculation responsibility; it does not mean target finalization. A target extension must match SETTLEMENT_SOURCES_V1, header/application lifecycle, exact Vendor/currency and negative totals. Unknown/inconsistent target metadata rejects; it never falls back to historical. No historical relabeling or conversion is performed. Classification is read-only and grants neither activation nor replay/mutation permission.
+
+| Historical authority | Compatibility meaning |
+|---|---|
+| Settlement DRAFT | Frozen historical selected lines/cutoff and existing ACTIVE source applications remain; existing Approval/cancellation contract continues. It is not converted. |
+| APPROVED, unpaid | Preserve header net/components/attribution. Existing payout-side offsets/Correction coverage may still apply; net must not be interpreted as target execution-only money. |
+| DRAFT/REVIEW Payout | Preserve exact selected lines and RESERVED claims; REVIEW does not establish external EFT disposition. No-EFT attestations remain required where applicable. |
+| PAID Payout | Preserve paid amount/reference/time, membership, claim FINALIZED history and component evidence. Local synthetic tests are not proof of actual bank transfer. |
+| CASHLESS_COMPLETED | Preserve explicit R1 nonbank completion and finalized claims; no paidAt/EFT/reference is manufactured. |
+| CANCELLED Settlement/Payout | Preserve audit and lineage. Only the exact owner's permitted applications/claims release. RELEASED history is not consumption. |
+| Correction authority/coverage | Whole Credit active ownership and approved-Deduction coverage remain distinct from target slices. Target-origin carry-forward never also creates historical approved coverage. |
+
+For exact eligible negative source O, H is its reconciled historical consumed amount, R its active historical reservation, P/F target provisional/finalized, and A available: O=H+R+P+F+A. ACTIVE legacy Adjustment applications and FINALIZED payout claims are already represented in legacy applied counters; do not add them twice. Debt offsets must match exact FINALIZED claim-linked balance events. Aggregate/unattributed offsets remain UNKNOWN and do not authorize target use. Positive Credit remains whole and bound to its ACTIVE Settlement line. No aggregate balance is a source grant.
+
+Existing historical continuation is distinct from new preparation. The temporary Vendor-level new-preparation scope is retained. A confirmed malformed-history probe showed that RELEASED calculation metadata alone could bypass it. The exemption now additionally requires CANCELLED header and coherent RELEASED applications with matching Vendor/currency. No public writer was shown to create that inconsistent shape, and no payout was executed by the counterexample. `assertHistoricalPayoutFinancialContract` additionally rejects target-selected membership at existing Review/Mark Paid/cashless validation, including legacy no-direct-FK ledger membership and Credit/Deduction/coverage paths. It checks the selected authority, not all other target Settlements of the Vendor. Thus legitimate historical continuation/release can coexist with disjoint target slices. It does not implement a target Payout consumer or permit deliberate historical data fabrication.
+
+Ordinary accepted refund ingestion preserves its exact snapshot/idempotent source across replay/payment-status changes. Frozen historical commission/VAT determine Vendor-net, not gross refund/current rates. The tested unpaid-to-PAID historical route keeps its one Adjustment rather than adding debt on replay; target post-Approval refund creates one outstanding Adjustment and later target consumption. Actual target payment execution remains unavailable until01B3.5; its payment-state handoff must be separately integrated and tested.
+
+01B3.4 adds no migration. All140 migrations remain unchanged. Disposable populated137-migration histories are seeded through preserved historical services, then migrated forward with exact historical row comparisons. Fixtures do not prove every production shape/distribution/duration.
+
+Activation remains prohibited. No drain-first, mixed-mode, per-Vendor/date activation or automatic conversion policy is selected. Before activation: historical/in-flight classifications and unresolved evidence require readiness review;01B3.5 must implement compatible payment-facing authority without double offsets, membership expansion or fictitious cashless payment;01B3.6 must expose attributable balances/history;01C/01D retain integrated migration, deployment and full acceptance. Approved target reversal remains fail-closed. Removing code/schema/fences after target finalization is not automatically a safe rollback: legacy counters alone do not include target applications. Preserve those rows and prevent incompatible execution.
+
+FIFO establishment dates/equal-time digest, explicit-or-captured frozen manual cutoff, scheduled UTC semantics, automatic residual discovery and configured Vendor-specific maturity remain unchanged. No mandatory minimum21-day rule exists. Existing multiple-Return attribution, accounting/Logo, metadata pagination, Recovery and P05 findings remain open in their established scopes.
+
+
+## 01B3.5 owner payment-unit and grouping approval — target inactive
+
+The owner explicitly approved each target APPROVED Settlement as an indivisible payment unit. A genuine applicable hold on any included allocation pauses that Settlement's whole payment; other independently eligible Settlements remain payable, subject to genuine established Vendor-wide restrictions. No proportional or arbitrary distribution of Settlement-level deductions across order lines is authorized. Ordinary post-Approval monetary adjustments still carry forward and do not alone become payment holds.
+
+Each independently payable Settlement must have its own Payout and its own manual EFT. No multiple-target or mixed historical/target batch is authorized in the future compatible workflow. Existing historical multi-Settlement Payouts retain their original membership and continuation/cancellation rules; no retrospective splitting or conversion is authorized. Order/allocation/item traceability must remain without invented per-item shares. Zero target financial closure does not require an EFT. No route, scheduler or operational target activation follows from this approval.
+
+New historical separate preparation must preserve historical monetary semantics. Source review confirms ordinary preparation calculates one aggregate Vendor Debt deduction against combined eligible capacity, while R1 separately allocates exact claims by approvedAt/ID. The owner subsequently approved oldest-approved currently eligible historical Settlement first for current eligible debt in new separate preparations. Existing source reconciliation remains mandatory; target-approved money is not reduced again. No historical UNKNOWN offset may be reconstructed from amounts or this future allocation policy.
+
+
+### 01B3.5 compatible payment and banking implementation — local, inactive
+
+The new internal `settlement-payment.service.ts` allocates one whole exact APPROVED Settlement per new Payout. `SETTLEMENT_SOURCES_V1` preparation copies frozen financial components and approved net; REVIEW and manual Mark Paid revalidate identity/current holds without consuming monetary sources again. FINALIZED applications stay finalized after payment cancellation. Zero approved payable returns financial closure without Payout, PAID evidence or EFT. Negative/inconsistent authority rejects. No target route, default preparation path or scheduler was enabled.
+
+New compatible historical payments retain existing monetary calculations, filtered to the exact selected Settlement. Outstanding debt is assigned oldest-approved eligible historical Settlement first, including eligible credit-only approvals. Target-reserved/finalized debt authority is excluded from historical aggregate availability. Old combined Payouts, claims, cashless completion and aggregate UNKNOWN protections retain their existing contract; no historical rows or source attribution are converted. The old public target fence remains; only the internal exact compatible consumer replaces it within its own validated boundary.
+
+The Admin-managed bank beneficiary is an explicit declaration associated with Vendor/IBAN/actor/time/version, never inferred from company name or independently bank-verified. Bank changes are made atomically with masked audit evidence under economic Vendor coordination. IBAN validation normalizes whitespace/case, checks registered country structure/length and MOD97 using SWIFT IBAN Registry release103. This proves structural validity, not account existence/ownership or currency acceptance. Restricted provisioning requires no bank data. Local inactive→active requires valid IBAN plus existing shipping/integration checks; REVIEW additionally requires attributable beneficiary. Trusted seed/direct database writes remain outside the operational activation guard. Bank removal does not automatically suspend sales.
+
+Settlement calculation/Approval, automatic/Replacement owners, FIFO, cutoff, source consumption and Vendor-specific maturity remain bank-independent. There is no mandatory minimum21-day floor. Product Panel external release is manually controlled by the owner after successful Dashboard onboarding; no Product Panel banking gate or universal external-commerce prevention is claimed. Preserve `/internal/availability/disable-variant` unchanged.
+
+Successful compatible REVIEW freezes destination, exact financial membership and capture provenance on `SettlementPaymentAllocation`. Later unrelated contact/legal edits do not create a destination mismatch; actual effective IBAN/beneficiary change blocks ordinary Mark Paid without redirecting or rewriting the snapshot. REVIEW cancellation requires explicit no-EFT attestation; it releases payment allocation only, retains original destination/history and permits legitimate repreparation. Unknown EFT grants no cancellation/replay authority.
+
+The owner separately approved explicit active-Admin reconciliation when EFT was already sent to frozen A and the profile later changed to B. The Admin must attest execution to frozen A, exact amount/currency, bank reference and written reason. That evidence and original Payout completion are atomic. This does not authorize redirecting or sending again. PAID here records Admin-attested synthetic/manual execution, not independent bank confirmation.
+
+The owner superseded the former bank-identifier evidence gate: mandatory trimmed reference text is an application-level safety identity for new compatible Mark Paid; do not claim global bank uniqueness and do not request another receipt. A database unique constraint covers compatible references; compatible and existing manual completion owners also coordinate exact reference text, reject reuse of a compatible claim, and compatible completion rejects an already-paid historical reference. Historical records are not backfilled. Counts/amounts/dates/actor remain mandatory under applicable contracts. Actual target EFT amount is retained in immutable completion evidence and allocation, not the existing R1-only `eftAmountMinor` field.
+
+Admin-only Payout detail can return `compatiblePayment` with exact Settlement/contract/amount, frozen destination/provenance and cancellation evidence. List/Vendor projections do not gain full banking instructions. Historical detail never reconstructs a destination from current profile. 01B3.6 must integrate appropriate authorized views/actions and preserve these distinctions; no workspace redesign was started here.
+
+New local PG16/18 acceptance covers 2640, exact Credit200+capacity3000−Adjustment880−Debt100=2220, residual220, selected400 then88, historical1000→900, oldest historical debt allocation including credit-only authority, frozen destination changes/reconciliation, concurrent reference ownership, current restrictions and actual ordinary-refund DRAFT/REVIEW/PAID continuity. Prior target Correction carry-forward/FIFO/cutoff and historical compatibility evidence remain applicable; they are not reported as new runs. Local migration, runtime and full failure dispositions are retained under `FIN_HOTFIX_01B3_5_PAYOUT_SEPARATION/post-audit-resume-20261210`.
+
+FIN-DESIGN-011 remains OPEN for integrated visibility/adoption and operational validation. Production installation/activation, final integrated acceptance, approved-target reversal, multiple-Return attribution, metadata pagination, Logo/accounting/provider requirements, recovery limitations and P05 remain separate. No commit, release or production acceptance is inferred.
+
+
+### R01A — complete historical pending Refund Adjustment evaluation (local correction)
+
+R01 confirmed that the historical pending financial query's default 100 candidate cap affected preview, DRAFT membership, canonical Approval and ordinary payment-facing authority. The isolated 150-source example approved/prepared 10,000.00 TRY instead of 5,000.00 TRY despite 20,000.00 TRY capacity and 15,000.00 TRY applicable obligations. Synthetic completion was reachable; production exposure and actual affected payments remain UNKNOWN.
+
+R01A removes only the `take` from `previewPendingRefundAdjustmentApplication`'s pending financial query. Vendor/currency, PENDING/PARTIALLY_APPLIED, positive remaining and `createdAt ASC` order remain. Existing DRAFT processing, RESERVED subtraction, FINALIZED-in-counter interpretation, partial consumption, conditional writes, conservation, Approval and payment contracts remain unchanged. No new equal-time priority or target ordering is introduced. Complete pending count/amount precedes capacity selection; the informational net-after-pending value can be negative and is not executable payment authority. It is not a reservation-adjusted aggregate.
+
+The separate diagnostic exclusion sample remains bounded by the existing `limit`/default 100. Its categories are sampled diagnostic evidence, not complete financial counts or authority. The existing Admin application-preview endpoint's `limit` now affects only this diagnostic sample; it cannot truncate financial records/counts/amounts. No record-display pagination or other audit remediation is included.
+
+Direct retrieval adds linear candidate materialization; existing source coordination already locks all applicable pending parent rows. There is no replacement financial cap or new batching policy. Fresh PostgreSQL 16.15/18.3 correction validation covers 99/100/101/150 sources (nets 10,100/10,000/9,900/5,000 TRY), reserved-window net 15,000 TRY, capacity 5,050 partial 51 applications, mixed historical/R1/target completion and release, and 350-source workload observations. Local observations are not production performance acceptance. Historical paid records are not rewritten. Full results and failures are retained in `FIN_HOTFIX_01B3_6_R01A_HISTORICAL_REFUND_ADJUSTMENT_AUTHORITY_CORRECTION`.
+
+F06 is locally corrected but remains open for independent R01B acceptance. All other Record Display Limitations Audit findings remain open, including F01–F05. No R01B, historical remediation, target activation, R02 or WP5–WP7 work is authorized or completed here.

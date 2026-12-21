@@ -1,3 +1,4 @@
+import { coordinateOrderFinancialVendors } from '../finance/financial-vendor-coordination.service.js';
 import { observeCanonicalReturnClosures } from '../returns/return-closure-evidence.js';
 import {
   OperationalJobStatus,
@@ -662,7 +663,7 @@ async function applyBaseOrderInTransaction(
 
   for (const allocationId of allocationIds) {
     if (!allocationsWithSaleLedger.has(allocationId)) {
-      await upsertSaleLedgerForAllocation(tx, allocationId);
+      await upsertSaleLedgerForAllocation(tx, allocationId, 'CANONICAL_ORDER_REPAIR');
     }
   }
 
@@ -907,6 +908,7 @@ function createDefaultDependencies(env: AppEnv): CurrentStateOrderRepairDependen
         if ([...resolvedVendors].some(([slug, vendorId]) => plannedVendors.get(slug) !== vendorId)) {
           throw new CurrentStateOrderRepairError('repair_plan_stale', 'Vendor identity changed after the repair plan was prepared. Run a fresh dry-run.', 409);
         }
+        await coordinateOrderFinancialVendors(tx,input.bundle.order.sourceShopifyOrderId,[...resolvedVendors.values()]);
         const base = await applyBaseOrderInTransaction(tx, input.bundle, resolvedVendors);
 
         const monetaryRefunds = getMonetaryRefunds(input.bundle, input.refundEvidence);

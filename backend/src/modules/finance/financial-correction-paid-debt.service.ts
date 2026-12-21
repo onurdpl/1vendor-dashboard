@@ -1,3 +1,4 @@
+import { coordinateFinancialVendor } from './financial-vendor-coordination.service.js';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
@@ -135,8 +136,14 @@ export async function applyPaidFinancialCorrectionDebt(input: {
     return fail('ALREADY_APPLIED');
   };
 
+  const lockKey = await db.refundTerminalEvidenceReview.findUnique({
+    where: { id: input.reviewId }, select: { economicVendorId: true },
+  });
+  if (!lockKey?.economicVendorId) return fail('REVIEW_NOT_ELIGIBLE');
+
   try {
     return await db.$transaction(async (tx) => {
+      await coordinateFinancialVendor(tx, lockKey.economicVendorId);
       await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT "id" FROM "RefundTerminalEvidenceReview" WHERE "id" = ${input.reviewId} FOR UPDATE
       `);
@@ -146,8 +153,8 @@ export async function applyPaidFinancialCorrectionDebt(input: {
             existing.authorizedByUserId === input.actorUserId && existing.reason === reason) return serialize(existing);
         return fail('ALREADY_APPLIED');
       }
-      const review = await tx.refundTerminalEvidenceReview.findUnique({ where: { id: input.reviewId }, select: { storedEvidenceSnapshotId: true } });
-      if (!review?.storedEvidenceSnapshotId) return fail('REVIEW_NOT_ELIGIBLE');
+      const review = await tx.refundTerminalEvidenceReview.findUnique({ where: { id: input.reviewId }, select: { storedEvidenceSnapshotId: true, economicVendorId: true } });
+      if (!review?.storedEvidenceSnapshotId || review.economicVendorId !== lockKey.economicVendorId) return fail('REVIEW_NOT_ELIGIBLE');
       await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT "id" FROM "RefundEvidenceSnapshot" WHERE "id" = ${review.storedEvidenceSnapshotId} FOR UPDATE
       `);
@@ -159,7 +166,7 @@ export async function applyPaidFinancialCorrectionDebt(input: {
         if (error instanceof FinancialCorrectionPreviewError) return fail(`EVIDENCE_CHANGED_${error.reasonCode.toUpperCase()}`);
         throw error;
       }
-      if (preview.acceptedEvidence.id !== review.storedEvidenceSnapshotId) return fail('EVIDENCE_CHANGED');
+      if (preview.vendorId !== lockKey.economicVendorId || preview.acceptedEvidence.id !== review.storedEvidenceSnapshotId) return fail('EVIDENCE_CHANGED');
       if (preview.previewFingerprint !== input.previewFingerprint) return fail('PREVIEW_STALE');
       if (preview.economicDirection === 'VENDOR_CREDIT') return fail('VENDOR_CREDIT_NOT_SUPPORTED');
       if (preview.economicDirection !== 'VENDOR_DEDUCTION' ||

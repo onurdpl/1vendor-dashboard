@@ -1,3 +1,4 @@
+import {historyQuery,historyWindow,referenceMatch} from './finance-history-pagination.service.js';
 import {
   Prisma,
   SettlementRefundAdjustmentApplicationStatus,
@@ -581,16 +582,16 @@ export async function listSettlementRefundAdjustments(input: {
   status?: SettlementRefundAdjustmentStatus | null;
   vendorId?: string | null;
   limit?: number;
-} = {}) {
+} = {}, readClient:Prisma.TransactionClient=prisma,complete=false) {
   const where: Prisma.SettlementRefundAdjustmentWhereInput = {
     ...(input.status ? { status: input.status } : {}),
     ...(input.vendorId ? { vendorId: input.vendorId } : {}),
   };
   const [rows, grouped] = await Promise.all([
-    prisma.settlementRefundAdjustment.findMany({
+    readClient.settlementRefundAdjustment.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      take: input.limit ?? 100,
+      ...(complete?{}:{take:input.limit??100}),
       include: {
         applications: {
           orderBy: { createdAt: 'asc' },
@@ -624,13 +625,14 @@ export async function listSettlementRefundAdjustments(input: {
         },
       },
     }),
-    prisma.settlementRefundAdjustment.groupBy({
+    readClient.settlementRefundAdjustment.groupBy({
       by: ['status'],
       where,
       _count: { _all: true },
     }),
   ]);
 
+  if(complete){const ids=[...new Set(rows.flatMap(r=>[r.originalSettlementApprovalId,...r.applications.map(a=>a.settlementApprovalId)].filter((id):id is string=>Boolean(id))))];const headers=await readClient.settlementApproval.findMany({where:{id:{in:ids}},select:{id:true,vendorId:true,currency:true}});for(const row of rows)for(const id of [row.originalSettlementApprovalId,...row.applications.map(a=>a.settlementApprovalId)])if(id){const header=headers.find(h=>h.id===id);if(!header||header.vendorId!==row.vendorId||header.currency!==row.currencyCode)throw Error('ADJUSTMENT_HISTORY_RELATED_OWNER_CONFLICT');}}
   return {
     ok: true,
     writesPerformed: false,
@@ -739,4 +741,79 @@ export function mapLinkedSettlementRefundAdjustments(rows: LinkedAdjustmentRow[]
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }));
+}
+
+function isLikelyRawIdentifier(value: string | null | undefined) {
+  if (!value) {
+    return false;
+  }
+  return /^[0-9a-f]{8}-[0-9a-f-]{18,}$/i.test(value) || /^[a-z_]+-[0-9a-f]{8,}/i.test(value);
+}
+
+function safeReferenceLabel(value: string | null | undefined, fallback: string) {
+  if (!value || isLikelyRawIdentifier(value)) {
+    return fallback;
+  }
+  if (/^(Order|Refund|Settlement|Invoice) [0-9a-f-]{8,}$/i.test(value)) {
+    return fallback;
+  }
+  return value;
+}
+
+function getOrderLabel(adjustment: SettlementRefundAdjustmentDto) {
+  return safeReferenceLabel(adjustment.references?.orderLabel, 'Order unavailable');
+}
+
+function getRefundLabel(adjustment: SettlementRefundAdjustmentDto) {
+  return safeReferenceLabel(adjustment.references?.refundLabel, 'Refund Recorded');
+}
+
+function getAdjustmentType(adjustment: SettlementRefundAdjustmentDto) {
+  const reason = adjustment.reason.toLowerCase();
+  if (reason.includes('debt')) {
+    return 'Vendor debt';
+  }
+  if (adjustment.status === 'partially_applied' || adjustment.appliedAmountMinor > 0) {
+    return 'Balance offset';
+  }
+  if (reason.includes('payment')) {
+    return 'Payment adjustment';
+  }
+  return 'Refund deduction';
+}
+
+function getNextAction(adjustment: SettlementRefundAdjustmentDto): string {
+  if (adjustment.status === 'pending') {
+    return 'Apply';
+  }
+  if (adjustment.status === 'partially_applied') {
+    return adjustment.remainingAmountMinor > 0 ? 'Apply' : 'View';
+  }
+  if (adjustment.status === 'blocked') {
+    return 'Investigate';
+  }
+  return 'View';
+}
+
+function matchesWorkflow(adjustment: SettlementRefundAdjustmentDto, workflow: string) {
+  if (workflow === 'all') {
+    return true;
+  }
+  if (workflow === 'needs_review') {
+    return adjustment.status === 'pending';
+  }
+  if (workflow === 'partially_applied') {
+    return adjustment.status === 'partially_applied';
+  }
+  return adjustment.status === workflow;
+}
+
+export async function getRefundAdjustmentHistoryPage(scope:import('./finance.types.js').FinanceHistoryScope,input:unknown){
+ const protocol=historyQuery('adjustments',input,scope),q=protocol.query;
+ return prisma.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;const data=await listSettlementRefundAdjustments({vendorId:scope.vendorId},tx,true),vendor=await tx.vendor.findUniqueOrThrow({where:{id:scope.vendorId},select:{name:true}});
+ const labels={pending:'Needs Review',partially_applied:'In Review',applied:'Approved',blocked:'Blocked',cancelled:'Cancelled'};
+ const advanced=data.records.filter(r=>{const time=Date.parse(r.updatedAt||r.createdAt);return(q.status==='all'||r.status===q.status)&&(!q.periodStart||time>=Date.parse(q.periodStart+'T00:00:00.000Z'))&&(!q.periodEnd||time<=Date.parse(q.periodEnd+'T23:59:59.999Z'))&&(q.highValueOnly!=='true'||Math.abs(r.amountMinor)>=100000)&&referenceMatch(q.q,[vendor.name,r.vendorId,getOrderLabel(r),getRefundLabel(r),getAdjustmentType(r),labels[r.status],getNextAction(r),r.reason,r.blockedReason]);});
+ const tabs=['all','needs_review','partially_applied','applied','blocked','cancelled'],workflowCounts=Object.fromEntries(tabs.map(t=>[t,advanced.filter(r=>matchesWorkflow(r,t)).length]));const matching=advanced.filter(r=>matchesWorkflow(r,q.workflow)),window=historyWindow(data.records,matching,protocol);const [clock]=await tx.$queryRaw<Array<{at:Date}>>`SELECT transaction_timestamp() AS at`;
+ const statuses=q.status==='all'?data.statuses:Object.fromEntries(Object.entries(data.statuses).filter(([k])=>k===q.status));return {ok:true as const,writesPerformed:false as const,scope:{vendorId:scope.vendorId,audience:scope.audience},asOf:clock.at.toISOString(),page:window.page,count:window.rows.length,statuses,workflowCounts,records:window.rows};
+ },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
 }

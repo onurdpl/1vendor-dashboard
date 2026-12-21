@@ -1,3 +1,4 @@
+import { requireValidIban } from '../../backend/src/lib/iban-validation';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ActionFeedback } from '../components/ActionFeedback';
@@ -156,6 +157,7 @@ function VendorBillingLegalSelfViewContent({ profile }: { profile: VendorBilling
       </MetadataGroup>
       <MetadataGroup title="Payment details">
         <MetadataRow label="IBAN" value={formatValue(profile?.iban)} />
+        <MetadataRow label="Admin-declared beneficiary" value={formatValue(profile?.bankBeneficiaryName)} />
       </MetadataGroup>
     </div>
   );
@@ -292,6 +294,7 @@ type BillingProfileFormState = {
   billingEmail: string;
   billingPhone: string;
   iban: string;
+  bankBeneficiaryName: string;
   legalEntityType: string;
   logoIsbasiCustomerCode: string;
 };
@@ -334,6 +337,7 @@ const EMPTY_BILLING_PROFILE_FORM: BillingProfileFormState = {
   billingEmail: '',
   billingPhone: '',
   iban: '',
+  bankBeneficiaryName: '',
   legalEntityType: '',
   logoIsbasiCustomerCode: '',
 };
@@ -387,6 +391,7 @@ function buildBillingProfileFormState(profile: VendorBillingProfile | null): Bil
     billingEmail: profile?.billingEmail ?? '',
     billingPhone: profile?.billingPhone ?? '',
     iban: profile?.iban ?? '',
+    bankBeneficiaryName: profile?.bankBeneficiaryName ?? '',
     legalEntityType: profile?.legalEntityType ?? '',
     logoIsbasiCustomerCode: profile?.logoIsbasiCustomerCode ?? '',
   };
@@ -409,12 +414,19 @@ function buildBillingProfileInput(form: BillingProfileFormState): VendorBillingP
     billingEmail: form.billingEmail.trim(),
     billingPhone: normalizeOptionalBillingValue(form.billingPhone),
     iban: normalizeOptionalBillingValue(form.iban),
+    bankBeneficiaryName: normalizeOptionalBillingValue(form.bankBeneficiaryName),
     legalEntityType: normalizeOptionalBillingValue(form.legalEntityType),
     logoIsbasiCustomerCode: normalizeOptionalBillingValue(form.logoIsbasiCustomerCode),
   };
 }
 
-function validateBillingProfileForm(form: BillingProfileFormState) {
+function validateBillingProfileForm(form: BillingProfileFormState, existing?: VendorBillingProfile | null) {
+  const bankChanged = form.iban.trim() !== (existing?.iban ?? '').trim() ||
+    form.bankBeneficiaryName.trim() !== (existing?.bankBeneficiaryName ?? '').trim();
+  if (bankChanged && form.iban.trim()) {
+    try { requireValidIban(form.iban); } catch { return 'Enter a structurally valid IBAN with a valid checksum.'; }
+  }
+  if (form.bankBeneficiaryName.trim() && !form.iban.trim()) return 'Beneficiary requires an IBAN.';
   const missing = billingRequiredFields.find(({ field }) => !form[field].trim());
   return missing ? `${missing.label} is required for commission invoices.` : null;
 }
@@ -2130,7 +2142,7 @@ function VendorProfilePageForContext() {
   function handleBillingProfileSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!isCurrentProfileTarget() || !billingEditOpen || !billingProfile || billingProfile.vendorId !== currentVendor.vendorId) return;
-    const validationError = validateBillingProfileForm(billingForm);
+    const validationError = validateBillingProfileForm(billingForm, billingProfile);
     if (validationError) {
       setBillingFormError(validationError);
       return;
@@ -2817,6 +2829,7 @@ function VendorProfilePageForContext() {
                 <MetadataRow label="Billing email" value={formatValue(billingProfile?.billingEmail)} />
                 <MetadataRow label="Billing phone" value={formatValue(billingProfile?.billingPhone)} />
                 <MetadataRow label="IBAN" value={formatValue(billingProfile?.iban)} />
+                <MetadataRow label="Admin-declared beneficiary" value={formatValue(billingProfile?.bankBeneficiaryName)} />
                 <MetadataRow label="Legal entity type" value={formatValue(billingProfile?.legalEntityType)} />
                 <MetadataRow label="Logo İşbaşı customer code" value={formatValue(billingProfile?.logoIsbasiCustomerCode)} />
                 <MetadataRow label="Logo İşbaşı customer id" value={formatValue(billingProfile?.logoIsbasiCustomerId)} />
@@ -3943,6 +3956,12 @@ function VendorProfilePageForContext() {
                         value={billingForm.billingPhone}
                         onChange={(event) => handleBillingFormChange('billingPhone', event.target.value)}
                       />
+                    </label>
+                    <label>
+                      Admin-declared bank beneficiary
+                      <input type="text" value={billingForm.bankBeneficiaryName}
+                        onChange={(event) => handleBillingFormChange('bankBeneficiaryName', event.target.value)} />
+                      <small>Admin declaration; not independent bank verification.</small>
                     </label>
                     <label>
                       IBAN

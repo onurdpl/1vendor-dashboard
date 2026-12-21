@@ -1,3 +1,4 @@
+import { coordinateAllocationFinancialVendors } from '../finance/financial-vendor-coordination.service.js';
 import { observeReturnDetailClosure, persistReturnClosure } from '../returns/return-closure-evidence.js';
 import { prisma } from '../../db/prisma.js';
 import { createShopifyAdminService } from './shopify-admin.service.js';
@@ -235,6 +236,8 @@ export async function ingestReturnRequestWebhook(
         });
       }
 
+      await coordinateAllocationFinancialVendors(tx, mappedItems.map(item => item.allocation.id));
+
       let affectedRecordCount = 0;
       const affectedReturnRecordIds: string[] = [];
       const lifecycleStatus = mapLifecycleStatus('returns/request');
@@ -367,6 +370,17 @@ export async function applyReturnLifecycleStatusWebhook(
         });
         return { count: 0, returnRecordIds: [] };
       }
+
+      const holdWhere = { OR: [
+        { sourceShopifyReturnGid: identity.sourceShopifyReturnGid },
+        { sourceShopifyReturnId: identity.sourceShopifyReturnId },
+      ] };
+      const affected = await tx.returnRecord.findMany({ where: holdWhere,
+        select: { id: true, vendorAllocationId: true }, orderBy: { id: 'asc' } });
+      await coordinateAllocationFinancialVendors(tx, affected.map(row => row.vendorAllocationId));
+      const current = await tx.returnRecord.findMany({ where: holdWhere,
+        select: { id: true, vendorAllocationId: true }, orderBy: { id: 'asc' } });
+      if (JSON.stringify(affected) !== JSON.stringify(current)) throw new Error('Return hold scope changed before publication.');
 
       const updated = await tx.returnRecord.updateMany({
         where: {

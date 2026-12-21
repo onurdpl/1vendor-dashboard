@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppEnv } from '../backend/src/config/env.js';
 import type { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const url = process.env.TEST_DATABASE_URL?.trim();
 const databaseName = 'a2_admin_read_20261023_6e2b0c7a';
@@ -53,7 +54,7 @@ describe.skipIf(!url)('A2 Admin global vendor reads against isolated real Postgr
     process.env.SOPYO_ORDER_PUSH_WORKER_ENABLED = 'false';
     process.env.SHIPPING_EXECUTION_ENABLED = 'false';
     const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js');
-    db = new PrismaClient({ datasources: { db: { url } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     await db.$connect();
     const [identity] = await db.$queryRaw<Array<{ database: string; owner: string; address: string;
       port: number; version: string; directory: string; systemId: bigint; databaseOwner: string; comment: string | null }>>`

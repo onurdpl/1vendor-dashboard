@@ -5,7 +5,10 @@ import {
   type PayoutPreparationFailure, type PayoutPreparationFailureDetail,
 } from './paymentPreparationApi';
 
-export function PayoutPreparationFailureHistory({ vendorId }: { vendorId?: string }) {
+export function PayoutPreparationFailureHistory({ vendorId, inspection = false, isCurrent = () => true }: { vendorId?: string; inspection?: boolean; isCurrent?: () => boolean }) {
+  const active = useRef(true), targetRef = useRef('');
+  useEffect(() => { active.current = true; return () => { active.current = false; targetRef.current = ''; }; }, []);
+  const current = () => active.current && isCurrent();
   // The parent keys this independent history by exact Vendor scope. The effect
   // fence additionally rejects old refresh/detail requests after cleanup.
   const generation = useRef(0);
@@ -26,49 +29,55 @@ export function PayoutPreparationFailureHistory({ vendorId }: { vendorId?: strin
 
   useEffect(() => {
     const version = ++generation.current;
+    if (!current()) return;
     const controller = new AbortController();
     setReason(null); setResolutionFeedback(null);
     setLoading(true); setError(null); setDetail(null); setDetailError(null); setDetailLoading(false);
     void listPayoutPreparationFailures({ vendorId, cursor, signal: controller.signal }).then((page) => {
-      if (controller.signal.aborted || version !== generation.current) return;
+      if (!current() || controller.signal.aborted || version !== generation.current) return;
       if (vendorId && page.items.some((item) => item.historicalVendorId !== vendorId)) throw new Error('Unexpected history scope.');
       setRows((previous) => cursor ? [...previous, ...page.items] : page.items);
       setNextCursor(page.nextCursor);
     }).catch(() => {
-      if (!controller.signal.aborted && version === generation.current) setError('Preparation failure history could not be loaded.');
+      if (current() && !controller.signal.aborted && version === generation.current) setError('Preparation failure history could not be loaded.');
     }).finally(() => {
-      if (!controller.signal.aborted && version === generation.current) setLoading(false);
+      if (current() && !controller.signal.aborted && version === generation.current) setLoading(false);
     });
     return () => { controller.abort(); detailController.current?.abort(); resolutionController.current?.abort(); };
   }, [vendorId, cursor, revision]);
 
+  const target = detail ? JSON.stringify(detail) : '';
+  targetRef.current = target;
   async function openDetail(id: string) {
+    if (!current()) return;
+    targetRef.current = '';
     detailController.current?.abort();
     const controller = new AbortController(); detailController.current = controller;
     const version = generation.current;
     setReason(null); setResolutionFeedback(null);
     setDetail(null); setDetailError(null); setDetailLoading(true);
     try {
+      const expectedVendor = rows.find(row => row.id === id)?.historicalVendorId;
       const result = await getPayoutPreparationFailure(id, vendorId, controller.signal);
-      if (controller.signal.aborted || version !== generation.current) return;
-      if (result.id !== id || (vendorId && result.historicalVendorId !== vendorId)) throw new Error('Unexpected history scope.');
+      if (!current() || controller.signal.aborted || version !== generation.current) return;
+      if (result.id !== id || result.historicalVendorId !== expectedVendor || (vendorId && result.historicalVendorId !== vendorId)) throw new Error('Unexpected history scope.');
       setDetail(result);
       setRows((previous) => previous.map((row) => row.id === result.id ? { ...row, status: result.status } : row));
     } catch {
-      if (!controller.signal.aborted && version === generation.current) setDetailError('Failure details could not be loaded. Select Details to retry.');
+      if (current() && !controller.signal.aborted && version === generation.current) setDetailError('Failure details could not be loaded. Select Details to retry.');
     } finally {
-      if (!controller.signal.aborted && version === generation.current) setDetailLoading(false);
+      if (current() && !controller.signal.aborted && version === generation.current) setDetailLoading(false);
     }
   }
 
   async function confirmResolution() {
     const trimmedReason = reason?.trim();
-    if (!detail || detail.status !== 'OPEN' || !trimmedReason || resolutionController.current) return;
+    if (!current() || inspection || !vendorId || detail?.historicalVendorId !== vendorId || !target || targetRef.current !== target || !detail || detail.status !== 'OPEN' || !trimmedReason || resolutionController.current) return;
     const id = detail.id;
     const controller = new AbortController();
     resolutionController.current = controller;
     const version = generation.current;
-    const isCurrent = () => !controller.signal.aborted && version === generation.current;
+    const isCurrent = () => current() && targetRef.current === target && !controller.signal.aborted && version === generation.current;
     const applyDetail = (result: PayoutPreparationFailureDetail) => {
       if (result.id !== id || result.status !== 'RESOLVED' ||
           (vendorId && result.historicalVendorId !== vendorId)) throw new Error('Unexpected resolution scope.');
@@ -127,11 +136,11 @@ export function PayoutPreparationFailureHistory({ vendorId }: { vendorId?: strin
     {resolutionFeedback ? <p role="status">{resolutionFeedback}</p> : null}
     {detail ? <div aria-label="Preparation failure details">
       <h3>Failure details</h3>
-      <p>Vendor: {detail.historicalVendorId}</p><p>{detail.occurredAt}</p><p>{detail.classification}</p>
+      <p>Vendor: {detail.historicalVendorId}</p>{inspection ? <p>Read-only global inspection. Select this historical Vendor manually in the shared selector to use its existing resolution controls.</p> : null}<p>{detail.occurredAt}</p><p>{detail.classification}</p>
       {detail.correlationReference ? <p>Correlation: {detail.correlationReference}</p> : null}
       <p>{detail.status}</p>
       <p>{detail.recoveryGuidance}</p>
-      {detail.status === 'OPEN' ? <button className="button button-secondary" type="button"
+      {detail.status === 'OPEN' && !inspection && Boolean(vendorId) ? <button className="button button-secondary" type="button"
         disabled={resolving} onClick={() => setReason('')}>Mark Resolved</button> : null}
       {detail.events.length ? <div>
         <h4>Resolution history</h4>
@@ -144,7 +153,7 @@ export function PayoutPreparationFailureHistory({ vendorId }: { vendorId?: strin
       </div> : null}
       <button className="button button-secondary" type="button" disabled={resolving} onClick={() => { setReason(null); setDetail(null); }}>Close failure details</button>
     </div> : null}
-    {detail && reason !== null ? <div className="scheduled-settlements-modal" role="dialog" aria-modal="true"
+    {detail && !inspection && reason !== null ? <div className="scheduled-settlements-modal" role="dialog" aria-modal="true"
       aria-labelledby="payout-failure-resolution-title">
       <form className="scheduled-settlements-modal-card" onSubmit={(event) => { event.preventDefault(); void confirmResolution(); }}>
         <h3 id="payout-failure-resolution-title">Confirm failure resolution</h3>

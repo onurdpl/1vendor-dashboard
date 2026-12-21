@@ -1,3 +1,4 @@
+import { coordinateAllocationFinancialVendors } from '../finance/financial-vendor-coordination.service.js';
 import { prisma } from '../../db/prisma.js';
 import { AllocationStatus, CancellationReason, Prisma, ShipmentExecutionStatus } from '@prisma/client';
 import type {
@@ -2602,6 +2603,7 @@ export async function rejectVendorOrderAllocation(
     }
 
     await assertAllocationActionable(transaction, allocation.id);
+    await coordinateAllocationFinancialVendors(transaction, [allocation.id]);
 
     allocation = await transaction.vendorAllocation.findFirst(allocationQuery);
     if (!allocation || allocation.assignedVendorId !== vendorId) {
@@ -2740,6 +2742,7 @@ export async function returnBlockedAllocationToVendor(
     }
 
     await assertAllocationActionable(transaction, allocation.id);
+    await coordinateAllocationFinancialVendors(transaction, [allocation.id]);
 
     allocation = await transaction.vendorAllocation.findFirst(allocationQuery);
     if (!allocation) {
@@ -2852,6 +2855,7 @@ export async function requestCancelRefundReviewForAdminOrder(
   const requestedAt = new Date();
 
   await prisma.$transaction(async (transaction) => {
+    await coordinateAllocationFinancialVendors(transaction, [allocationId]);
     const allocation = await transaction.vendorAllocation.findFirst({
       where: {
         id: allocationId,

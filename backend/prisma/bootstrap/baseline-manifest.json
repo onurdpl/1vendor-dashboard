@@ -2,23 +2,23 @@
   "formatVersion": 2,
   "provider": "postgresql",
   "generatedBy": {
-    "prismaVersion": "6.19.3",
+    "prismaVersion": "7.10.1",
     "postgresMajor": 16,
     "command": "npm run backend:db:bootstrap:refresh (PostgreSQL 16 pg_dump --schema-only)"
   },
   "schema": {
     "path": "../schema.prisma",
-    "sha256": "a6809fec5580c302c13b39d8d56c4df8d4dbbd98cd79b5aee27cb3d48b627373"
+    "sha256": "5647c3ca0771d40008ddfeee22d66ea14211b37ab3e9bde8947480f64cd65653"
   },
   "snapshot": {
     "path": "current-schema.sql",
-    "sha256": "284c34e1645cbe153536133a84490a330ff5fb554c62528841814dc2d406ce35"
+    "sha256": "8dd96d81d00ae5bc4a75d14c5ebe39dd2d9ee9a83cbe8186a05c732e75980bc7"
   },
   "catalog": {
-    "sha256": "a6d5ebf08abc0bd44209dc06385fd606837d8d66940282cc7fa6cf95a67c95a7"
+    "sha256": "3ca9d950f141b60ee8c9caeeaf868a7a9a477f3e8db4152ed650e13711414ad0"
   },
-  "migrationCutoff": "20261130180000_vendor_scoped_shipment_execution_identity",
-  "baselineMigrationFilesSha256": "f63333843b1c35ea5b480988d6619515a9fe6ef292f0c417d8fac79f84bfce8b",
+  "migrationCutoff": "20261209200000_settlement_payment_allocations",
+  "baselineMigrationFilesSha256": "803a99ead253bb0f2c0c11c98d228173ab6142b88f235a71e474753cf61bcd19",
   "baselineMigrations": [
     "20260511081144_init",
     "20260511081846_seed_identity_fields",
@@ -156,6 +156,10 @@
     "20261115120000_add_payout_preparation_failure_resolution",
     "20261120120000_add_return_closure_evidence",
     "20261129120000_activate_nullable_shipping_provider",
-    "20261130180000_vendor_scoped_shipment_execution_identity"
+    "20261130180000_vendor_scoped_shipment_execution_identity",
+    "20261209180000_settlement_owned_monetary_applications",
+    "20261209181000_target_correction_carry_forward_route",
+    "20261209182000_target_correction_direction_guard",
+    "20261209200000_settlement_payment_allocations"
   ]
 }

@@ -1850,6 +1850,11 @@ export type PayoutBatchStatus =
   | 'cashless_completed';
 
 export type PayoutBatch = {
+  /** Admin-only detail projection; never inferred for historical payments. */
+  compatiblePayment?: {settlementId:string;contract:string;status:string;amountMinor:number;currency:string;
+    destination:null|{iban:string;beneficiary:string;profileId:string;version:number;recordedBy:string;recordedAt:string;capturedBy:string;capturedAt:string};
+    paymentReference:string|null;cancelledBy:string|null;cancellationReason:string|null;confirmedEftNotSent:boolean};
+
   id: string;
   vendorId: string;
   status: PayoutBatchStatus;
@@ -2235,6 +2240,26 @@ export type SettlementScheduleAutoDraftJobStatusResponse = {
   notes: string[];
 };
 
+export type ScheduledJobRunRecord = {
+  id:string;runDate:string;status:string;writesPerformed:boolean;startedAt:string;finishedAt:string|null;
+  recordedCounters:{createdDrafts:number;skipped:number;blocked:number};
+};
+export type ScheduledJobHistoryPage<T> = {
+  readOnly:true;asOf:string;records:T[];
+  coverage:{available:boolean;totalRecords:number|null;knownRecords:number;returnedRecords:number;pageSize:50;hasNextPage:boolean;nextCursor:string|null};
+};
+export type ScheduledJobHistoryDetail = {
+  readOnly:true;asOf:string;run:ScheduledJobRunRecord;jobError:string|null;
+  counts:{outcomes:number|null;references:number|null;settlements:number};notes:string[];
+};
+export type ScheduledJobEvidenceKind = 'outcomes'|'references'|'settlements';
+export type ScheduledJobEvidenceRow = {position:number;vendorId:string} & (
+  {state:'SKIPPED'|'FAILED';reason:string} |
+  {settlementApprovalId:string;evidence:'MATCHED'|'MISSING_OR_UNLISTED'|'CONTRADICTORY'} |
+  {settlementApprovalId:string;status:string;lineCount:number;cycleAligned:boolean;jobProvenance:'MATCHED_METADATA'|'UNKNOWN'}
+);
+export type ScheduledJobEvidencePage = ScheduledJobHistoryPage<ScheduledJobEvidenceRow> & {jobRunId:string;kind:ScheduledJobEvidenceKind};
+
 export type VendorBillingProfile = {
   id: string;
   vendorId: string;
@@ -2245,6 +2270,7 @@ export type VendorBillingProfile = {
   billingCity: string | null;
   billingDistrict: string | null;
   iban: string | null;
+  bankBeneficiaryName?: string | null;
   authorizedPerson: string | null;
   billingEmail: string | null;
   billingPhone: string | null;
@@ -2269,6 +2295,7 @@ export type VendorBillingLegalSelfView = {
   billingEmail: string | null;
   billingPhone: string | null;
   iban: string | null;
+  bankBeneficiaryName?: string | null;
 };
 
 export type VendorBillingProfileInput = {
@@ -2279,6 +2306,7 @@ export type VendorBillingProfileInput = {
   billingCity?: string | null;
   billingDistrict?: string | null;
   iban?: string | null;
+  bankBeneficiaryName?: string | null;
   authorizedPerson?: string | null;
   billingEmail?: string | null;
   billingPhone?: string | null;
@@ -3360,3 +3388,43 @@ export type VendorIntegrationTokenCreateResult = {
 };
 
 export type SopyoCredentialState = { configured: boolean };
+
+// Shared pure DTOs: finance.types.ts contains no server/runtime imports.
+// Type-only re-exports erase from the independent frontend bundle.
+export type {
+  FinancePositionDto as FinancePositionResponse,
+  FinancePositionAmount,
+  FinancePaymentPosition,
+} from '../../../backend/src/modules/finance/finance.types';
+export type FinancePositionScope =
+  | {audience:'VENDOR';vendorId:string}
+  | {audience:'ADMIN';vendorId:string|null};
+
+export type {SettlementOrderDetail,SettlementRegistry,SettlementOrderRow,SettlementQuantity} from '../../../backend/src/modules/finance/finance.types';
+
+export type {FinancialSourceType,FinancialSourceRegistry,FinancialSourceHistoryDetail} from '../../../backend/src/modules/finance/finance.types';
+
+export type {RegistryKind,RegistryQuery,NormalizedRegistryQuery,RegistryPage} from '../../../backend/src/modules/finance/finance.types';
+import type {RegistryKind,RegistryQuery,NormalizedRegistryQuery,RegistryPage} from '../../../backend/src/modules/finance/finance.types';
+/** Canonical client request identity. Server independently validates all values. */
+export function registryRequest(kind:RegistryKind,input:RegistryQuery&{cursor?:string}={}){
+ const query:NormalizedRegistryQuery={q:(input.q??'').trim().toLowerCase(),currency:input.currency??null,verification:input.verification??null,from:input.from??null,before:input.before??null,datePresence:(input.datePresence??'all') as NormalizedRegistryQuery['datePresence']};
+ if(kind==='settlements')Object.assign(query,{status:input.status??null,contract:input.contract??null,dateField:input.dateField??'createdAt'});
+ else Object.assign(query,{type:input.type??null,lifecycle:input.lifecycle??null,lifecycleMissing:input.lifecycleMissing===undefined?null:input.lifecycleMissing===true||input.lifecycleMissing==='true'});
+ const cursor=input.cursor??null,params=new URLSearchParams();for(const [k,v]of Object.entries(query))if(v!==null&&v!=='')params.set(k,String(v));if(cursor)params.set('cursor',cursor);
+ return {query,cursor,params};
+}
+export function assertRegistryPage(page:RegistryPage,coverage:{limit:number;returned:number;hasMore:boolean;complete:boolean},rows:number,expected:ReturnType<typeof registryRequest>){
+ const stable=(q:unknown)=>JSON.stringify(Object.entries(q as object).sort(([a],[b])=>a<b?-1:a>b?1:0));
+ if(!page||page.requestCursor!==expected.cursor||stable(page.query)!==stable(expected.query)||!Number.isSafeInteger(page.totalRecords)||!Number.isSafeInteger(page.matchingCount)||page.totalRecords<0||page.matchingCount<0||page.matchingCount>page.totalRecords||coverage.limit!==50||coverage.returned!==rows||rows>50||rows>page.matchingCount||typeof page.nextCursor!=='string'&&page.nextCursor!==null||coverage.hasMore!==Boolean(page.nextCursor)||page.nextCursor!==null&&page.nextCursor===expected.cursor||coverage.complete!==(!expected.cursor&&rows===page.totalRecords))throw new Error('Registry page/query identity mismatch.');
+}
+
+export type {FinanceHistoryPage,DebtEventHistoryPage,DebtOffsetHistoryPage} from '../../../backend/src/modules/finance/finance.types';
+export type HistoryReadQuery=Record<string,string>;
+export type PaymentHistoryPage=Omit<import('../../../backend/src/modules/finance/finance.types').PaymentQueueHistory,'ready'|'items'>&{items:PayoutBatch[];ready:FinanceDashboard|null};
+export type RefundHistoryPage=RefundAdjustmentsPageContract;
+type RefundAdjustmentsPageContract={scope:{vendorId:string;audience:'ADMIN'};asOf:string;page:import('../../../backend/src/modules/finance/finance.types').FinanceHistoryPage;count:number;statuses:Record<string,number>;workflowCounts:Record<string,number>;records:import('../../features/finance/refundAdjustmentsApi').RefundAdjustmentRecord[]};
+export function assertHistoryResponse(data:{scope:{vendorId:string;audience:string};page:import('../../../backend/src/modules/finance/finance.types').FinanceHistoryPage},vendorId:string,audience:string,query:HistoryReadQuery,rows:number){
+ const stable=(q:object)=>JSON.stringify(Object.entries(q).sort(([a],[b])=>a<b?-1:a>b?1:0));const {cursor,pagination,view,vendorId:ignored,...filters}=query;
+ if(!data||data.scope.vendorId!==vendorId||data.scope.audience!==audience||!data.page||data.page.requestCursor!==(cursor??null)||stable(data.page.query)!==stable(filters)||!Number.isSafeInteger(data.page.totalRecords)||!Number.isSafeInteger(data.page.matchingCount)||data.page.totalRecords<0||data.page.matchingCount<rows||data.page.matchingCount>data.page.totalRecords||rows>50||typeof data.page.nextCursor!=='string'&&data.page.nextCursor!==null||data.page.nextCursor!==null&&data.page.nextCursor===cursor)throw Error('History page scope/query identity mismatch.');
+}

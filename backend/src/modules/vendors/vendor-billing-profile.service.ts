@@ -1,3 +1,5 @@
+import { coordinateFinancialVendor } from '../finance/financial-vendor-coordination.service.js';
+import { requireValidIban } from '../../lib/iban-validation.js';
 import type { VendorBillingProfile } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import {
@@ -15,6 +17,7 @@ export type VendorBillingProfileDto = {
   billingCity: string | null;
   billingDistrict: string | null;
   iban: string | null;
+  bankBeneficiaryName?: string | null;
   authorizedPerson: string | null;
   billingEmail: string | null;
   billingPhone: string | null;
@@ -39,6 +42,7 @@ export type VendorBillingLegalSelfViewDto = {
   billingEmail: string | null;
   billingPhone: string | null;
   iban: string | null;
+  bankBeneficiaryName?: string | null;
 };
 
 export type VendorBillingProfileInputDto = {
@@ -49,6 +53,7 @@ export type VendorBillingProfileInputDto = {
   billingCity?: unknown;
   billingDistrict?: unknown;
   iban?: unknown;
+  bankBeneficiaryName?: unknown;
   authorizedPerson?: unknown;
   billingEmail?: unknown;
   billingPhone?: unknown;
@@ -71,6 +76,7 @@ const OPTIONAL_FIELDS = [
   'billingCity',
   'billingDistrict',
   'iban',
+  'bankBeneficiaryName',
   'authorizedPerson',
   'billingEmail',
   'billingPhone',
@@ -108,6 +114,7 @@ function mapBillingProfile(profile: VendorBillingProfile): VendorBillingProfileD
     billingCity: profile.billingCity,
     billingDistrict: profile.billingDistrict,
     iban: profile.iban,
+    bankBeneficiaryName: profile.bankBeneficiaryName ?? null,
     authorizedPerson: profile.authorizedPerson,
     billingEmail: profile.billingEmail,
     billingPhone: profile.billingPhone,
@@ -134,6 +141,7 @@ function mapBillingLegalSelfView(profile: VendorBillingProfile): VendorBillingLe
     billingEmail: profile.billingEmail,
     billingPhone: profile.billingPhone,
     iban: profile.iban,
+    bankBeneficiaryName: profile.bankBeneficiaryName ?? null,
   };
 }
 
@@ -146,6 +154,7 @@ function normalizeBillingProfileInput(input: VendorBillingProfileInputDto) {
     billingCity: trimOptionalString(input, 'billingCity'),
     billingDistrict: trimOptionalString(input, 'billingDistrict'),
     iban: trimOptionalString(input, 'iban'),
+    bankBeneficiaryName: trimOptionalString(input, 'bankBeneficiaryName'),
     authorizedPerson: trimOptionalString(input, 'authorizedPerson'),
     billingEmail: trimOptionalString(input, 'billingEmail'),
     billingPhone: trimOptionalString(input, 'billingPhone'),
@@ -205,13 +214,25 @@ export async function upsertVendorBillingProfile(
     source?: string;
   } = {},
 ): Promise<VendorBillingProfileDto> {
-  await assertVendorExists(vendorId);
+  return prisma.$transaction(async (tx) => {
+  if ((await coordinateFinancialVendor(tx, vendorId)).length !== 1) throw new Error('Vendor could not be found.');
   const data = normalizeBillingProfileInput(input);
-  const existing = await prisma.vendorBillingProfile.findUnique({
+  const existing = await tx.vendorBillingProfile.findUnique({
     where: {
       vendorId,
     },
   });
+  const bankChanged = (existing?.iban ?? null) !== data.iban ||
+    (existing?.bankBeneficiaryName ?? null) !== data.bankBeneficiaryName;
+  let bankProvenance = {};
+  if (bankChanged) {
+    if (data.iban) data.iban = requireValidIban(data.iban);
+    if (data.bankBeneficiaryName && !data.iban) throw new Error('BANK_BENEFICIARY_REQUIRES_IBAN');
+    const actorId = auditContext.actor?.userId;
+    const actor = actorId ? await tx.user.findUnique({where:{id:actorId},select:{role:true,status:true}}) : null;
+    if (actor?.role !== 'ADMIN' || actor.status !== 'active') throw new Error('BANK_ACTIVE_ADMIN_REQUIRED');
+    bankProvenance = {bankRecordedByUserId:actorId,bankRecordedAt:new Date(),bankVersion:(existing?.bankVersion ?? 0)+1};
+  }
   const logoCustomerCodeChanged = existing
     ? normalizeLogoCustomerCodeForCompare(existing.logoIsbasiCustomerCode) !==
       normalizeLogoCustomerCodeForCompare(data.logoIsbasiCustomerCode)
@@ -224,14 +245,15 @@ export async function upsertVendorBillingProfile(
         logoIsbasiLastCheckedAt: null,
       }
     : data;
-  const profile = await prisma.vendorBillingProfile.upsert({
+  const profile = await tx.vendorBillingProfile.upsert({
     where: {
       vendorId,
     },
-    update: updateData,
+    update: {...updateData,...bankProvenance},
     create: {
       vendorId,
       ...data,
+      ...bankProvenance,
     },
   });
 
@@ -249,6 +271,7 @@ export async function upsertVendorBillingProfile(
       'billingCity',
       'billingDistrict',
       'iban',
+  'bankBeneficiaryName',
       'authorizedPerson',
       'billingEmail',
       'billingPhone',
@@ -261,9 +284,10 @@ export async function upsertVendorBillingProfile(
     actor: auditContext.actor,
     reason: auditContext.reason,
     source: auditContext.source ?? 'admin_billing_profile_update',
-  });
+  }, tx);
 
   return mappedProfile;
+  });
 }
 
 export async function bindLogoIsbasiFirmToVendor(

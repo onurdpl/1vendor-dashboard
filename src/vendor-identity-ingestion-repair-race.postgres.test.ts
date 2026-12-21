@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppEnv } from '../backend/src/config/env.js';
 import type { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const testUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = testUrl ? describe : describe.skip;
@@ -23,7 +24,7 @@ describeWithPostgres('orders/create and Current-State Repair same-order race on 
     }
     process.env.DATABASE_URL = testUrl;
     const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js');
-    db = new PrismaClient({ datasources: { db: { url: testUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: testUrl }) });
     await db.$connect();
     const [identity] = await db.$queryRaw<Array<{
       database: string; owner: string; port: number; version: string; dataDirectory: string; systemId: bigint;

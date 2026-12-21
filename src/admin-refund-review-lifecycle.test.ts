@@ -51,6 +51,8 @@ function createDb(initialStatus: RefundTerminalEvidenceReviewStatus) {
   }
 
   const db = {
+    $queryRaw: vi.fn(async () => [{ id: review.economicVendorId }]),
+    $executeRaw: vi.fn(async () => 1),
     refundTerminalEvidenceReview: {
       findUnique: vi.fn(async () => ({
         ...review,
@@ -212,13 +214,19 @@ describe('terminal refund evidence review lifecycle', () => {
     expect(JSON.stringify(result)).not.toMatch(/customerEmail|shippingAddress|rawPayload|accessToken/);
   });
 
-  it('does not expose any finance mutation dependency for lifecycle commands', async () => {
+  it('coordinates Vendor visibility without exposing monetary mutation dependencies for lifecycle commands', async () => {
     const { db, review } = createDb(RefundTerminalEvidenceReviewStatus.ACKNOWLEDGED);
     await resolveAdminRefundReview({
       reviewId: review.id, actorUserId: 'admin-1',
       resolutionOutcome: RefundTerminalEvidenceResolutionOutcome.CORRECTION_REQUIRED,
       freshness: freshness(RefundTerminalEvidenceReviewStatus.ACKNOWLEDGED),
     }, db as never);
-    expect(Object.keys(db).sort()).toEqual(['$transaction', 'refundTerminalEvidenceReview', 'refundTerminalEvidenceReviewEvent']);
+    expect(Object.keys(db).sort()).toEqual(['$executeRaw','$queryRaw','$transaction','refundTerminalEvidenceReview','refundTerminalEvidenceReviewEvent']);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);expect(db.$executeRaw).toHaveBeenCalledTimes(1);
+    const lock = db.$queryRaw.mock.calls[0][0] as unknown as {sql:string;values:unknown[]};
+    const fence = db.$executeRaw.mock.calls[0][0] as unknown as {sql:string;values:unknown[]};
+    expect(lock.sql.replace(/\s+/g,' ').trim()).toBe('SELECT "id" FROM "Vendor" WHERE "id" = ? FOR UPDATE');
+    expect(fence.sql.replace(/\s+/g,' ').trim()).toBe('UPDATE "Vendor" SET "id" = "id" WHERE "id" = ?');
+    expect(lock.values).toEqual([review.economicVendorId]);expect(fence.values).toEqual([review.economicVendorId]);
   });
 });

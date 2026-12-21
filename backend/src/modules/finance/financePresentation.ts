@@ -243,3 +243,20 @@ export function getFinancePresentation(
     searchableText: getFinanceSearchableText(record, audience, vendor),
   };
 }
+
+/** Legacy link vocabulary only. It does not redefine canonical typed references. */
+export type FinanceLegacyReference = { type: 'ledger' | 'refund' | 'order' | 'shopifyOrder'; value: string };
+
+// Preserve the existing Finance link normalizers, including numeric/GID tails.
+export function matchesFinanceLegacyReferences(record: Pick<FinanceTransaction,
+  'id' | 'shopifyOrderId' | 'shopifyOrderNumber' | 'shopifyRefundId'>, aliases: readonly FinanceLegacyReference[]) {
+  const number = (value: string | undefined) => (value ?? '').trim().replace(/^order\s*/i, '').replace(/^#+/, '').trim().toLowerCase();
+  const tail = (value: string | undefined) => (value ?? '').trim().split('/').filter(Boolean).pop()?.trim().toLowerCase() ?? '';
+  const equal = (a: string, b: string) => Boolean(a && b && a === b);
+  return aliases.some(({ type, value }) => {
+    if (type === 'ledger') return record.id === value;
+    if (type === 'refund') return equal(tail(record.shopifyRefundId), tail(value));
+    if (type === 'order') return equal(number(record.shopifyOrderNumber), number(value));
+    return equal(number(record.shopifyOrderId), number(value)) || equal(tail(record.shopifyOrderId), tail(value));
+  });
+}

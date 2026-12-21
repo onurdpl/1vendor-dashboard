@@ -1,3 +1,5 @@
+import {assertHistoryResponse,type PaymentHistoryPage,type HistoryReadQuery} from '../../lib/api/contracts';
+import {mapFinanceDashboardResponse} from '../../services/real/finance';
 import { apiClient } from '../../lib/api-client';
 import { getFinanceDashboard } from '../../lib/api/finance';
 import type { FinanceDashboard, PayoutBatch, PayoutBatchStatus } from '../../lib/api/contracts';
@@ -123,3 +125,9 @@ export function resolvePayoutPreparationFailure(id: string, reason: string, sign
     `/admin/payout-preparation-failures/${encodeURIComponent(id)}/resolve`, { reason }, { signal },
   );
 }
+
+export async function listPayoutHistory(input:{vendorId:string;query:HistoryReadQuery;signal?:AbortSignal}):Promise<PaymentHistoryPage>{
+ const query={...input.query,pagination:'keyset',vendorId:input.vendorId};const data=await apiClient.get<Omit<PaymentHistoryPage,'ready'>&{ready:Parameters<typeof mapFinanceDashboardResponse>[0]|null}>('/admin/payout-batches?'+new URLSearchParams(query),{signal:input.signal});
+ assertHistoryResponse(data,input.vendorId,'ADMIN',query,data.items.length+Number(Boolean(data.ready)));if(new Set(data.items.map(r=>r.id)).size!==data.items.length)throw Error('Duplicate history identity.');if(data.ready?.payoutBatchSummary?.latestBatch&&data.ready.payoutBatchSummary.latestBatch.vendorId!==input.vendorId)throw Error('Readiness payment does not match the selected Vendor.');if(data.items.some(r=>r.vendorId!==input.vendorId))throw Error('Payment history row scope mismatch.');return {...data,ready:data.ready?mapFinanceDashboardResponse(data.ready):null};
+}
+export async function getPaymentHistoryDetail(vendorId:string,id:string,signal?:AbortSignal){const data=await apiClient.get<PayoutBatch>('/admin/payout-batches/'+encodeURIComponent(id),{signal});if(data.vendorId!==vendorId||data.id!==id)throw Error('Payment detail scope mismatch.');return data;}

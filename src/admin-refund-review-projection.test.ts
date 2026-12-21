@@ -105,3 +105,17 @@ describe('Admin refund review read-only projection', () => {
     expect(db.refundTerminalEvidenceReview.findMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 6, take: 3 }));
   });
 });
+
+describe('Correction05 combined review unused-branch limit1',()=>{
+  it.each(['terminal','legacy'] as const)('keeps %s branch count/filter/page independent when other branch is limited to1',async active=>{
+    db.refundTerminalEvidenceReview.count.mockResolvedValue(17);db.legacyRefundFinanceReview.count.mockResolvedValue(31);
+    const terminal={limit:active==='terminal'?25:1,offset:active==='terminal'?50:0},legacy={limit:active==='legacy'?25:1,offset:active==='legacy'?75:0};
+    const result=await listAdminRefundReviews({vendorId:'vendor-a',terminal,legacy});expect(result.terminalReviews).toMatchObject({count:17,...terminal,error:null});expect(result.legacyCandidates).toMatchObject({count:31,...legacy,error:null});
+    expect(db.refundTerminalEvidenceReview.findMany).toHaveBeenCalledWith(expect.objectContaining({take:terminal.limit,skip:terminal.offset,where:{economicVendorId:'vendor-a'}}));expect(db.legacyRefundFinanceReview.findMany).toHaveBeenCalledWith(expect.objectContaining({take:legacy.limit,skip:legacy.offset,where:{observedVendorId:'vendor-a'}}));
+  });
+  it.each(['terminal','legacy'] as const)('retains explicit %s branch error without suppressing the independent branch',async failed=>{
+    if(failed==='terminal')db.refundTerminalEvidenceReview.findMany.mockRejectedValue(new Error('synthetic failure'));else db.legacyRefundFinanceReview.findMany.mockRejectedValue(new Error('synthetic failure'));
+    const result=await listAdminRefundReviews({vendorId:null,terminal:{limit:failed==='terminal'?1:25,offset:0},legacy:{limit:failed==='legacy'?1:25,offset:0}});
+    expect(result.terminalReviews.error===null).toBe(failed!=='terminal');expect(result.legacyCandidates.error===null).toBe(failed!=='legacy');expect(result.writesPerformed).toBe(false);
+  });
+});

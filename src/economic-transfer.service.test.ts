@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../backend/src/modules/finance/financial-vendor-coordination.service.js',()=>({coordinateAllocationFinancialVendors:vi.fn(async()=>{})}));
 
 const prismaMock = vi.hoisted(() => ({
   $transaction: vi.fn(),
@@ -7,6 +8,7 @@ const prismaMock = vi.hoisted(() => ({
     findUnique: vi.fn(),
   },
   vendorAllocation: {
+    findMany:vi.fn(async()=>[]),
     findUnique: vi.fn(),
     update: vi.fn(),
   },
@@ -16,6 +18,7 @@ const prismaMock = vi.hoisted(() => ({
     update: vi.fn(),
   },
   financeLedgerEntry: {
+    findMany:vi.fn(async()=>[]),
     findUnique: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
@@ -30,9 +33,11 @@ const prismaMock = vi.hoisted(() => ({
     create: vi.fn(),
   },
   financeEvent: {
+    findMany: vi.fn(async()=>[]),
     createMany: vi.fn(),
   },
   financeIntegrityAlert: {
+    findUnique:vi.fn(async()=>null),
     findMany: vi.fn(),
     upsert: vi.fn(),
     update: vi.fn(),

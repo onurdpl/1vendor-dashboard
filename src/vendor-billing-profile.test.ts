@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const prismaMock = vi.hoisted(() => ({
+  $transaction:vi.fn(),$queryRaw:vi.fn(),$executeRaw:vi.fn(),user:{findUnique:vi.fn()},
   vendor: {
     findUnique: vi.fn(),
   },
@@ -80,6 +81,7 @@ function billingProfileRecord(overrides: Record<string, unknown> = {}) {
     billingCity: null,
     billingDistrict: null,
     iban: null,
+    bankBeneficiaryName: null,
     authorizedPerson: null,
     billingEmail: null,
     billingPhone: null,
@@ -164,6 +166,10 @@ async function executeGetRoute(
 describe('vendor billing profile service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.$transaction.mockImplementation(async fn=>fn(prismaMock));
+    prismaMock.$queryRaw.mockImplementation(async()=>await prismaMock.vendor.findUnique()? [{id:'sporjinal'}]:[]);
+    prismaMock.$executeRaw.mockResolvedValue(1);
+    prismaMock.user.findUnique.mockResolvedValue({role:'ADMIN',status:'active'});
     prismaMock.vendor.findUnique.mockResolvedValue({ id: 'sporjinal' });
     prismaMock.vendorBillingProfile.findUnique.mockResolvedValue(null);
     prismaMock.vendorBillingProfile.upsert.mockResolvedValue(billingProfileRecord());
@@ -190,6 +196,7 @@ describe('vendor billing profile service', () => {
     prismaMock.vendorBillingProfile.findUnique.mockResolvedValue(
       billingProfileRecord({
         iban: 'TR000000000000000000000000',
+      bankBeneficiaryName: null,
         billingEmail: 'billing@example.test',
       }),
     );
@@ -206,6 +213,7 @@ describe('vendor billing profile service', () => {
       billingCity: null,
       billingDistrict: null,
       iban: 'TR000000000000000000000000',
+      bankBeneficiaryName: null,
       authorizedPerson: null,
       billingEmail: 'billing@example.test',
       billingPhone: null,
@@ -226,6 +234,7 @@ describe('vendor billing profile service', () => {
         billingCity: 'Istanbul',
         billingDistrict: 'Kadikoy',
         iban: 'TR000000000000000000000000',
+      bankBeneficiaryName: null,
         authorizedPerson: 'Owner',
         billingEmail: 'billing@example.test',
         billingPhone: '+905551112233',
@@ -252,6 +261,7 @@ describe('vendor billing profile service', () => {
       billingEmail: 'billing@example.test',
       billingPhone: '+905551112233',
       iban: 'TR000000000000000000000000',
+      bankBeneficiaryName: null,
     });
     expect(result).not.toHaveProperty('id');
     expect(result).not.toHaveProperty('vendorId');
@@ -277,6 +287,7 @@ describe('vendor billing profile service', () => {
       billingEmail: null,
       billingPhone: null,
       iban: null,
+    bankBeneficiaryName: null,
     });
   });
 
@@ -296,6 +307,7 @@ describe('vendor billing profile service', () => {
         billingCity: 'Istanbul',
         billingDistrict: 'Kadikoy',
         iban: null,
+    bankBeneficiaryName: null,
         authorizedPerson: 'Owner',
         billingEmail: 'billing@sporjinal.test',
         billingPhone: '+905551112233',
@@ -335,6 +347,7 @@ describe('vendor billing profile service', () => {
         billingCity: 'Istanbul',
         billingDistrict: 'Kadikoy',
         iban: null,
+    bankBeneficiaryName: null,
         authorizedPerson: 'Owner',
         billingEmail: 'billing@sporjinal.test',
         billingPhone: '+905551112233',
@@ -350,6 +363,7 @@ describe('vendor billing profile service', () => {
         billingCity: 'Istanbul',
         billingDistrict: 'Kadikoy',
         iban: null,
+    bankBeneficiaryName: null,
         authorizedPerson: 'Owner',
         billingEmail: 'billing@sporjinal.test',
         billingPhone: '+905551112233',
@@ -601,6 +615,10 @@ describe('vendor billing profile service', () => {
 describe('vendor billing context isolation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.$transaction.mockImplementation(async fn=>fn(prismaMock));
+    prismaMock.$queryRaw.mockImplementation(async()=>await prismaMock.vendor.findUnique()? [{id:'sporjinal'}]:[]);
+    prismaMock.$executeRaw.mockResolvedValue(1);
+    prismaMock.user.findUnique.mockResolvedValue({role:'ADMIN',status:'active'});
   });
 
   it('resolves a vendor own linked context and denies an unlinked context', async () => {
@@ -637,6 +655,10 @@ describe('vendor billing context isolation', () => {
 describe('vendor billing profile routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.$transaction.mockImplementation(async fn=>fn(prismaMock));
+    prismaMock.$queryRaw.mockImplementation(async()=>await prismaMock.vendor.findUnique()? [{id:'sporjinal'}]:[]);
+    prismaMock.$executeRaw.mockResolvedValue(1);
+    prismaMock.user.findUnique.mockResolvedValue({role:'ADMIN',status:'active'});
     prismaMock.vendor.findUnique.mockResolvedValue({ id: 'sporjinal' });
     prismaMock.vendorBillingProfile.findUnique.mockResolvedValue(null);
     prismaMock.vendorBillingProfile.upsert.mockResolvedValue(billingProfileRecord());
@@ -647,6 +669,7 @@ describe('vendor billing profile routes', () => {
   it('registers and serves the vendor self-view through auth, role, and vendor access guards', async () => {
     prismaMock.vendorBillingProfile.findUnique.mockResolvedValue(billingProfileRecord({
       iban: 'TR000000000000000000000000',
+      bankBeneficiaryName: null,
     }));
     const registered = createRegisteredRoutes();
     const options = registered.getOptions.get('/vendor/billing-profile');
@@ -665,6 +688,7 @@ describe('vendor billing profile routes', () => {
     expect(result).toEqual(expect.objectContaining({
       legalCompanyName: 'Sporjinal Spor Malzemeleri A.S.',
       iban: 'TR000000000000000000000000',
+      bankBeneficiaryName: null,
     }));
     expect(result).not.toHaveProperty('vendorId');
     expect(prismaMock.vendorBillingProfile.findUnique).toHaveBeenCalledWith({ where: { vendorId: 'sporjinal' } });

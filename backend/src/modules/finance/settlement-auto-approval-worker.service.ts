@@ -1,3 +1,5 @@
+import {withExecutionOwner} from './settlement-execution-ownership.js';
+import { recoverConfirmedExhaustion, recoverInterruptedManagedAttempt, technicalBudgetAllowsHoldSuccessor } from './settlement-auto-approval-technical-recovery.service.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { SettlementApprovalStatus, SettlementDraftCreationOrigin } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
@@ -77,7 +79,7 @@ async function vendorHoldWasResolved(input: {
 }
 
 /** Locally callable only. No startup, scheduler, route, or UI registers this worker. */
-export async function runAutomaticSettlementApprovalWorker(input: { vendorId: string }): Promise<{
+async function runManagedWorker(input: { vendorId: string }): Promise<{
   vendorId: string;
   candidatesChecked: number;
   outcomes: WorkerOutcome[];
@@ -111,7 +113,7 @@ export async function runAutomaticSettlementApprovalWorker(input: { vendorId: st
         category: 'DATABASE_READ_FAILED', error, vendorId, settlementApprovalId: draft.id });
       throw error;
     });
-    const previous = await prisma.settlementAutoApprovalAttempt.findFirst({
+    let previous = await prisma.settlementAutoApprovalAttempt.findFirst({
       where: { settlementApprovalId: draft.id },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { id: true, outcome: true, reasonCode: true, reasonDetail: true },
@@ -120,11 +122,24 @@ export async function runAutomaticSettlementApprovalWorker(input: { vendorId: st
         category: 'DATABASE_READ_FAILED', error, vendorId, settlementApprovalId: draft.id });
       throw error;
     });
+    const managedChain=await prisma.settlementAutoApprovalAttempt.findMany({where:{settlementApprovalId:draft.id,vendorId},include:{events:true}});
+    if(managedChain.some(r=>r.events.some(e=>['INTERRUPTION_CONTINUATION_V1','MANAGED_HOLD_SUCCESSOR_V1'].includes(e.reasonCode??'')))){
+      const parents=new Set<string>();let valid=true;
+      for(const row of managedChain)for(const e of row.events.filter(e=>['INTERRUPTION_CONTINUATION_V1','C5C13_DEFERRED_CLAIM_V1','MANAGED_HOLD_SUCCESSOR_V1'].includes(e.reasonCode??''))){try{const m=JSON.parse(e.reasonDetail??'null');if(typeof m?.parentId!=='string')valid=false;else parents.add(m.parentId);}catch{valid=false;}}
+      const leaves=managedChain.filter(r=>!parents.has(r.id));if(!valid||leaves.length!==1){outcomes.push({settlementApprovalId:draft.id,attemptId:null,classification:'UNKNOWN',reasonCode:'MANAGED_CHAIN_CONFLICT'});continue;}previous=leaves[0];
+    }
+    if (!unresolved && previous?.outcome === 'TECHNICAL_FAILURE') {
+      const interrupted=await recoverInterruptedManagedAttempt({vendorId,settlementApprovalId:draft.id,attemptId:previous.id});if(interrupted){outcomes.push({settlementApprovalId:draft.id,attemptId:previous.id,classification:'UNKNOWN',reasonCode:'MANAGED_INTERRUPTION_PROCESSED'});continue;}
+      const recovery = await recoverConfirmedExhaustion({ vendorId, settlementApprovalId: draft.id, parentId: previous.id });
+      if (recovery) { outcomes.push({ settlementApprovalId: draft.id, attemptId: recovery.attemptId,
+        classification: recovery.classification, reasonCode: recovery.reasonCode }); continue; }
+    }
+    if(unresolved){const recovered=await recoverInterruptedManagedAttempt({vendorId,settlementApprovalId:draft.id,attemptId:unresolved.id});if(recovered){outcomes.push({settlementApprovalId:draft.id,attemptId:unresolved.id,classification:'UNKNOWN',reasonCode:'MANAGED_INTERRUPTION_PROCESSED'});continue;}}
     let attemptId = unresolved?.id ?? previous?.id ?? randomUUID();
     let createAttempt = !previous;
     if (!unresolved && previous?.outcome === 'BLOCKED') {
       try {
-        if (await vendorHoldWasResolved({ settlementApprovalId: draft.id, vendorId,
+        if (await technicalBudgetAllowsHoldSuccessor(draft.id) && await vendorHoldWasResolved({ settlementApprovalId: draft.id, vendorId,
           attemptId: previous.id, reasonCode: previous.reasonCode, reasonDetail: previous.reasonDetail })) {
           attemptId = `recovery:${createHash('sha256').update(previous.id).digest('hex')}`;
           createAttempt = true;
@@ -141,7 +156,7 @@ export async function runAutomaticSettlementApprovalWorker(input: { vendorId: st
     if (createAttempt) {
       try {
         await approveSettlementDraftInternally({ settlementApprovalId: draft.id,
-          expectedVendorId: vendorId, attemptId });
+          expectedVendorId: vendorId, attemptId, holdParentId: previous?.outcome==='BLOCKED'?previous.id:undefined });
       } catch (error) {
         // The canonical service persists or reconciles its own outcome. Never infer
         // success or issue another financial attempt from an exception.
@@ -176,3 +191,5 @@ export async function runAutomaticSettlementApprovalWorker(input: { vendorId: st
   }
   return { vendorId, candidatesChecked: drafts.length, outcomes };
 }
+
+export async function runAutomaticSettlementApprovalWorker(input:{vendorId:string}){return withExecutionOwner(input.vendorId,()=>runManagedWorker(input));}

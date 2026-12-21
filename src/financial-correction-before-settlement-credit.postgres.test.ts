@@ -1,5 +1,9 @@
+import {appendFileSync} from 'node:fs';
+import { freshSettlementMonetary } from '../tests/support/settlement-monetary-evidence.js';
+import { evidence, outcome, fresh, holdBeforeCommit, traceApply, actualWait } from '../tests/support/financial-correction-lifecycle.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
@@ -34,14 +38,15 @@ describeWithPostgres('before-settlement financial correction credit with isolate
   let cancelPayoutBatch: typeof import('../backend/src/modules/finance/finance.service.js')['cancelPayoutBatch'];
   let recordVerifiedDeliveredObservation: typeof import('../backend/src/modules/shipping/allocation-delivered-observation.service.js')['recordVerifiedDeliveredObservation'];
   let evaluateSaleSettlementDelay: typeof import('../backend/src/modules/finance/settlement-delay-eligibility.service.js')['evaluateSaleSettlementDelay'];
+  let preserveTargetFixture=false;
   const settlementIds: string[] = [];
   const payoutIds: string[] = [];
 
-  function normalized(amount: string) {
+  function normalized(amount: string, total='150.00') {
     return normalizeRefundEvidence({
       sourceShopifyRefundId, sourceShopifyOrderId, vendorAllocationId: ids.allocation,
-      monetaryClassification: 'MONETARY_REFUND', refundTotalAmount: '150.00', currency: 'TRY',
-      transactions: [{ transactionGid: `gid://shopify/OrderTransaction/${runId}`, kind: 'REFUND', status: 'SUCCESS', amount: '150.00', currency: 'TRY' }],
+      monetaryClassification: 'MONETARY_REFUND', refundTotalAmount: total, currency: 'TRY',
+      transactions: [{ transactionGid: `gid://shopify/OrderTransaction/${runId}`, kind: 'REFUND', status: 'SUCCESS', amount: total, currency: 'TRY' }],
       refundLines: [{ sourceLineItemId: `gid://shopify/LineItem/${runId}`, quantity: 2, subtotalAmount: amount, currency: 'TRY' }],
       historicalEconomicVendorId: ids.vendor, historicalSaleFinanceLedgerEntryId: ids.sale,
       supersededSaleLedgerIds: [],
@@ -98,7 +103,7 @@ describeWithPostgres('before-settlement financial correction credit with isolate
     ({ preparePayoutBatch, cancelPayoutBatch } = await import('../backend/src/modules/finance/finance.service.js'));
     ({ recordVerifiedDeliveredObservation } = await import('../backend/src/modules/shipping/allocation-delivered-observation.service.js'));
     ({ evaluateSaleSettlementDelay } = await import('../backend/src/modules/finance/settlement-delay-eligibility.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: testDatabaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: testDatabaseUrl }) });
     await db.$connect();
     if (package4Target) {
       const [identity] = await db.$queryRaw<Array<{ databaseName: string; port: number; version: string;
@@ -177,6 +182,7 @@ describeWithPostgres('before-settlement financial correction credit with isolate
   });
 
   afterEach(async () => {
+    if(preserveTargetFixture){preserveTargetFixture=false;await db.$disconnect();return;}
     if (!db) return;
     if (await db.settlementAutoApprovalAttempt.count({ where: { vendorId: ids.vendor } })) {
       // The durable approval attempt and its events retain their protected parents
@@ -590,4 +596,112 @@ describeWithPostgres('before-settlement financial correction credit with isolate
     expect(await db.vendorBalanceEvent.count({ where: { vendorId: ids.vendor,
       type: 'VENDOR_DEBT_CREATED' } })).toBe(1);
   });
+  it('01B3.2 before-settlement-credit existing writer fences stale Apply with exact rollback', async()=>{
+    await setHundredTryCreditFixture();await addEligibleFutureSale();
+    const input=await inputFor(); const {prisma}=await import('../backend/src/db/prisma.js');
+    const before=await db.vendor.findUniqueOrThrow({where:{id:ids.vendor}});
+    const gate=holdBeforeCommit(prisma);const holder=createDraftApproval({vendorId:ids.vendor});let applying:any;
+    try {
+      await gate.ready;applying=Promise.allSettled([applyBeforeSettlementFinancialCorrectionCredit(input,traceApply(db) as never)]);
+      await actualWait(db,gate.pid());gate.release();const held=await holder;settlementIds.push(held.id);
+      const result=await applying;const state=await fresh('01B3.2 before-settlement-credit fenced rollback',ids.vendor);
+      evidence('01B3.2 before-settlement-credit outcomes',{held,apply:result.map(outcome)});
+      expect(result[0].status).toBe('rejected');
+      expect(result[0].reason).toMatchObject({code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'40001'}}}});
+      expect(await db.financialCorrectionAuthority.count({where:{reviewId:ids.review}})).toBe(0);
+      expect(await db.financialCorrectionBaselineClaim.count({where:{acceptedEvidenceSnapshotId:ids.snapshot}})).toBe(0);
+      expect(held.netPayableMinor).toBe(15000); expect(held.correctionCreditMinor).toBe(0);
+      expect(state.vendorBalanceEvent.filter((row:any)=>row.sourceId===ids.review)).toHaveLength(0);
+      expect(await db.vendor.findUniqueOrThrow({where:{id:ids.vendor}})).toEqual(before);
+    } finally {gate.release();gate.restore();await Promise.allSettled([holder]);if(applying)await applying;}
+  });
+
+  it('01B3.2 before-credit Apply first includes exact 100 credit in later DRAFT',async()=>{
+    await setHundredTryCreditFixture();await addEligibleFutureSale();const applied=await applyBeforeSettlementFinancialCorrectionCredit(await inputFor(),db as never);
+    const draft=await createDraftApproval({vendorId:ids.vendor});settlementIds.push(draft.id);
+    expect(draft.netPayableMinor).toBe(25000);expect(draft.correctionCreditMinor).toBe(10000);
+    expect(draft.correctionCreditLines.map(row=>row.creditId)).toEqual([applied.creditId]);
+    await fresh('01B3.2 before-credit Apply first exact sources',ids.vendor);
+  });
+  it('01B3.2 before-credit DRAFT committed first rejects later Apply',async()=>{
+    await setHundredTryCreditFixture();await addEligibleFutureSale();const input=await inputFor();const draft=await createDraftApproval({vendorId:ids.vendor});settlementIds.push(draft.id);
+    await expect(applyBeforeSettlementFinancialCorrectionCredit(input,db as never)).rejects.toThrow();
+    expect(await db.financialCorrectionAuthority.count({where:{reviewId:ids.review}})).toBe(0);
+    expect(draft.netPayableMinor).toBe(15000);await fresh('01B3.2 before-credit DRAFT first',ids.vendor);
+  });
+
+  it('01B3.3 exact whole Credit-only authority finalizes independently of payment and carries after cutoff',async()=>{
+    preserveTargetFixture=true;await setHundredTryCreditFixture();const applied=await applyBeforeSettlementFinancialCorrectionCredit(await inputFor(),db as never);
+    await db.financeLedgerEntry.updateMany({where:{id:{in:[ids.sale,ids.refundLedger]}},data:{payoutStatus:'PAID',settlementStatus:'SETTLED'}});
+    const api=await import('../backend/src/modules/finance/settlement-approval.service.js');const d=await api.createSettlementMonetaryDraft({vendorId:ids.vendor});expect(d.netPayableMinor).toBe(10000);expect(d.lines).toHaveLength(0);expect(d.correctionCreditLines[0].creditId).toBe(applied.creditId);
+    await approveSettlementApproval(d.id,ids.admin);const x=await freshSettlementMonetary(d.id);expect(x.calculation[0].status).toBe('FINALIZED');expect(x.applications).toMatchObject([{sourceType:'CORRECTION_CREDIT',amountMinor:10000,signedEffectMinor:10000,status:'FINALIZED'}]);expect(x.sources.credits[0].amountMinor).toBe(10000);expect(x.header.approvedAt).not.toBeNull();
+  });
+  it('01B3.3 Credit excluded by explicit cutoff remains automatically available later without manual transfer',async()=>{
+    preserveTargetFixture=true;await setHundredTryCreditFixture();const applied=await applyBeforeSettlementFinancialCorrectionCredit(await inputFor(),db as never);await addEligibleFutureSale();
+    const cutoff=new Date();const later=new Date(cutoff.getTime()+60000);await db.financialCorrectionAuthority.update({where:{id:applied.id},data:{appliedAt:later}});
+    const api=await import('../backend/src/modules/finance/settlement-approval.service.js');const d=await api.createSettlementMonetaryDraft({vendorId:ids.vendor,periodEnd:cutoff});expect(d.correctionCreditMinor).toBe(0);await approveSettlementApproval(d.id,ids.admin);const before=await freshSettlementMonetary(d.id);expect(before.applications).toHaveLength(0);
+    const second=await api.createSettlementMonetaryDraft({vendorId:ids.vendor,periodEnd:new Date(later.getTime()+60000)});expect(second.netPayableMinor).toBe(10000);expect(second.correctionCreditLines[0].creditId).toBe(applied.creditId);await approveSettlementApproval(second.id,ids.admin);await freshSettlementMonetary(second.id);
+  });
+
+  it('01B3.3 supplied2220 multi-source result keeps independent Credit200 RefundAdjustment880 and debt100 distinct',async()=>{
+    preserveTargetFixture=true;await setHundredTryCreditFixture();
+    // Existing accepted Correction fixture derives200 net credit from its frozen
+    // components, not an inserted arbitrary correction effect.
+    const accepted=normalized('250.00','250.00'),incoming=normalized('50.00','250.00');await db.financeLedgerEntry.update({where:{id:ids.refundLedger},data:{amount:'250.00'}});await db.refundRecord.update({where:{id:ids.refundRecord},data:{amount:'250.00'}});await db.refundEvidenceSnapshot.update({where:{id:ids.snapshot},data:{refundTotalAmount:'250.00',normalizedTransactionsJson:accepted.normalizedTransactionsJson,normalizedRefundLinesJson:accepted.normalizedRefundLinesJson,normalizedOwnershipJson:accepted.normalizedOwnershipJson,normalizedEvidenceJson:accepted.normalizedEvidenceJson,evidenceHash:accepted.evidenceHash}});await db.refundTerminalConflictEvidence.update({where:{id:ids.incoming},data:{refundTotalAmount:'250.00',normalizedEvidenceJson:incoming.normalizedEvidenceJson,evidenceHash:incoming.evidenceHash}});await db.refundTerminalEvidenceReview.update({where:{id:ids.review},data:{storedEvidenceHash:accepted.evidenceHash,incomingEvidenceHash:incoming.evidenceHash}});
+    const credit=await applyBeforeSettlementFinancialCorrectionCredit(await inputFor(),db as never);expect(credit.grossCreditMinor).toBe(20000);
+    await db.financeLedgerEntry.updateMany({where:{id:{in:[ids.sale,ids.refundLedger]}},data:{payoutStatus:'PAID',settlementStatus:'SETTLED'}});await addEligibleFutureSale();await db.financeLedgerEntry.update({where:{id:ids.futureSale},data:{amount:'3000.00'}});
+    const {addAcceptedRefundObligation}=await import('../tests/support/settlement-monetary-evidence.js');const ra=await addAcceptedRefundObligation(db,{id:runId+'-ra',vendorId:ids.vendor,orderId:ids.order,netMinor:88000,kind:'adjustment',at:new Date('2026-01-02')});const debt=await addAcceptedRefundObligation(db,{id:runId+'-debt',vendorId:ids.vendor,orderId:ids.order,netMinor:10000,kind:'debt',at:new Date('2026-01-01')});
+    const api=await import('../backend/src/modules/finance/settlement-approval.service.js');const d=await api.createSettlementMonetaryDraft({vendorId:ids.vendor});expect(d.netPayableMinor).toBe(222000);await approveSettlementApproval(d.id,ids.admin);const x=await freshSettlementMonetary(d.id);expect(x.applications.map(a=>[a.sourceType,a.amountMinor])).toEqual(expect.arrayContaining([['CORRECTION_CREDIT',20000],['REFUND_ADJUSTMENT',88000],['VENDOR_DEBT',10000]]));expect(x.applications.find(a=>a.refundAdjustmentId===ra.sourceId)).toBeTruthy();expect(x.applications.find(a=>a.debtEventId===debt.sourceId)).toBeTruthy();
+    // 01B3.5: consume the exact approved mixed-source result without consuming
+    // its finalized sources again. Same legitimate Correction producer above.
+    const payments=await import('../backend/src/modules/finance/settlement-payment.service.js');const prepared=await payments.prepareSettlementPayment({settlementId:d.id,vendorId:ids.vendor,actorId:ids.admin});expect(prepared.kind).toBe('PAYOUT');if(prepared.kind!=='PAYOUT')throw new Error('positive2220 required');
+    const {getFinancePosition}=await import('../backend/src/modules/finance/finance-read-model.service.js');
+    const position=await getFinancePosition({audience:'VENDOR',vendorId:ids.vendor});
+    expect(position.settlements.find(s=>s.settlementId===d.id)).toMatchObject({headerNetMinor:'222000',preparedMinor:'222000',approvedUnpaid:true});
+    expect(position.sources.find(s=>s.reference.type==='CORRECTION_CREDIT'&&s.reference.id===credit.creditId)).toMatchObject({originalMinor:'20000',targetFinalizedMinor:'20000',availableMinor:'0'});
+    expect(position.sources.find(s=>s.reference.id===ra.sourceId)).toMatchObject({originalMinor:'88000',targetFinalizedMinor:'88000',availableMinor:'0'});
+    expect(position.sources.find(s=>s.reference.id===debt.sourceId)).toMatchObject({originalMinor:'10000',targetFinalizedMinor:'10000',availableMinor:'0'});
+    const banking=await import('../backend/src/modules/vendors/vendor-billing-profile.service.js');await banking.upsertVendorBillingProfile(ids.vendor,{legalCompanyName:'Synthetic Vendor',taxNumber:'synthetic',taxOffice:'Synthetic',billingAddress:'Synthetic',iban:'AT611904300234573201',bankBeneficiaryName:'Synthetic declared beneficiary'},{actor:{userId:ids.admin}});
+    await payments.reviewSettlementPayment(prepared.batch.id,ids.admin);await payments.markSettlementPaymentPaid({payoutBatchId:prepared.batch.id,actorId:ids.admin,eftAmountMinor:222000,paidAt:new Date().toISOString(),eftDeclaredAt:new Date(Date.now()-1000).toISOString(),paymentReference:runId+'-synthetic-bank-reference'});
+    const completed=await freshSettlementMonetary(d.id);expect(completed.applications).toEqual(x.applications);expect(completed.header).toEqual(x.header);expect((await db.payoutBatch.findUniqueOrThrow({where:{id:prepared.batch.id}})).netAmount.toString()).toBe('2220');expect((await db.settlementPaymentAllocation.findUniqueOrThrow({where:{payoutBatchId:prepared.batch.id}}))).toMatchObject({status:'COMPLETED',approvedAmountMinor:222000,paymentAmountMinor:222000});
+
+    const paidPosition=await getFinancePosition({audience:'VENDOR',vendorId:ids.vendor});
+    expect(paidPosition.settlements.find(s=>s.settlementId===d.id)?.approvedUnpaid).toBe(false);
+    expect(paidPosition.payments.find(p=>p.payoutId===prepared.batch.id)).toMatchObject({kind:'RECORDED_PAYMENT',amountMinor:'222000'});
+
+  });
+
+  it('01B3.5 historical Credit-only approval participates in oldest eligible debt priority',async()=>{
+    preserveTargetFixture=true;await setHundredTryCreditFixture();await applyBeforeSettlementFinancialCorrectionCredit(await inputFor(),db as never);await db.financeLedgerEntry.updateMany({where:{id:{in:[ids.sale,ids.refundLedger]}},data:{payoutStatus:'PAID',settlementStatus:'SETTLED'}});
+    const old=await createDraftApproval({vendorId:ids.vendor});expect(old.netPayableMinor).toBe(10000);expect(old.lines).toHaveLength(0);await approveSettlementApproval(old.id,ids.admin);
+    const {addAcceptedRefundObligation,createEligibleTargetCapacity}=await import('../tests/support/settlement-monetary-evidence.js');await addAcceptedRefundObligation(db,{id:runId+'-priority-debt',vendorId:ids.vendor,orderId:ids.order,netMinor:5000,kind:'debt',at:new Date('2026-01-02')});await createEligibleTargetCapacity(db,{id:runId+'-priority-sale',vendorId:ids.vendor,orderId:ids.order,amountMinor:30000});const later=await createDraftApproval({vendorId:ids.vendor});await approveSettlementApproval(later.id,ids.admin);
+    const payments=await import('../backend/src/modules/finance/settlement-payment.service.js');await expect(payments.prepareSettlementPayment({vendorId:ids.vendor,settlementId:later.id,actorId:ids.admin})).rejects.toThrow('OLDER_ELIGIBLE');const a=await payments.prepareSettlementPayment({vendorId:ids.vendor,settlementId:old.id,actorId:ids.admin});expect(a.kind).toBe('PAYOUT');if(a.kind!=='PAYOUT')throw new Error('positive credit payment');expect(Number(a.batch.netAmount)).toBe(50);const b=await payments.prepareSettlementPayment({vendorId:ids.vendor,settlementId:later.id,actorId:ids.admin});expect(b.kind).toBe('PAYOUT');if(b.kind!=='PAYOUT')throw new Error('positive later payment');expect(Number(b.batch.netAmount)).toBe(300);await freshSettlementMonetary(old.id);
+  });
+
+  it.each(['DRAFT','APPROVED'] as const)('01B3.4 whole historical Credit %s excludes target duplicate and releases only its own ownership',async state=>{
+    preserveTargetFixture=true;await setHundredTryCreditFixture();const credit=await applyBeforeSettlementFinancialCorrectionCredit(await inputFor(),db as never);await addEligibleFutureSale();const old=await createDraftApproval({vendorId:ids.vendor});expect(old.correctionCreditLines.map(l=>l.creditId)).toEqual([credit.creditId]);if(state==='APPROVED')await approveSettlementApproval(old.id,ids.admin);
+    const {createEligibleTargetCapacity}=await import('../tests/support/settlement-monetary-evidence.js');await createEligibleTargetCapacity(db,{id:runId+'-compat-credit88',vendorId:ids.vendor,orderId:ids.order,amountMinor:8800});const api=await import('../backend/src/modules/finance/settlement-approval.service.js');const d=await api.createSettlementMonetaryDraft({vendorId:ids.vendor});expect(d.netPayableMinor).toBe(8800);expect(d.correctionCreditLines).toHaveLength(0);await approveSettlementApproval(d.id,ids.admin);const before=await freshSettlementMonetary(d.id);expect(before.applications).toHaveLength(0);expect(await db.financialCorrectionCreditSettlementLine.count({where:{creditId:credit.creditId,status:'ACTIVE'}})).toBe(1);const history=await wp4History(ids.vendor,'CORRECTION_CREDIT',credit.creditId);expect(history.amounts).toMatchObject({originalMinor:'10000',availableMinor:'0',[state==='DRAFT'?'legacySettlementProvisionalMinor':'legacySettlementFinalizedMinor']:'10000'});expect(history.outstandingMinor).toBe(state==='DRAFT'?'10000':'0');
+    if(state==='DRAFT'){await api.cancelSettlementApproval(old.id,ids.admin);const next=await api.createSettlementMonetaryDraft({vendorId:ids.vendor});expect(next.correctionCreditLines.map(l=>l.creditId)).toEqual([credit.creditId]);expect(next.correctionCreditMinor).toBe(10000);await approveSettlementApproval(next.id,ids.admin);const after=await freshSettlementMonetary(next.id);expect(after.applications.filter(a=>a.sourceType==='CORRECTION_CREDIT')).toMatchObject([{correctionCreditId:credit.creditId,amountMinor:10000,status:'FINALIZED'}]);expect((await freshSettlementMonetary(d.id)).header).toEqual(before.header);const releasedHistory=await wp4History(ids.vendor,'CORRECTION_CREDIT',credit.creditId);expect(releasedHistory.amounts).toMatchObject({legacyReleasedMinor:'10000',targetFinalizedMinor:'10000',availableMinor:'0'});expect(releasedHistory.outstandingMinor).toBe('0');}
+  });
+  it('WP3B Stage4 approved 8020 Order projection reconciles exact 10000 SALE, Credit200, Refund880 and Debt100',async()=>{
+    preserveTargetFixture=true;await setHundredTryCreditFixture();
+    // Existing accepted Correction fixture derives200 net credit from its frozen
+    // components, not an inserted arbitrary correction effect.
+    const accepted=normalized('250.00','250.00'),incoming=normalized('50.00','250.00');await db.financeLedgerEntry.update({where:{id:ids.refundLedger},data:{amount:'250.00'}});await db.refundRecord.update({where:{id:ids.refundRecord},data:{amount:'250.00'}});await db.refundEvidenceSnapshot.update({where:{id:ids.snapshot},data:{refundTotalAmount:'250.00',normalizedTransactionsJson:accepted.normalizedTransactionsJson,normalizedRefundLinesJson:accepted.normalizedRefundLinesJson,normalizedOwnershipJson:accepted.normalizedOwnershipJson,normalizedEvidenceJson:accepted.normalizedEvidenceJson,evidenceHash:accepted.evidenceHash}});await db.refundTerminalConflictEvidence.update({where:{id:ids.incoming},data:{refundTotalAmount:'250.00',normalizedEvidenceJson:incoming.normalizedEvidenceJson,evidenceHash:incoming.evidenceHash}});await db.refundTerminalEvidenceReview.update({where:{id:ids.review},data:{storedEvidenceHash:accepted.evidenceHash,incomingEvidenceHash:incoming.evidenceHash}});
+    const credit=await applyBeforeSettlementFinancialCorrectionCredit(await inputFor(),db as never);expect(credit.grossCreditMinor).toBe(20000);
+    await db.financeLedgerEntry.updateMany({where:{id:{in:[ids.sale,ids.refundLedger]}},data:{payoutStatus:'PAID',settlementStatus:'SETTLED'}});await addEligibleFutureSale();await db.financeLedgerEntry.update({where:{id:ids.futureSale},data:{amount:'10000.00',commissionPercentSnapshot:'10.00',commissionVatPercentSnapshot:'20.00'}});
+    const {addAcceptedRefundObligation}=await import('../tests/support/settlement-monetary-evidence.js');const ra=await addAcceptedRefundObligation(db,{id:runId+'-ra',vendorId:ids.vendor,orderId:ids.order,netMinor:88000,kind:'adjustment',at:new Date('2026-01-02')});const debt=await addAcceptedRefundObligation(db,{id:runId+'-debt',vendorId:ids.vendor,orderId:ids.order,netMinor:10000,kind:'debt',at:new Date('2026-01-01')});
+    const api=await import('../backend/src/modules/finance/settlement-approval.service.js');const d=await api.createSettlementMonetaryDraft({vendorId:ids.vendor});expect(d.netPayableMinor).toBe(802000);await approveSettlementApproval(d.id,ids.admin);const x=await freshSettlementMonetary(d.id);expect(x.applications.map(a=>[a.sourceType,a.amountMinor])).toEqual(expect.arrayContaining([['CORRECTION_CREDIT',20000],['REFUND_ADJUSTMENT',88000],['VENDOR_DEBT',10000]]));expect(x.applications.find(a=>a.refundAdjustmentId===ra.sourceId)).toBeTruthy();expect(x.applications.find(a=>a.debtEventId===debt.sourceId)).toBeTruthy();
+    const {getSettlementOrderDetail}=await import('../backend/src/modules/finance/finance-read-model.service.js');const detail=await getSettlementOrderDetail({audience:'VENDOR',vendorId:ids.vendor},d.id);expect(detail?.totals).toMatchObject({salesMinor:'1000000',commissionMinor:'100000',commissionVatMinor:'20000',netMinor:'802000',baseNetMinor:'900000'});expect(detail?.orders).toMatchObject([{salesMinor:'1000000',commissionMinor:'100000',commissionVatMinor:'20000',netSaleEntitlementMinor:'880000',quantity:{verification:'UNKNOWN',total:null}}]);expect(detail?.applications.filter(a=>a.type==='CORRECTION_CREDIT')).toMatchObject([{amountMinor:'20000',signedEffectMinor:'20000',includedInBase:true}]);expect(detail?.applications).toHaveLength(3);if(process.env.SETTLEMENT_MONETARY_EVIDENCE)appendFileSync(process.env.SETTLEMENT_MONETARY_EVIDENCE,JSON.stringify({label:'WP3B actual 8020 projection',detail})+'\n');
+    const history=await wp4History(ids.vendor,'CORRECTION_CREDIT',credit.creditId);expect(history).toMatchObject({outstandingMinor:'0',amounts:{originalMinor:'20000',targetFinalizedMinor:'20000',availableMinor:'0'}});expect(history.history.filter(e=>e.recordType==='TARGET_APPLICATION')).toHaveLength(1);expect(history.history.find(e=>e.recordType==='CREDIT_SETTLEMENT_OWNERSHIP')?.corroborating).toBe(true);
+  });
+
 });
+
+async function wp4History(vendorId:string,type:'REFUND_ADJUSTMENT'|'VENDOR_DEBT'|'CORRECTION_CREDIT'|'CORRECTION_DEDUCTION',id:string){
+ const {getFinancialSourceHistory}=await import('../backend/src/modules/finance/finance-read-model.service.js');
+ const value=await getFinancialSourceHistory({audience:'VENDOR',vendorId},{type,id});
+ expect(value).not.toBeNull();
+ if(process.env.WP4_HISTORY_EVIDENCE){const {appendFileSync}=await import('node:fs');appendFileSync(process.env.WP4_HISTORY_EVIDENCE,JSON.stringify({type,id,value})+'\n');}
+ return value as import('../backend/src/modules/finance/finance.types.js').FinancialSourceHistoryDetail;
+}

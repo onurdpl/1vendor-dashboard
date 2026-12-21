@@ -1,5 +1,8 @@
+import { freshSettlementMonetary, createEligibleTargetCapacity } from '../tests/support/settlement-monetary-evidence.js';
+import { evidence, outcome, fresh, holdBeforeCommit, traceApply, actualWait } from '../tests/support/financial-correction-lifecycle.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -19,6 +22,7 @@ describeWithPostgres('approved-settlement financial correction credit with isola
   let sourceShopifyOrderId: string;
   let sourceShopifyRefundId: string;
   let serviceCreatedOrigin = false;
+  let targetOrigin=false;
   let db: PrismaClient;
   let normalizeRefundEvidence: typeof import('../backend/src/modules/finance/refund-evidence-normalizer.service.js')['normalizeRefundEvidence'];
   let previewTerminalFinancialCorrection: typeof import('../backend/src/modules/finance/financial-correction-preview.service.js')['previewTerminalFinancialCorrection'];
@@ -93,7 +97,7 @@ describeWithPostgres('approved-settlement financial correction credit with isola
     expect(sale.settlementDelayDaysSnapshot).toBe(0);
     expect(evaluateSaleSettlementDelay(sale).eligible).toBe(true);
 
-    const draft = await createDraftApproval({ vendorId: ids.vendor });
+    const draft = targetOrigin ? await (await import('../backend/src/modules/finance/settlement-approval.service.js')).createSettlementMonetaryDraft({vendorId:ids.vendor}) : await createDraftApproval({ vendorId: ids.vendor });
     ids.origin = draft.id;
     expect(draft.status).toBe('draft');
     expect(draft.lines).toHaveLength(2);
@@ -135,7 +139,7 @@ describeWithPostgres('approved-settlement financial correction credit with isola
     ({ preparePayoutBatch, cancelPayoutBatch } = await import('../backend/src/modules/finance/finance.service.js'));
     ({ recordVerifiedDeliveredObservation } = await import('../backend/src/modules/shipping/allocation-delivered-observation.service.js'));
     ({ evaluateSaleSettlementDelay } = await import('../backend/src/modules/finance/settlement-delay-eligibility.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     const accepted = normalized('150.00');
     const incoming = normalized('50.00');
@@ -203,6 +207,7 @@ describeWithPostgres('approved-settlement financial correction credit with isola
   });
 
   afterEach(async () => {
+    if(targetOrigin){targetOrigin=false;await db.$disconnect();return;}
     if (!db) return;
     // The observation is immutable and protects its allocation and source. The
     // CI database is disposable; keep this test's unique fixture intact.
@@ -429,4 +434,47 @@ describeWithPostgres('approved-settlement financial correction credit with isola
     expect(await db.payoutBatchLine.count({ where: { financeLedgerEntryId: ids.sale } })).toBe(payout ? 1 : 0);
     expect(await db.payoutBatchLine.count({ where: { financeLedgerEntryId: ids.refundLedger } })).toBe(payout ? 1 : 0);
   });
+
+  it('01B2B5 approved-settlement-credit held writer then waiting Apply preserves existing authority', async()=>{
+    await createServiceApprovedOrigin();
+    const input=await inputFor(); const {prisma}=await import('../backend/src/db/prisma.js');
+    const gate=holdBeforeCommit(prisma);const holder=preparePayoutBatch({vendorId:ids.vendor},ids.admin);let pending:PromiseSettledResult<any>[]=[];
+    try{await gate.ready;const applying=Promise.allSettled([applyCredit(input,traceApply(db) as never)]);await actualWait(db,gate.pid());gate.release();const held=await holder;payoutIds.push(held.id);const result=await applying;pending=result;
+      await fresh('01B2B5 approved-settlement-credit held-writer-result',ids.vendor);evidence('01B2B5 approved-settlement-credit outcomes',{ids,held,apply:result.map(outcome)});
+      expect(result[0].status).toBe('rejected');
+    }finally{gate.release();gate.restore();await Promise.allSettled([holder]);}
+  });
+  it('01B2B5 approved-settlement-credit Apply committed first control',async()=>{
+    await createServiceApprovedOrigin(); const input=await inputFor();const applied=await applyCredit(input,db as never);const result=await Promise.allSettled([preparePayoutBatch({vendorId:ids.vendor},ids.admin)]);const held=result[0].status==='fulfilled'?result[0].value:null;if(held)payoutIds.push(held.id);
+    await fresh('01B2B5 approved-settlement-credit apply-first',ids.vendor);evidence('01B2B5 approved-settlement-credit apply-first outcomes',{ids,applied,operation:result.map(outcome)});expect(result[0].status).toBe('rejected');
+  });
+  it('01B2B5 approved-settlement-credit writer committed first control',async()=>{
+    await createServiceApprovedOrigin(); const input=await inputFor();const held=await preparePayoutBatch({vendorId:ids.vendor},ids.admin);payoutIds.push(held.id);const result=await Promise.allSettled([applyCredit(input,db as never)]);
+    await fresh('01B2B5 approved-settlement-credit writer-first',ids.vendor);evidence('01B2B5 approved-settlement-credit writer-first outcomes',{ids,held,apply:result.map(outcome)});expect(result[0].status).toBe('rejected');
+  });
+
+  it('01B3.2 approved-settlement-credit existing writer fences stale Apply with exact rollback', async()=>{
+    await createServiceApprovedOrigin();
+    const input=await inputFor(); const {prisma}=await import('../backend/src/db/prisma.js');
+    const before=await db.vendor.findUniqueOrThrow({where:{id:ids.vendor}});
+    const gate=holdBeforeCommit(prisma);const holder=preparePayoutBatch({vendorId:ids.vendor},ids.admin);let applying:any;
+    try {
+      await gate.ready;applying=Promise.allSettled([applyCredit(input,traceApply(db) as never)]);
+      await actualWait(db,gate.pid());gate.release();const held=await holder;payoutIds.push(held.id);
+      const result=await applying;const state=await fresh('01B3.2 approved-settlement-credit fenced rollback',ids.vendor);
+      evidence('01B3.2 approved-settlement-credit outcomes',{held,apply:result.map(outcome)});
+      expect(result[0].status).toBe('rejected');
+      expect(result[0].reason).toMatchObject({code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'40001'}}}});
+      expect(await db.financialCorrectionAuthority.count({where:{reviewId:ids.review}})).toBe(0);
+      expect(await db.financialCorrectionBaselineClaim.count({where:{acceptedEvidenceSnapshotId:ids.snapshot}})).toBe(0);
+      expect(held.payableBeforeDebtOffset).toBe('1000.00'); expect(held.correctionCreditAmount).toBe('0.00');
+      expect(state.vendorBalanceEvent.filter((row:any)=>row.sourceId===ids.review)).toHaveLength(0);
+      expect(await db.vendor.findUniqueOrThrow({where:{id:ids.vendor}})).toEqual(before);
+    } finally {gate.release();gate.restore();await Promise.allSettled([holder]);if(applying)await applying;}
+  });
+
+  it('01B3.3 ordinary post-closure same-authority Credit preserves original1000 and finalizes separate100 once',async()=>{
+    targetOrigin=true;await createServiceApprovedOrigin();const before=await freshSettlementMonetary(ids.origin);const applied=await applyCredit(await inputFor(),db as never);const api=await import('../backend/src/modules/finance/settlement-approval.service.js');const nextDraft=await api.createSettlementMonetaryDraft({vendorId:ids.vendor});expect(nextDraft.netPayableMinor).toBe(10000);await approveSettlementApproval(nextDraft.id,ids.admin);const after=await freshSettlementMonetary(ids.origin);expect(after.header).toEqual(before.header);expect(after.applications.filter(a=>a.sourceType==='CORRECTION_CREDIT')).toMatchObject([{correctionCreditId:applied.creditId,amountMinor:10000,status:'FINALIZED'}]);await expect(api.createSettlementMonetaryDraft({vendorId:ids.vendor})).rejects.toThrow();
+  });
+
 });

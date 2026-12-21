@@ -3,6 +3,9 @@ import { fork, type ChildProcess } from 'node:child_process';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
+const ciPostgresPort = process.env.FIN_AUTO_CI_TEST_PORT ?? '5432';
+if (!/^[0-9]+$/.test(ciPostgresPort) || Number(ciPostgresPort) < 1024 || Number(ciPostgresPort) > 65535) throw new Error('Invalid isolated test PostgreSQL port.');
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -22,12 +25,12 @@ describeWithPostgres('F-03/F-04 isolated automatic approval security', () => {
       (target.port === '5433' && target.pathname === '/fin_auto_p4_pg16_8f2ab319' ||
         target.port === '5432' && target.pathname === '/fin_auto_p4_pg18_143fa61d' ||
         target.port === '5433' && target.pathname === '/fin_auto_f03f04_pg16_8be49807045e528f' ||
-        target.port === '5432' && target.pathname === '/fin_auto_f03f04_pg18_cec3364d531b5fae');
+        target.port === ciPostgresPort && target.pathname === '/fin_auto_f03f04_pg18_cec3364d531b5fae');
     const ci = process.env.GITHUB_ACTIONS === 'true' && process.env.CI === 'true' &&
       process.env.FIN_AUTO_CI_DB_PROOF?.match(/^[a-f0-9]{64}$/) &&
       process.env.FIN_AUTO_CI_CLUSTER_ID?.match(/^\d+$/) &&
       target.username === 'postgres' && target.password === 'postgres' &&
-      target.port === '5432' && target.pathname === '/fin_auto_f03f04_ci_validation';
+      target.port === ciPostgresPort && target.pathname === '/fin_auto_f03f04_ci_validation';
     if (process.env.FIN_AUTO_P4_TEST_DATABASE_ISOLATED !== '1' ||
         target.protocol !== 'postgresql:' || target.hostname !== '127.0.0.1' ||
         target.searchParams.get('schema') !== 'public' || target.searchParams.size !== 1 ||
@@ -38,7 +41,7 @@ describeWithPostgres('F-03/F-04 isolated automatic approval security', () => {
       throw new Error('F-03/F-04 ambient canonical Prisma target differs from the test target.');
     }
     process.env.DATABASE_URL = databaseUrl;
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     const [identity] = await db.$queryRaw<Array<{ name: string; port: number; version: string;
       systemId: bigint; owner: string; proof: string | null }>>`
       SELECT current_database() AS name, inet_server_port() AS port,
@@ -232,7 +235,7 @@ describeWithPostgres('F-03/F-04 isolated automatic approval security', () => {
         expect.objectContaining({ outcome: 'APPROVED', reasonCode: 'CANONICAL_APPROVAL_COMMITTED' }),
       ]));
       expect(events.every((event) => ['ATTEMPT_CREATED', 'SERIALIZABLE_TRANSACTION_ROLLED_BACK',
-        'CANONICAL_APPROVAL_COMMITTED'].includes(event.reasonCode ?? ''))).toBe(true);
+        'CANONICAL_APPROVAL_COMMITTED', 'MANAGED_EXECUTION_V1', 'CANONICAL_EXECUTION_AUTHORIZED_V1'].includes(event.reasonCode ?? ''))).toBe(true);
     }
     expect(await db.payoutBatch.count({ where: { vendorId } })).toBe(0);
   }, 60_000);

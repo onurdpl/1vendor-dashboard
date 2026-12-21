@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppEnv } from '../backend/src/config/env.js';
 
 const prismaMock = vi.hoisted(() => ({
+  $transaction: vi.fn(async (callback) => callback(prismaMock)),
+  $executeRaw: vi.fn().mockResolvedValue(0),
+  operationalSignal: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
   shopifyOrder: {
     findFirst: vi.fn(),
   },
@@ -967,6 +970,8 @@ function buildInspectorWebhook(overrides: Record<string, unknown> = {}) {
 
 describe('admin order state inspector', () => {
   beforeEach(() => {
+    prismaMock.operationalJob.findMany.mockReset().mockResolvedValue([]);
+    prismaMock.operationalSignal.findMany.mockReset().mockResolvedValue([]);
     prismaMock.shopifyOrder.findFirst.mockReset();
     prismaMock.webhookEvent.findMany.mockReset();
   });
@@ -1003,6 +1008,43 @@ describe('admin order state inspector', () => {
     );
 
     expect(result).toMatchObject({ status: 404, body: { message: 'Order not found.' } });
+  });
+
+  it('uses complete scoped financial reasons instead of sampled history', async () => {
+    prismaMock.webhookEvent.findMany.mockResolvedValue([]);
+    const order = buildInspectorOrder({ cancelledAt: null, cancelReason: null });
+    order.allocations[0].financeEntries[0].payoutStatus = 'PENDING';
+    order.allocations[0].financeEntries[0].settlementStatus = 'PAYABLE';
+    prismaMock.shopifyOrder.findFirst.mockResolvedValue(order);
+    const reasons = Array.from({ length: 75 }, (_, i) => ({
+      id: `old-${i}`, allocationId: 'allocation-1108', financeLedgerEntryId: 'ledger-sale-1108',
+      title: `Existing payable reason ${i}`, description: 'Existing explanation', suggestedAction: 'Review ledger',
+      status: 'ACTIVE', severity: 'INFO', sourceArea: 'SETTLEMENT',
+    }));
+    prismaMock.operationalSignal.findMany.mockResolvedValue(reasons);
+    const result = await getOrderStateInspectorDiagnostic('1108');
+    expect(result?.financeState).toMatchObject({ financeReviewRequired: true, reviewEvaluation: 'COMPLETE' });
+    expect(result?.financeState.reviewReasons).toHaveLength(75);
+    expect(result?.operationalSignals).toEqual([]);
+    const query = prismaMock.operationalSignal.findMany.mock.calls[0][0];
+    expect(query).not.toHaveProperty('take');
+    expect(query).not.toHaveProperty('skip');
+    expect(query.where).toEqual({
+      status: 'ACTIVE', sourceArea: { in: ['PAYOUT', 'REFUND', 'SETTLEMENT'] },
+      OR: [
+        { allocationId: { in: ['allocation-1108'] } },
+        { financeLedgerEntryId: { in: ['ledger-sale-1108'] }, OR: [{ allocationId: null }, { allocationId: { in: ['allocation-1108'] } }] },
+      ],
+    });
+    expect(prismaMock.$transaction).toHaveBeenLastCalledWith(expect.any(Function), { isolationLevel: 'RepeatableRead' });
+    expect(prismaMock.$executeRaw).toHaveBeenCalled();
+  });
+
+  it('rejects unavailable complete evaluation instead of returning false', async () => {
+    prismaMock.webhookEvent.findMany.mockResolvedValue([]);
+    prismaMock.shopifyOrder.findFirst.mockResolvedValue(buildInspectorOrder());
+    prismaMock.operationalSignal.findMany.mockRejectedValue(new Error('Complete reasons unavailable'));
+    await expect(getOrderStateInspectorDiagnostic('1108')).rejects.toThrow('Complete reasons unavailable');
   });
 
   it('explains a simple cancelled order without exposing raw payloads, customer PII, or payment secrets', async () => {
@@ -1158,7 +1200,7 @@ describe('admin order state inspector', () => {
     expect(JSON.stringify(diagnostic)).not.toContain('must-not-leak');
   });
 
-  it('keeps finance, signals, and webhook history target-scoped and enforces result limits', async () => {
+  it('keeps finance, signals, and webhook history target-scoped and distinguishes summary pages from complete candidate discovery', async () => {
     const order = buildInspectorOrder();
     const allocation = order.allocations[0];
     allocation.operationalSignals = Array.from({ length: 60 }, (_, index) => ({
@@ -1195,7 +1237,7 @@ describe('admin order state inspector', () => {
     expect(diagnostic?.financeState.events).toHaveLength(100);
     expect(diagnostic?.webhookHistory).toHaveLength(50);
     expect(diagnostic?.financeState.ledgers.every((ledger) => ledger.allocationId === 'allocation-1108')).toBe(true);
-    expect(prismaMock.webhookEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 50 }));
+    expect(prismaMock.webhookEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 100, skip: 0 }));
   });
 
   it('classifies a local order without allocations as supported current-state repair', async () => {
@@ -1212,5 +1254,27 @@ describe('admin order state inspector', () => {
         repairClassification: 'current_state_repair_required',
       },
     });
+  });
+});
+
+
+describe('recorded processing-review historical discovery', () => {
+  it('keeps global historical reading Admin-only and validates recorded status filters', async () => {
+    const handler = registerOrderDiagnosticRoute('/admin/diagnostics/processing-review/history');
+    expect(await handler?.({ authUser: { role: 'vendor' }, query: {} }, buildReply())).toMatchObject({ status: 403 });
+    expect(await handler?.({ authUser: { role: 'admin' }, query: { status: 'not-a-status' } }, buildReply())).toMatchObject({ status: 400 });
+    expect(await handler?.({ authUser: { role: 'admin' }, query: { signalId: '' } }, buildReply())).toMatchObject({ status: 400 });
+  });
+
+  it('reads exact persisted lifecycle evidence without raw metadata or an ACTIVE default', async () => {
+    const { getProcessingReviewSignalHistory } = await import('../backend/src/modules/diagnostics/diagnostics.service.js');
+    const row = { id: 'original-persisted-signal', type: 'shopify_orders_create_processing_review_required', status: 'RESOLVED', triggeredAt: new Date('2026-01-01T00:00:00Z'), resolvedAt: new Date('2026-01-02T00:00:00Z'), title: 'Original explanation', metadata: { webhookEventId: 'original-event', resolutionReason: 'successful_repair', repairJobId: 'original-qualifying-repair', firstDetectedAt: '2026-01-01T00:00:00Z', arbitrarySecret: 'NOT-A-REAL-SECRET' } };
+    prismaMock.operationalSignal.count.mockResolvedValue(1);
+    prismaMock.operationalSignal.findMany.mockResolvedValue([row]);
+    const result = await getProcessingReviewSignalHistory({ limit: 50, offset: 0, signalId: row.id });
+    expect(result).toMatchObject({ status: 'ALL', matchingCount: 1, signalId: row.id, hasMore: false, records: [{ id: row.id, status: 'RESOLVED', triggeredAt: row.triggeredAt, metadata: { webhookEventId: 'original-event', resolutionReason: 'successful_repair', repairJobId: 'original-qualifying-repair' } }] });
+    expect(result.records[0].metadata).not.toHaveProperty('arbitrarySecret');
+    expect(prismaMock.operationalSignal.count).toHaveBeenLastCalledWith({ where: expect.objectContaining({ type: row.type, status: undefined, id: row.id }) });
+    expect(prismaMock.$transaction).toHaveBeenLastCalledWith(expect.any(Function), { isolationLevel: 'RepeatableRead' });
   });
 });

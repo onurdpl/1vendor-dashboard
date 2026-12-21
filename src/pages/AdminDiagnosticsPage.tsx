@@ -240,11 +240,54 @@ function getPrimaryEntityLabel(entities: {
   return 'Not inferable';
 }
 
+function ProcessingReviewSignalHistory() {
+  const [offset, setOffset] = useState(0);
+  const [status, setStatus] = useState<import('../services/real/diagnostics').ProcessingReviewHistoryStatus>('ALL');
+  const [inputId, setInputId] = useState('');
+  const [signalId, setSignalId] = useState('');
+  const query = useQueryResource(['admin', 'diagnostics', 'processing-review-history', status, signalId, offset],
+    ({ signal }) => runtimeServices.diagnostics.processingReviewHistory(offset, status, signalId, { signal }), { placeholderData: () => undefined });
+  const result = !query.error && query.data?.offset === offset && query.data.status === status && query.data.signalId === (signalId || null) ? query.data : null;
+  return <section aria-label="Historical processing-review signals" className="order-state-section-stack">
+    <h3>Historical processing-review signals</h3>
+    <p>Persisted records, including resolved warnings. This independent read does not evaluate signals or execute repairs. Recorded references do not assign an Order or Vendor; verified Order associations are available in the Inspector's general signal history.</p>
+    <label>Recorded processing-review status <select value={status} onChange={event => { setOffset(0); setStatus(event.target.value as typeof status); }}>
+      {(['ALL', 'ACTIVE', 'ACKNOWLEDGED', 'RESOLVED', 'IGNORED'] as const).map(value => <option key={value} value={value}>{value}</option>)}
+    </select></label>
+    <form onSubmit={event => { event.preventDefault(); setOffset(0); setSignalId(inputId.trim()); }}>
+      <label>Exact processing-review signal ID <input value={inputId} onChange={event => setInputId(event.target.value)} /></label>
+      <button type="submit">Find recorded signal</button>
+    </form>
+    {query.error ? <p role="alert">History could not be verified. {query.error} <button type="button" onClick={() => void query.refetch()}>Retry processing-review history</button></p> : !result ? <p>Loading processing-review history…</p> : <>
+      <p>Returned {result.records.length} of {result.matchingCount} matching persisted signals. Separate pages are live reads.</p>
+      {result.records.length ? result.records.map(row => <article key={row.id} className="order-state-record">
+        <code style={{ overflowWrap: 'anywhere' }}>{row.id}</code><p>Recorded status: {row.status}</p>
+        <strong>{row.title}</strong><p>{row.description}</p><p>Originally detected: {formatDate(row.triggeredAt)} · Resolved: {formatDate(row.resolvedAt)}</p>
+        <DiagnosticsTechnicalDetails label="Recorded processing-review evidence"><MetadataGroup>{Object.entries(row).filter(([key]) => !['id', 'status', 'title', 'description', 'triggeredAt', 'resolvedAt'].includes(key)).map(([key, value]) => <MetadataRow key={key} label={key} value={value == null ? 'Not recorded' : typeof value === 'object' ? JSON.stringify(value) : String(value)} />)}</MetadataGroup></DiagnosticsTechnicalDetails>
+      </article>) : <p>No matching persisted processing-review signals.</p>}
+    </>}
+    <button type="button" disabled={!offset || query.isLoading} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous processing-review history</button>{' '}
+    <button type="button" disabled={!result?.hasMore || query.isLoading} onClick={() => setOffset(offset + 50)}>Next processing-review history</button>
+  </section>;
+}
+
+function ReconciliationEvidenceHistory() {
+  const [offset, setOffset] = useState(0);
+  const query = useQueryResource(['admin', 'diagnostics', 'reconciliation-history', offset], ({ signal }) => runtimeServices.diagnostics.reconciliationHistory(offset, { signal }), { placeholderData: () => undefined });
+  const result = query.error ? null : query.data;
+  return <section aria-label="Complete current reconciliation evidence"><h3>Complete current reconciliation evidence</h3><p>Current unresolved records, including scheduled reconciliation jobs and missing-Order signals. This read does not evaluate signals or execute reconciliation. Processing-review results remain in their dedicated section above.</p>
+    {query.error ? <p role="alert">Evidence could not be verified. {query.error} <button type="button" onClick={() => void query.refetch()}>Retry reconciliation evidence</button></p> : !result ? <p>Loading evidence…</p> : <><p>Returned {result.items.length} of {result.matchingCount} matching records.</p>{result.items.map(item => <article key={item.id} className="order-state-record"><strong>{item.title}</strong><p>{item.description}</p><code style={{ overflowWrap: 'anywhere' }}>{item.id}</code><p>{item.status} · {item.createdAt}</p>{item.operationalJobId ? <code style={{ overflowWrap: 'anywhere' }}>{item.operationalJobId}</code> : null}</article>)}</>}
+    <button type="button" disabled={!offset || query.isLoading} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous reconciliation evidence</button> <button type="button" disabled={!result?.hasMore || query.isLoading} onClick={() => setOffset(offset + 50)}>Next reconciliation evidence</button>
+  </section>;
+}
+
 export function AdminDiagnosticsPage() {
   const appReadiness = useAppReadiness();
   const { message, tone, showFeedback } = useActionFeedback();
   const [selectedWebhookEventId, setSelectedWebhookEventId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [webhookOffset, setWebhookOffset] = useState(0);
+  const [webhookWorkspaceLoaded, setWebhookWorkspaceLoaded] = useState(false);
   const [topicFilter, setTopicFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [payloadFilter, setPayloadFilter] = useState('all');
@@ -267,10 +310,11 @@ export function AdminDiagnosticsPage() {
     requiresVendorContext: false,
   });
 
-  const webhooksQuery = useQueryResource(queryKeys.admin.diagnostics.webhooks(), ({ signal }) =>
-    runtimeServices.diagnostics.webhooks({ signal }),
-    { enabled: pageReadiness.ready },
+  const webhooksQuery = useQueryResource([...queryKeys.admin.diagnostics.webhooks(), webhookOffset, searchTerm, topicFilter, statusFilter, payloadFilter, eligibilityFilter], ({ signal }) =>
+    runtimeServices.diagnostics.webhooks({ signal, offset: webhookOffset, search: searchTerm, topic: topicFilter, status: statusFilter, payload: payloadFilter, eligibility: eligibilityFilter }),
+    { enabled: pageReadiness.ready, placeholderData: () => undefined },
   );
+  useEffect(() => { if (!pageReadiness.ready) setWebhookWorkspaceLoaded(false); else if (webhooksQuery.data) setWebhookWorkspaceLoaded(true); }, [pageReadiness.ready, webhooksQuery.data]);
   const reconciliationQuery = useQueryResource(queryKeys.admin.diagnostics.reconciliation(), ({ signal }) =>
     runtimeServices.diagnostics.reconciliation({ signal }),
     { enabled: pageReadiness.ready },
@@ -394,6 +438,7 @@ export function AdminDiagnosticsPage() {
   );
 
   const filteredWebhooks = useMemo(() => {
+    if (isRealMode && webhooksQuery.data && 'coverage' in webhooksQuery.data) return webhooksQuery.error ? [] : webhooksQuery.data.events;
     const query = searchTerm.trim().toLowerCase();
     return (webhooksQuery.data?.events ?? []).filter((event) => {
       const matchesTopic = topicFilter === 'all' || event.topic === topicFilter;
@@ -429,16 +474,16 @@ export function AdminDiagnosticsPage() {
 
       return matchesTopic && matchesStatus && matchesPayload && matchesEligibility && (!query || searchableText.includes(query));
     });
-  }, [eligibilityFilter, payloadFilter, searchTerm, statusFilter, topicFilter, webhooksQuery.data?.events]);
+  }, [eligibilityFilter, payloadFilter, searchTerm, statusFilter, topicFilter, webhooksQuery.data?.events, webhooksQuery.error, isRealMode]);
 
   const topicOptions = useMemo(() => {
-    return Array.from(new Set((webhooksQuery.data?.events ?? []).map((event) => event.topic))).sort();
+    return webhooksQuery.data && 'topics' in webhooksQuery.data && webhooksQuery.data.topics ? webhooksQuery.data.topics : Array.from(new Set((webhooksQuery.data?.events ?? []).map((event) => event.topic))).sort();
   }, [webhooksQuery.data?.events]);
 
   const selectedWebhook = webhookDetailQuery.data?.id === latestWebhookEventId ? webhookDetailQuery.data : null;
   const canonicalRun = canonicalReconciliationQuery.data?.lastRun ?? null;
-  const visibleWebhooks = filteredWebhooks.slice(0, 20);
-  const visibleSyncEvents = syncEventsQuery.data?.items.slice(0, 8) ?? [];
+  const visibleWebhooks = filteredWebhooks;
+  const visibleSyncEvents = syncEventsQuery.data?.items ?? [];
   const processingReviewItems = reconciliationQuery.data?.items.filter((item) =>
     item.type === 'processing_review_required' && ['active', 'acknowledged', 'processing'].includes(item.status.toLowerCase())) ?? [];
   const processingReviewOrderIdentities = new Set(processingReviewItems.flatMap((item) => [
@@ -447,7 +492,7 @@ export function AdminDiagnosticsPage() {
   ].filter((value): value is string => Boolean(value))));
   const visibleReconciliationItems = reconciliationQuery.data?.items
     .filter((item) => item.type !== 'shopify_order_missing_local' && item.type !== 'processing_review_required')
-    .slice(0, 8) ?? [];
+    ?? [];
   const missingShopifyOrders = reconciliationQuery.data?.items.filter((item) =>
     item.type === 'shopify_order_missing_local' &&
     ['active', 'acknowledged'].includes(item.status.toLowerCase()) &&
@@ -456,8 +501,8 @@ export function AdminDiagnosticsPage() {
       normalizedShopifyOrderIdentity(item.relatedShopifyOrderNumber),
     ].some((identity) => identity && processingReviewOrderIdentities.has(identity))) ?? [];
 
-  const isLoading = webhooksQuery.isLoading || reconciliationQuery.isLoading || syncEventsQuery.isLoading || canonicalReconciliationQuery.isLoading;
-  const pageError = webhooksQuery.error ?? reconciliationQuery.error ?? syncEventsQuery.error ?? canonicalReconciliationQuery.error;
+  const isLoading = (!webhookWorkspaceLoaded && webhooksQuery.isLoading) || reconciliationQuery.isLoading || syncEventsQuery.isLoading || canonicalReconciliationQuery.isLoading;
+  const pageError = (!webhookWorkspaceLoaded ? webhooksQuery.error : null) ?? reconciliationQuery.error ?? syncEventsQuery.error ?? canonicalReconciliationQuery.error;
   const pageDiagnostics = webhooksQuery.diagnostics
     ?? reconciliationQuery.diagnostics
     ?? syncEventsQuery.diagnostics
@@ -564,7 +609,7 @@ export function AdminDiagnosticsPage() {
     );
   }
 
-  if (pageError || !webhooksQuery.data || !reconciliationQuery.data || !syncEventsQuery.data) {
+  if (pageError || (!webhookWorkspaceLoaded && !webhooksQuery.data) || !reconciliationQuery.data || !syncEventsQuery.data) {
     return (
       <section className="op-page diagnostics-control-center">
         <div className="op-page-heading">
@@ -616,16 +661,16 @@ export function AdminDiagnosticsPage() {
         />
         <KPIStatCard
           label="Failed / stuck"
-          value={`${webhooksQuery.data.summary.failed} / ${combinedCounts.stuck}`}
+          value={`${webhooksQuery.data?.summary.failed ?? 'Unknown'} / ${combinedCounts.stuck}`}
           detail="Failed webhooks / stuck received"
-          tone={webhooksQuery.data.summary.failed > 0 ? 'danger' : combinedCounts.stuck > 0 ? 'attention' : 'success'}
+          tone={(webhooksQuery.data?.summary.failed ?? 0) > 0 ? 'danger' : combinedCounts.stuck > 0 ? 'attention' : 'success'}
           metadata={{ scope: 'System diagnostics', timeWindow: 'Current stuck received records', generatedAt: 'Current diagnostics load' }}
         />
         <KPIStatCard
           label="Needs attention"
-          value={webhooksQuery.data.summary.needsAttention}
+          value={webhooksQuery.data?.summary.needsAttention ?? 'Unknown'}
           detail="Webhook records needing attention"
-          tone={webhooksQuery.data.summary.needsAttention > 0 ? 'attention' : 'success'}
+          tone={(webhooksQuery.data?.summary.needsAttention ?? 0) > 0 ? 'attention' : 'success'}
           metadata={{ scope: 'System diagnostics', timeWindow: 'Current listed webhook records', generatedAt: 'Current diagnostics load' }}
         />
         <KPIStatCard
@@ -761,7 +806,7 @@ export function AdminDiagnosticsPage() {
         )}
       </OperationalSection>
 
-      <OperationalSection title="Missing Shopify orders">
+      <OperationalSection title="Missing Shopify orders" description="Current signal summary, up to 100 returned records. Complete current reconciliation evidence below provides access to every matching record.">
         {missingShopifyOrders.length === 0 ? (
           <DiagnosticsEmptyState
             title="No missing Shopify orders detected"
@@ -817,10 +862,10 @@ export function AdminDiagnosticsPage() {
             <SearchInput
               placeholder="Search topic, payload hash, entity, error..."
               value={searchTerm}
-              onChange={(event) => setSearchTerm(event.target.value)}
+              onChange={(event) => { setWebhookOffset(0); setSearchTerm(event.target.value); }}
             />
             <FilterBar>
-              <select value={topicFilter} onChange={(event) => setTopicFilter(event.target.value)}>
+              <select value={topicFilter} onChange={(event) => { setWebhookOffset(0); setTopicFilter(event.target.value); }}>
                 <option value="all">All topics</option>
                 {topicOptions.map((topic) => (
                   <option key={topic} value={topic}>
@@ -828,19 +873,19 @@ export function AdminDiagnosticsPage() {
                   </option>
                 ))}
               </select>
-              <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+              <select value={statusFilter} onChange={(event) => { setWebhookOffset(0); setStatusFilter(event.target.value); }}>
                 <option value="all">All statuses</option>
                 <option value="RECEIVED">Received</option>
                 <option value="PROCESSING">Processing</option>
                 <option value="PROCESSED">Processed</option>
                 <option value="FAILED">Failed</option>
               </select>
-              <select value={payloadFilter} onChange={(event) => setPayloadFilter(event.target.value)}>
+              <select value={payloadFilter} onChange={(event) => { setWebhookOffset(0); setPayloadFilter(event.target.value); }}>
                 <option value="all">All payloads</option>
                 <option value="available">Stored payload available</option>
                 <option value="missing">Payload missing</option>
               </select>
-              <select value={eligibilityFilter} onChange={(event) => setEligibilityFilter(event.target.value)}>
+              <select value={eligibilityFilter} onChange={(event) => { setWebhookOffset(0); setEligibilityFilter(event.target.value); }}>
                 <option value="all">All action states</option>
                 <option value="replayable">Stored replay allowed</option>
                 <option value="recoverable">Recovery allowed</option>
@@ -850,6 +895,7 @@ export function AdminDiagnosticsPage() {
                 type="button"
                 className="button button-secondary button-compact"
                 onClick={() => {
+                  setWebhookOffset(0);
                   setSearchTerm('');
                   setTopicFilter('all');
                   setStatusFilter('all');
@@ -862,6 +908,11 @@ export function AdminDiagnosticsPage() {
             </FilterBar>
           </OperationalToolbar>
 
+          <div className="diagnostics-filter-summary" aria-label="Webhook history navigation">
+            <button type="button" className="button button-secondary" disabled={!webhookOffset || webhooksQuery.isLoading} onClick={() => setWebhookOffset(Math.max(0, webhookOffset - 100))}>Previous webhook page</button>
+            <span>Returned {visibleWebhooks.length}; matching {webhooksQuery.data && 'coverage' in webhooksQuery.data ? webhooksQuery.data.coverage?.matchingCount ?? 'unavailable' : 'unavailable'}</span>
+            <button type="button" className="button button-secondary" disabled={webhooksQuery.isLoading || !webhooksQuery.data || !('coverage' in webhooksQuery.data) || !webhooksQuery.data.coverage?.hasMore} onClick={() => setWebhookOffset(webhookOffset + 100)}>Next webhook page</button>
+          </div>
           <div className="diagnostics-filter-summary" aria-label="Webhook result summary">
             <strong>
               {visibleWebhooks.length < filteredWebhooks.length
@@ -880,7 +931,7 @@ export function AdminDiagnosticsPage() {
             )}
           </div>
 
-          {visibleWebhooks.length === 0 ? (
+          {webhooksQuery.error ? <p role="alert">Webhook history could not be verified. {webhooksQuery.error} <button type="button" onClick={() => void webhooksQuery.refetch()}>Retry webhook history</button></p> : webhooksQuery.isLoading ? <p>Loading webhook history…</p> : visibleWebhooks.length === 0 ? (
             <DiagnosticsEmptyState
               title="No webhook events recorded"
               description="No stored webhook events match the current filters."
@@ -1043,7 +1094,7 @@ export function AdminDiagnosticsPage() {
               <div className="op-panel-section diagnostics-job-section">
                 <h4>Linked processing jobs</h4>
                 {(selectedWebhook.relatedJobs ?? []).length > 0 ? (
-                  (selectedWebhook.relatedJobs ?? []).slice(0, 4).map((job) => (
+                  (selectedWebhook.relatedJobs ?? []).map((job) => (
                     <div key={job.id} className="diagnostics-job-row">
                       <div className="diagnostics-job-summary">
                         <strong>{toTitleCaseLabel(job.jobType)}</strong>
@@ -1143,9 +1194,12 @@ export function AdminDiagnosticsPage() {
       <OperationalSection
         title="Reconciliation and sync evidence"
       >
+        <ProcessingReviewSignalHistory />
+        <ReconciliationEvidenceHistory />
         <div className="op-secondary-grid diagnostics-evidence-grid">
           <OperationalSection
             title="Reconciliation queue"
+            description="Current summary, including up to 25 scheduled jobs. Use complete current reconciliation evidence above for all matching records."
           >
             {visibleReconciliationItems.length === 0 ? (
               <DiagnosticsEmptyState
@@ -1214,6 +1268,7 @@ export function AdminDiagnosticsPage() {
 
           <OperationalSection
             title="Sync event stream"
+            description="All returned current failures; these records are not an immutable synchronization-attempt history."
           >
             {visibleSyncEvents.length === 0 ? (
               <DiagnosticsEmptyState

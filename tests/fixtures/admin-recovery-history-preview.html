@@ -1,0 +1,4 @@
+<!doctype html><html><head><meta charset="UTF-8"><title>Local Admin Recovery History acceptance</title></head><body><main id="root" style="padding:24px"></main><script type="module">
+import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter}from'react-router-dom';import{SettlementAutoApprovalHistory}from'/src/pages/SettlementAutoApprovalHistory.tsx';import{setCurrentUser,setCurrentVendorId}from'/src/lib/auth.ts';import '/src/styles.css';
+setCurrentUser({email:'admin@example.test',name:'Admin',role:'admin',vendorAccess:['vendor-visual'],vendorDetails:[{vendorId:'vendor-visual',vendorName:'Local acceptance Vendor'}],canSwitchVendors:true,defaultVendorId:'vendor-visual'});setCurrentVendorId('vendor-visual');createRoot(document.getElementById('root')).render(React.createElement(MemoryRouter,null,React.createElement(SettlementAutoApprovalHistory,{vendorId:'vendor-visual'})));
+</script></body></html>

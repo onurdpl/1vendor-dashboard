@@ -1,7 +1,9 @@
+import { coordinateFinancialVendor } from './financial-vendor-coordination.service.js';
 import { Prisma, type PayoutOffsetSourceType } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import { calculateRefundOffsetAmounts } from './refund-offset.service.js';
 import { reconcilePayoutOffsetAuthorityInTransaction } from './payout-offset-authority-diagnostics.service.js';
+import { lockAvailableRefundAdjustmentAuthority, assertRefundAdjustmentAuthorityConserved } from './refund-adjustment-authority.service.js';
 
 type ReservationInput = {
   vendorId: string;
@@ -35,7 +37,16 @@ export async function reserveVerifiedPayoutOffsets(input: ReservationInput) {
   });
 }
 
-/** Caller must hold the Vendor row lock in a Serializable transaction. */
+/** 01B3.2.1 same-transaction writer contract: this helper acquires/reenters the
+ * economic Vendor FOR UPDATE + physical version fence, then source locks. The
+ * caller must not acquire downstream financial locks before its Vendor ordering.
+ * Supported owners are the standalone S reservation and the C3 RC preparation
+ * owners, with participating source publishers, current post-fence reads and exact
+ * frozen approved-line validation. S snapshots that predate a publisher abort;
+ * RC statements refresh while the Vendor prevents participating publication.
+ * No precomputed/public diagnostic grants authority. Exact conditional claims,
+ * conservation and rollback remain required; no arbitrary isolation equivalence.
+ */
 export async function reserveVerifiedPayoutOffsetsInTransaction(
   tx: Prisma.TransactionClient,
   input: ReservationInput,
@@ -46,10 +57,9 @@ export async function reserveVerifiedPayoutOffsetsInTransaction(
     throw new Error('R1_RESERVATION_IDENTITY_INVALID');
   }
     // This is the same first lock taken by settlement draft and ordinary payout preparation.
-    const vendors = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "Vendor" WHERE "id" = ${input.vendorId} FOR UPDATE
-    `);
+    const vendors = await coordinateFinancialVendor(tx, input.vendorId);
     if (vendors.length !== 1) throw new Error('R1_VENDOR_NOT_FOUND');
+    await lockAvailableRefundAdjustmentAuthority(tx, input.vendorId);
 
     const batch = await tx.payoutBatch.findUnique({
       where: { id: input.payoutBatchId },
@@ -302,5 +312,7 @@ export async function reserveVerifiedPayoutOffsetsInTransaction(
         availableMinor -= reservedAmountMinor;
       }
     }
+    await assertRefundAdjustmentAuthorityConserved(tx, input.vendorId,
+      claims.flatMap((claim) => claim.settlementRefundAdjustmentId ? [claim.settlementRefundAdjustmentId] : []));
     return { writesPerformed: claims.length > 0, claims };
 }

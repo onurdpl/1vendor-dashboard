@@ -1,3 +1,4 @@
+import { coordinateCustomerCancellationFinancialHold } from './customer-cancellation-request.service.js';
 import { CustomerCancellationStatus, OperationalJobStatus, type Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import { acquireShopifyOrderTransactionLock } from '../shopify/orders-create-ownership.service.js';
@@ -89,6 +90,7 @@ async function finalizeApproved(input: {
 }) {
   await prisma.$transaction(async (tx) => {
     await acquireShopifyOrderTransactionLock(tx, input.sourceShopifyOrderId);
+    await coordinateCustomerCancellationFinancialHold(tx, input.itemId);
     const current = await tx.customerCancellationRequestItem.findUnique({
       where: { id: input.itemId },
       include: {

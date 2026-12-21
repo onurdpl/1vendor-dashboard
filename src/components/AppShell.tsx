@@ -48,6 +48,7 @@ const vendorNavItems = [
 ] satisfies Array<{ to: string; label: string; icon: ShellIconName; end?: boolean }>;
 
 const adminNavItems = [
+  { to: '/admin/finance', label: 'Finance Overview', icon: 'payments' },
   { to: '/admin/operations', label: 'Operations Queue', icon: 'queue' },
   { to: '/admin/finance/settlement-approvals', label: 'Settlement Approvals', icon: 'settlement' },
   { to: '/admin/finance/refund-adjustments', label: 'Refund Adjustments', icon: 'settlement' },
@@ -832,7 +833,7 @@ export function AdminShell() {
   const context = useShellContext();
   const location = useLocation();
   const suppressVendorContext = isAdminVendorProfileRoute(location.pathname);
-  const hideGenericAdminHeader = [
+  const hideGenericAdminHeader = location.pathname === '/admin/finance' || [
     '/admin/finance/settlement-approvals',
     '/admin/finance/settlement-schedules',
     '/admin/finance/refund-adjustments',
@@ -853,6 +854,7 @@ export function AdminShell() {
                 <NavLink
                   key={item.to}
                   to={item.to}
+                  end={item.to === '/admin/finance'}
                   className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
                 >
                   <span className="nav-icon" aria-hidden="true">
@@ -878,7 +880,7 @@ export function AdminShell() {
           <span className="severity-chip severity-normal">User {context.currentUser?.name ?? 'Unknown user'}</span>
           <span className="severity-chip severity-attention">Role {context.currentUser?.role ?? 'Unauthenticated'}</span>
           {suppressVendorContext ? (
-            <span className="severity-chip severity-low">Route-scoped vendor profile</span>
+            <span className="severity-chip severity-low">{location.pathname === '/admin/finance' ? 'Finance Overview' : 'Route-scoped vendor profile'}</span>
           ) : (
             <span className="severity-chip severity-low">Vendor {context.currentVendor.vendorName}</span>
           )}

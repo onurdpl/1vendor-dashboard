@@ -22,6 +22,9 @@
     "src/**/*.test.tsx",
     "src/fin-auto-f03-f04-scheduler-child.ts",
     "src/fin-auto-f06-crash-child.ts",
+    "src/c5b-observation.ts",
+    "src/c5c13213-client.ts",
+    "src/c5c13216-observation.ts",
     "backend",
     "backend/**"
   ],

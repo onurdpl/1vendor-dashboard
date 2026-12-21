@@ -439,3 +439,33 @@ describe('sale ledger foundation', () => {
     expect(update).not.toHaveBeenCalled();
   });
 });
+
+
+describe('WP3B quantity-only source evidence',()=>{
+ it('captures exact accepted local item rows only on genuinely new SALE authority',async()=>{
+  const {tx,createMany}=buildTx({allocation:buildAllocation({lineItems:[
+   {id:'ai-2',shopifyLineItemId:'oi-2',quantity:3,lineAmount:200,shopifyOrderLineItem:{shopifyOrderId:baseOrder.id}},
+   {id:'ai-1',shopifyLineItemId:'oi-1',quantity:2,lineAmount:100,shopifyOrderLineItem:{shopifyOrderId:baseOrder.id}},
+  ]})});
+  await upsertSaleLedgerForAllocation(tx as never,'alloc-1','ORDER_INGESTION');
+  const events=createMany.mock.calls[0][0].data;expect(events).toHaveLength(4);
+  const sale=events.find((e:any)=>e.eventType==='SALE_RECORDED');
+  expect(sale.metadataJson.saleQuantityEvidenceV1).toMatchObject({version:1,producer:'ORDER_INGESTION',localOrderId:baseOrder.id,economicVendorId:'sporjinal',items:[{allocationItemId:'ai-1',localOrderItemId:'oi-1',quantity:2},{allocationItemId:'ai-2',localOrderItemId:'oi-2',quantity:3}]});
+  expect(events.filter((e:any)=>e.metadataJson?.saleQuantityEvidenceV1)).toHaveLength(1);
+  expect(JSON.stringify(sale.metadataJson.saleQuantityEvidenceV1)).not.toMatch(/sku|title|barcode|unitPrice|variant/i);
+ });
+ it('rejects contradictory identity, duplicate membership, unsupported versions and unsafe quantities as UNKNOWN',async()=>{
+  const {captureSaleQuantityEvidence,validateSaleQuantityEvidence}=await import('../backend/src/modules/finance/sale-quantity-evidence.service');
+  const identity={financeLedgerEntryId:'l',economicVendorId:'v',localOrderId:'o',sourceShopifyOrderId:'external',vendorAllocationId:'a',currency:'TRY',frozenGrossMinor:'10000'};
+  const proof=captureSaleQuantityEvidence(identity,'ORDER_INGESTION',[{id:'i',shopifyLineItemId:'oi',quantity:2,shopifyOrderLineItem:{shopifyOrderId:'o'}}])!;expect(proof).not.toBeNull();
+  for(const changed of [{version:2},{economicVendorId:'foreign'},{items:[...proof.items,...proof.items]},{items:[{...proof.items[0],quantity:0}]},{items:[{...proof.items[0],quantity:Number.MAX_SAFE_INTEGER+1}]}])expect(validateSaleQuantityEvidence({...proof,...changed},identity)).toBeNull();
+  expect(captureSaleQuantityEvidence(identity,'ORDER_INGESTION',[{id:'i',shopifyLineItemId:'oi',quantity:2,shopifyOrderLineItem:{shopifyOrderId:'foreign'}}])).toBeNull();
+ });
+ it('requires exact SALE_RECORDED type, linked ledger identity and noncontradictory producer lineage',async()=>{
+  const {captureSaleQuantityEvidence,quantityFromEvents,validateSaleQuantityEvidence}=await import('../backend/src/modules/finance/sale-quantity-evidence.service');const identity={financeLedgerEntryId:'l',economicVendorId:'v',localOrderId:'o',sourceShopifyOrderId:'external',vendorAllocationId:'a',currency:'TRY',frozenGrossMinor:'10000'};const proof=captureSaleQuantityEvidence(identity,'ORDER_INGESTION',[{id:'i',shopifyLineItemId:'oi',quantity:2,shopifyOrderLineItem:{shopifyOrderId:'o'}}])!;
+  const event={eventType:'SALE_RECORDED',financeLedgerEntryId:'l',vendorId:'v',shopifyOrderId:'o',currency:'TRY',amountMinor:10000,idempotencyKey:'l:SALE_RECORDED',referenceType:'shopify_order_allocation',referenceId:'a',metadataJson:{saleQuantityEvidenceV1:proof}};
+  expect(quantityFromEvents([event] as never,identity).evidence).toEqual(proof);for(const wrong of [{financeLedgerEntryId:null},{financeLedgerEntryId:'foreign'},{eventType:'COMMISSION_RESERVED'}])expect(quantityFromEvents([{...event,...wrong}] as never,identity).evidence).toBeNull();
+  expect(validateSaleQuantityEvidence({...proof,lineage:{predecessorLedgerId:'l'}},identity)).toBeNull();expect(validateSaleQuantityEvidence({...proof,producer:'SPLIT_CHILD',lineage:{predecessorLedgerId:'previous',splitEventId:'split',transferId:'transfer'}},identity)).toBeNull();
+ });
+
+});

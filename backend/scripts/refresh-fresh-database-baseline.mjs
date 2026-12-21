@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { assertRequiredSafeguards, catalogFingerprint } from './bootstrap-catalog.mjs';
 
 const backend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -52,7 +53,7 @@ function databaseUrl(name) {
 }
 
 function client(url) {
-  return new PrismaClient({ datasources: { db: { url } } });
+  return new PrismaClient({ adapter: new PrismaPg({ connectionString: url, max: 1, connectionTimeoutMillis: 5000, query_timeout: 0 }) });
 }
 
 function command(executable, args, label, environment = {}) {
@@ -100,7 +101,7 @@ function isVerifiedLocalPostgresServer(serverAddress) {
 }
 
 function prisma(args, url, label) {
-  return command(process.execPath, [prismaCli, ...args, '--schema', schemaPath], label, { DATABASE_URL: url });
+  return command(process.execPath, [prismaCli, ...args, ...(args[0] === 'db' && args[1] === 'execute' ? [] : ['--schema', schemaPath])], label, { DATABASE_URL: url });
 }
 
 async function migrations() {
@@ -269,13 +270,17 @@ try {
   const sourceSnapshotPath = seedFromPostgres16 ? seedSnapshotPath : snapshotPath;
   const manifest = JSON.parse(await readFile(sourceManifestPath, 'utf8'));
   const allNames = await migrations();
+  const schemaContents = await readFile(schemaPath, 'utf8');
+  const originalSchema = schemaContents.replace('  engineType = "client"\n', '').replace('  provider = "postgresql"\n', '  provider = "postgresql"\n  url      = env("DATABASE_URL")\n');
+  const compatibleNativeBaseline = mode === '--check' && prismaVersion === '7.10.1' && manifest.generatedBy?.prismaVersion === '6.19.3' && hash(originalSchema) === manifest.schema?.sha256;
+
   if (![1, 2].includes(manifest.formatVersion) || manifest.provider !== 'postgresql' ||
-      ((mode === '--check' || seedFromPostgres16) && manifest.generatedBy?.prismaVersion !== prismaVersion) ||
+      ((mode === '--check' || seedFromPostgres16) && manifest.generatedBy?.prismaVersion !== prismaVersion && !compatibleNativeBaseline) ||
       JSON.stringify(allNames.filter((name) => name <= manifest.migrationCutoff)) !== JSON.stringify(manifest.baselineMigrations) ||
       manifest.generatedBy?.postgresMajor !== (seedFromPostgres16 ? 16 : postgresMajor) ||
       manifest.schema?.path !== '../schema.prisma' ||
       manifest.snapshot?.path !== path.basename(sourceSnapshotPath) ||
-      ((mode === '--check' || seedFromPostgres16) && hash(await readFile(schemaPath)) !== manifest.schema?.sha256) ||
+      ((mode === '--check' || seedFromPostgres16) && hash(await readFile(schemaPath)) !== manifest.schema?.sha256 && !compatibleNativeBaseline) ||
       hash(await readFile(sourceSnapshotPath)) !== manifest.snapshot?.sha256 ||
       await migrationHash(manifest.baselineMigrations) !== manifest.baselineMigrationFilesSha256) {
     throw new Error('Existing baseline artifact or migration manifest is inconsistent.');
@@ -286,11 +291,11 @@ try {
     formatVersion: 2,
     provider: 'postgresql',
     generatedBy: {
-      prismaVersion,
+      prismaVersion: compatibleNativeBaseline ? manifest.generatedBy.prismaVersion : prismaVersion,
       postgresMajor,
       command: `npm run backend:db:bootstrap:refresh (PostgreSQL ${postgresMajor} pg_dump --schema-only)`,
     },
-    schema: { path: '../schema.prisma', sha256: hash(await readFile(schemaPath)) },
+    schema: { path: '../schema.prisma', sha256: compatibleNativeBaseline ? manifest.schema.sha256 : hash(await readFile(schemaPath)) },
     snapshot: { path: path.basename(snapshotPath), sha256: hash(source.sql) },
     catalog: { sha256: source.catalogSha256 },
     migrationCutoff: allNames.at(-1),

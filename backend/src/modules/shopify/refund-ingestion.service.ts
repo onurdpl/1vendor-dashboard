@@ -1,3 +1,4 @@
+import { coordinateFinancialVendor } from '../finance/financial-vendor-coordination.service.js';
 import { createHash } from 'node:crypto';
 import { prisma } from '../../db/prisma.js';
 import { CustomerCancellationStatus, FinanceEventType, OperationalJobStatus, Prisma } from '@prisma/client';
@@ -1007,10 +1008,17 @@ async function ingestShopifyRefundWebhookInternal(
       // Serialize accepted refund authority with controlled replacement approval.
       // Approval locks the same vendor before reading late-refund evidence.
       for (const vendorId of [...new Set(resolvedLineItems.map((item) => item.vendorId))].sort()) {
-        const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-          SELECT "id" FROM "Vendor" WHERE "id" = ${vendorId} FOR UPDATE
-        `);
+        const locked = await coordinateFinancialVendor(tx, vendorId);
         if (locked.length !== 1) throw new Error('Refund economic vendor is unavailable.');
+      }
+
+      // Ownership resolved before the wait is provisional, not financial authority.
+      for (const item of resolvedLineItems) {
+        const current = await assertResolvedEconomicOwnerForMoneyMovement({ vendorAllocationId: item.vendorAllocationId, db: tx });
+        if (current.economicOwnerVendorId !== item.vendorId || current.activeSaleLedgerId !== item.activeSaleLedgerId) {
+          throw new Error('Refund economic authority changed before publication.');
+        }
+        await assertNoOpenFinanceIntegrityAlertForMoneyMovement({ vendorAllocationId: item.vendorAllocationId }, tx);
       }
 
       const shopifyRefund = await tx.shopifyRefund.upsert({

@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Prisma, PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { catalogFingerprint } from '../backend/scripts/bootstrap-catalog.mjs';
 
 const url = process.env.TEST_DATABASE_URL?.trim();
@@ -32,6 +33,41 @@ describe.skipIf(!url).sequential('I05-C populated B migration on disposable Post
       encoding: 'utf8', timeout: 180_000, maxBuffer: 16 * 1024 * 1024,
     });
   }
+  // Adapt only executable tooling in task-owned archives. Frozen schemas,
+  // snapshots, migrations and manifests remain byte-identical historical evidence.
+  function configureArchivedPrisma7(directory: string, bootstrap = false) {
+    const backend = path.join(directory, 'backend');
+    const schema = readFileSync(path.join(backend, 'prisma/schema.prisma'), 'utf8');
+    expect(schema).toContain('url      = env("DATABASE_URL")');
+    writeFileSync(path.join(backend, 'prisma/ci-runtime-schema.prisma'),
+      schema.replace('  url      = env("DATABASE_URL")\n', ''));
+    writeFileSync(path.join(backend, 'prisma.ci.config.ts'), [
+      "import { defineConfig } from 'prisma/config';",
+      "export default defineConfig({schema:'prisma/ci-runtime-schema.prisma',",
+      "migrations:{path:'prisma/migrations'},datasource:{url:process.env.DATABASE_URL}});",
+    ].join('\n'));
+    if (!bootstrap) return;
+    const script = path.join(backend, 'scripts/bootstrap-fresh-database.mjs');
+    let source = readFileSync(script, 'utf8');
+    const constructor = /new PrismaClient\(\{\s*datasources: \{\s*db: \{\s*url: databaseUrl,?\s*\},?\s*\},?\s*\}\)/;
+    expect(source.match(constructor)).not.toBeNull();
+    source = source.replace("import { PrismaClient } from '@prisma/client';",
+      "import { PrismaClient } from '@prisma/client';\nimport { PrismaPg } from '@prisma/adapter-pg';")
+      .replace(constructor, 'new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl, max: 1 }) })');
+    const versionGuard = 'prismaPackage.version !== manifest.generatedBy?.prismaVersion';
+    expect(source).toContain(versionGuard);
+    source = source.replace(versionGuard,
+      `(${versionGuard} && !(prismaPackage.version === '7.10.1' && manifest.generatedBy?.prismaVersion === '6.19.3'))`);
+    const cliBoundary = 'function runPrisma(arguments_, label) {';
+    expect(source).toContain(cliBoundary);
+    source = source.replace(cliBoundary, cliBoundary + `
+      const schemaOption = arguments_.indexOf('--schema');
+      if (schemaOption >= 0) arguments_.splice(schemaOption, 2);
+      arguments_.push('--config', path.join(backendDirectory, 'prisma.ci.config.ts'));
+    `);
+    writeFileSync(script, source);
+  }
+
   async function physical() {
     const [column] = await db.$queryRaw<Array<{ is_nullable: string; column_default: string | null }>>`
       SELECT is_nullable, column_default FROM information_schema.columns
@@ -57,8 +93,8 @@ describe.skipIf(!url).sequential('I05-C populated B migration on disposable Post
         target.searchParams.size !== 1 || target.searchParams.get('schema') !== 'public') {
       throw new Error('I05-C requires a dedicated empty loopback vendor_dashboard_i05c_* database.');
     }
-    expect(Prisma.prismaVersion.client).toBe('6.19.3');
-    db = new PrismaClient({ datasources: { db: { url } } });
+    expect(Prisma.prismaVersion.client).toBe('7.10.1');
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     const [identity] = await db.$queryRaw<Array<{ name: string; user: string; owner: string; version: number;
       schema: string; cluster: string; comment: string | null }>>`
       SELECT current_database() AS name, current_user AS "user", pg_get_userbyid(datdba) AS owner,
@@ -91,6 +127,8 @@ describe.skipIf(!url).sequential('I05-C populated B migration on disposable Post
     symlinkSync(path.join(root, 'backend/node_modules'), path.join(archivedC, 'backend/node_modules'), 'dir');
     const suffix = major === 16 ? '' : '.pg18';
     manifest = JSON.parse(readFileSync(path.join(archivedB, `backend/prisma/bootstrap/baseline-manifest${suffix}.json`), 'utf8'));
+    configureArchivedPrisma7(archivedB, true);
+    configureArchivedPrisma7(archivedC);
     run(path.join(archivedB, 'backend/scripts/bootstrap-fresh-database.mjs'));
     originalCatalog = await catalogFingerprint(db);
     expect(originalCatalog.sha256).toBe(manifest.catalog.sha256);
@@ -137,7 +175,7 @@ describe.skipIf(!url).sequential('I05-C populated B migration on disposable Post
     const sql = readFileSync(path.join(root, `backend/prisma/migrations/${migration}/migration.sql`), 'utf8');
     expect(sql.trim()).toBe('ALTER TABLE "VendorShippingConfig"\n  ALTER COLUMN "preferredProvider" DROP DEFAULT,\n  ALTER COLUMN "preferredProvider" DROP NOT NULL;');
     run(path.join(root, 'backend/node_modules/prisma/build/index.js'),
-      ['migrate', 'deploy', '--schema', path.join(archivedC, 'backend/prisma/schema.prisma')], archivedC);
+      ['migrate', 'deploy', '--config', path.join(archivedC, 'backend/prisma.ci.config.ts')], archivedC);
     expect(await records()).toEqual(original);
     expect(await physical()).toEqual({ is_nullable: 'YES', column_default: null });
     const after = await catalogFingerprint(db);
@@ -179,7 +217,7 @@ describe.skipIf(!url).sequential('I05-C populated B migration on disposable Post
   it('deploys the exact B migration tree after C without changing null rows, history or expanded schema', async () => {
     const before = await records(); const catalog = await catalogFingerprint(db);
     const ledger = await db.$queryRaw`SELECT * FROM "_prisma_migrations" ORDER BY migration_name`;
-    const output = run(path.join(archivedB, 'backend/node_modules/prisma/build/index.js'), ['migrate', 'deploy', '--schema', path.join(archivedB, 'backend/prisma/schema.prisma')], archivedB);
+    const output = run(path.join(archivedB, 'backend/node_modules/prisma/build/index.js'), ['migrate', 'deploy', '--config', path.join(archivedB, 'backend/prisma.ci.config.ts')], archivedB);
     expect(output).toContain('No pending migrations to apply');
     expect(await records()).toEqual(before); expect(await catalogFingerprint(db)).toEqual(catalog);
     expect(await db.$queryRaw`SELECT * FROM "_prisma_migrations" ORDER BY migration_name`).toEqual(ledger);
@@ -188,7 +226,7 @@ describe.skipIf(!url).sequential('I05-C populated B migration on disposable Post
     // Apply subsequent migrations only after the C-only catalog has been
     // checked. The complete current chain must match its own pinned manifest.
     run(path.join(root, 'backend/node_modules/prisma/build/index.js'),
-      ['migrate', 'deploy', '--schema', 'backend/prisma/schema.prisma']);
+      ['migrate', 'deploy', '--config', 'backend/prisma.config.ts']);
     expect(await records()).toEqual(before);
     expect(await physical()).toEqual({ is_nullable: 'YES', column_default: null });
     const currentManifest = JSON.parse(readFileSync(path.join(root, `backend/prisma/bootstrap/baseline-manifest${major === 16 ? '' : '.pg18'}.json`), 'utf8'));

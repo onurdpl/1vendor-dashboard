@@ -1,10 +1,10 @@
 generator client {
   provider = "prisma-client-js"
+  engineType = "client"
 }
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 enum UserRole {
@@ -471,6 +471,7 @@ model User {
 }
 
 model Vendor {
+  settlementMonetaryApplications SettlementMonetaryApplication[]
   id                           String                        @id
   name                         String
   status                       String                        @default("active")
@@ -644,6 +645,10 @@ model VendorBillingProfile {
   billingCity                String?
   billingDistrict            String?
   iban                       String?
+  bankBeneficiaryName        String?
+  bankRecordedByUserId       String?
+  bankRecordedAt             DateTime?
+  bankVersion                Int       @default(0)
   authorizedPerson           String?
   billingEmail               String?
   billingPhone               String?
@@ -1689,6 +1694,7 @@ model FinancialCorrectionAuthority {
 
 // One gross future payable created by an eligible vendor-credit correction.
 model FinancialCorrectionCredit {
+  monetaryApplications SettlementMonetaryApplication[]
   id                   String @id @default(cuid())
   authorityId          String @unique
   vendorId             String
@@ -1737,6 +1743,7 @@ model FinancialCorrectionCreditPayoutLine {
 
 // Gross reduction of unpaid entitlement, never a VendorBalance debt.
 model FinancialCorrectionDeduction {
+  monetaryApplications SettlementMonetaryApplication[]
   id              String @id @default(cuid())
   authorityId     String @unique
   vendorId        String
@@ -2002,6 +2009,8 @@ model FinanceEvent {
 }
 
 model SettlementApproval {
+  paymentAllocations SettlementPaymentAllocation[]
+  monetaryCalculation SettlementMonetaryCalculation?
   id                           String                                  @id @default(cuid())
   createdAt                    DateTime                                @default(now())
   updatedAt                    DateTime                                @updatedAt
@@ -2206,6 +2215,7 @@ model SettlementCommissionInvoice {
 }
 
 model SettlementRefundAdjustment {
+  monetaryApplications SettlementMonetaryApplication[]
   id                                    String                                  @id @default(cuid())
   refundRecordId                        String
   refundFinanceLedgerEntryId            String                                  @unique
@@ -2393,6 +2403,7 @@ model ShipmentExecution {
 }
 
 model PayoutBatch {
+  settlementPayment SettlementPaymentAllocation?
   id                      String               @id @default(cuid())
   vendorId                String
   status                  PayoutBatchStatus    @default(DRAFT)
@@ -2454,6 +2465,7 @@ model PayoutBatchLine {
 }
 
 model VendorBalanceEvent {
+  monetaryApplications SettlementMonetaryApplication[]
   id                   String                 @id @default(cuid())
   vendorId             String
   type                 VendorBalanceEventType
@@ -2806,4 +2818,87 @@ model PayoutPreparationFailureResolution {
   reason         String   @db.VarChar(500)
   resolvedAt     DateTime @db.Timestamptz(3)
   failure        PayoutPreparationFailure @relation(fields: [failureId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+// Inactive01B3.3 contract. Existing Settlement rows have no extension and keep
+// historical monetary semantics. No timestamp-based contract inference.
+model SettlementMonetaryCalculation {
+  settlementApprovalId String @id
+  contractVersion String
+  effectiveCutoff DateTime
+  cutoffOrigin String
+  status String
+  baseNetMinor Int
+  negativeAppliedMinor Int
+  createdAt DateTime @default(now())
+  finalizedAt DateTime?
+  releasedAt DateTime?
+  settlementApproval SettlementApproval @relation(fields:[settlementApprovalId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  applications SettlementMonetaryApplication[]
+}
+
+// One exact source slice owned by one target calculation. The SQL migration
+// checks source/type XOR, positive amount, lifecycle and signed direction.
+model SettlementMonetaryApplication {
+  id String @id
+  settlementApprovalId String
+  sourceType String
+  sourceKey String
+  vendorId String
+  currency String
+  originalAmountMinor Int
+  amountMinor Int
+  signedEffectMinor Int
+  establishedAt DateTime
+  orderingKey String
+  status String
+  sourceSnapshotJson Json
+  createdAt DateTime @default(now())
+  finalizedAt DateTime?
+  releasedAt DateTime?
+  refundAdjustmentId String?
+  debtEventId String?
+  correctionCreditId String?
+  correctionDeductionId String?
+  vendor Vendor @relation(fields:[vendorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  calculation SettlementMonetaryCalculation @relation(fields:[settlementApprovalId],references:[settlementApprovalId],onDelete:Restrict,onUpdate:NoAction)
+  refundAdjustment SettlementRefundAdjustment? @relation(fields:[refundAdjustmentId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  debtEvent VendorBalanceEvent? @relation(fields:[debtEventId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  correctionCredit FinancialCorrectionCredit? @relation(fields:[correctionCreditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  correctionDeduction FinancialCorrectionDeduction? @relation(fields:[correctionDeductionId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  @@unique([settlementApprovalId,sourceKey],map:"SettlementMonetaryApplication_settlementApprovalId_sourceKey_ke")
+  @@index([vendorId,currency,sourceKey,status],map:"SettlementMonetaryApplication_vendorId_currency_sourceKey_statu")
+}
+
+// Whole approved payable authority; existing historical batches remain unlabeled.
+model SettlementPaymentAllocation {
+ id String @id
+ payoutBatchId String @unique
+ settlementApprovalId String
+ vendorId String
+ currency String
+ financialContract String
+ approvedAmountMinor Int
+ paymentAmountMinor Int
+ status String
+ membershipJson Json
+ createdAt DateTime @default(now())
+ releasedAt DateTime?
+ completedAt DateTime?
+ payoutBatch PayoutBatch @relation(fields:[payoutBatchId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ settlementApproval SettlementApproval @relation(fields:[settlementApprovalId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ @@index([vendorId,status])
+  destinationIban String?
+  destinationBeneficiary String?
+  destinationProfileId String?
+  destinationVersion Int?
+  destinationRecordedBy String?
+  destinationRecordedAt DateTime?
+  destinationCapturedBy String?
+  destinationCapturedAt DateTime?
+  paymentReference String? @unique
+  cancellationReason String?
+  cancelledBy String?
+  confirmedEftNotSent Boolean @default(false)
+
 }

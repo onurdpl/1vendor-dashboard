@@ -1,5 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma, PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
+const ciPostgresPort = process.env.FIN_AUTO_CI_TEST_PORT ?? '5432';
+if (!/^[0-9]+$/.test(ciPostgresPort) || Number(ciPostgresPort) < 1024 || Number(ciPostgresPort) > 65535) throw new Error('Invalid isolated test PostgreSQL port.');
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -117,7 +120,7 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
       throw new Error('Settlement approval readiness test requires its isolated local PostgreSQL database.');
     }
     process.env.DATABASE_URL = databaseUrl;
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     if (package4Target) {
       const [identity] = await db.$queryRaw<Array<{ databaseName: string; port: number;
@@ -373,7 +376,7 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     expect(attempt).toMatchObject({ vendorId: before.vendorId, actorId: 'system:settlement_auto_approval',
       outcome: 'APPROVED', completedAt: expect.any(Date) });
     expect(after.successfulAutoApprovalAttemptId).toBe(attempt.id);
-    expect(attempt.events.map((event) => event.outcome)).toEqual(['STARTED', 'APPROVED']);
+    expect(attempt.events.map((event) => event.outcome)).toEqual(['STARTED', 'STARTED', 'STARTED', 'APPROVED']);
     expect(await db.payoutBatch.count({ where: { vendorId: before.vendorId } })).toBe(0);
     expect(await db.settlementCommissionInvoice.count({ where: { settlementApprovalId: approvalId } })).toBe(0);
     await expect(approveSettlementDraftInternally({ settlementApprovalId: approvalId, expectedVendorId: before.vendorId }))
@@ -446,11 +449,16 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
       '../backend/src/modules/finance/settlement-auto-approval-worker.service.js');
     const before = await db.settlementApproval.findUniqueOrThrow({ where: { id: approvalId },
       include: { lines: true } });
-    const results = await Promise.all([
+    const results = await Promise.allSettled([
       runAutomaticSettlementApprovalWorker({ vendorId: before.vendorId }),
       runAutomaticSettlementApprovalWorker({ vendorId: before.vendorId }),
     ]);
-    expect(results.every((result) => result.vendorId === before.vendorId)).toBe(true);
+    expect(results.some(result => result.status === 'fulfilled')).toBe(true);
+    for (const result of results) {
+      if (result.status === 'fulfilled') expect(result.value.vendorId).toBe(before.vendorId);
+      else expect(result.reason).toMatchObject({ name: 'Error', message: 'MANAGED_EXECUTION_OWNER_ACTIVE' });
+    }
+
     const after = await db.settlementApproval.findUniqueOrThrow({ where: { id: approvalId },
       include: { lines: true } });
     expect(after).toMatchObject({ status: 'APPROVED', approvedBy: 'system:settlement_auto_approval' });
@@ -587,10 +595,15 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     const blocked = await runAutomaticSettlementApprovalWorker({ vendorId: row.vendorId });
     const blockedId = blocked.outcomes[0]!.attemptId!;
     await db.vendorAllocation.update({ where: { id: allocationId }, data: { allocationStatus: 'ACTIVE' } });
-    await Promise.all([
+    const results = await Promise.allSettled([
       runAutomaticSettlementApprovalWorker({ vendorId: row.vendorId }),
       runAutomaticSettlementApprovalWorker({ vendorId: row.vendorId }),
     ]);
+    expect(results.some(result => result.status === 'fulfilled')).toBe(true);
+    for (const result of results) {
+      if (result.status === 'fulfilled') expect(result.value.vendorId).toBe(row.vendorId);
+      else expect(result.reason).toMatchObject({ name: 'Error', message: 'MANAGED_EXECUTION_OWNER_ACTIVE' });
+    }
     const after = await db.settlementApproval.findUniqueOrThrow({ where: { id: approvalId } });
     expect(after).toMatchObject({ status: 'APPROVED', approvedBy: 'system:settlement_auto_approval' });
     expect(await db.settlementAutoApprovalAttempt.count({ where: {
@@ -627,7 +640,7 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     expect((await db.settlementApproval.findUniqueOrThrow({ where: { id: approvalId } })).approvedAt?.toISOString())
       .toBe(first.approvedAt);
     expect(await db.settlementAutoApprovalAttempt.count({ where: { settlementApprovalId: approvalId } })).toBe(1);
-    expect(await db.settlementAutoApprovalAttemptEvent.count({ where: { attemptId: input.attemptId } })).toBe(2);
+    expect(await db.settlementAutoApprovalAttemptEvent.count({ where: { attemptId: input.attemptId } })).toBe(4);
     expect(await reconcileAutomaticApprovalAttempt(input)).toMatchObject({
       classification: 'VERIFIED_COMPLETED', reasonCode: 'EXACT_ATTEMPT_APPROVED',
       attemptOutcome: 'APPROVED', settlementStatus: 'APPROVED',
@@ -649,7 +662,9 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
       // Preserve the real PostgreSQL transaction. Drop only its resolved result before the service sees it.
       const result = await Reflect.apply(originalTransaction, prisma, args);
       const options = args[1] as { isolationLevel?: string } | undefined;
-      if (options?.isolationLevel === 'Serializable' && injected === 0) {
+      if (options?.isolationLevel === 'Serializable' && injected === 0 &&
+          typeof result === 'object' && result !== null && 'id' in result &&
+          result.id === approvalId && 'status' in result && result.status === 'approved') {
         injected++;
         const independentlyPersisted = await db.settlementApproval.findUniqueOrThrow({
           where: { id: approvalId }, select: { status: true, successfulAutoApprovalAttemptId: true },
@@ -688,7 +703,7 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     expect(await db.settlementAutoApprovalAttempt.count({ where: { settlementApprovalId: approvalId } })).toBe(1);
     expect((await db.settlementAutoApprovalAttempt.findUniqueOrThrow({ where: { id: input.attemptId } })).outcome)
       .toBe('APPROVED');
-    expect(await db.settlementAutoApprovalAttemptEvent.count({ where: { attemptId: input.attemptId } })).toBe(2);
+    expect(await db.settlementAutoApprovalAttemptEvent.count({ where: { attemptId: input.attemptId } })).toBe(4);
     expect(await db.financeLedgerEntry.count({ where: { id: saleId, vendorId: before.vendorId } })).toBe(1);
     expect(await db.payoutBatch.count({ where: { vendorId: before.vendorId } })).toBe(0);
     expect(await db.settlementCommissionInvoice.count({ where: { vendorId: before.vendorId } })).toBe(0);
@@ -704,16 +719,17 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     const originalTransaction = prisma.$transaction.bind(prisma);
     let injected = 0;
     const transactionSpy = vi.spyOn(prisma, '$transaction').mockImplementation(((...args: unknown[]) => {
-      const options = args[1] as { isolationLevel?: string } | undefined;
-      if (options?.isolationLevel === 'Serializable' && injected === 0) {
-        injected++;
-        const callback = args[0] as (tx: unknown) => Promise<unknown>;
-        return Reflect.apply(originalTransaction, prisma, [async (tx: unknown) => {
-          await callback(tx);
+      const callback = args[0];
+      if (typeof callback !== 'function') return Reflect.apply(originalTransaction, prisma, args);
+      return Reflect.apply(originalTransaction, prisma, [async (tx: unknown) => {
+        const result = await callback(tx);
+        if (injected === 0 && typeof result === 'object' && result !== null &&
+            'id' in result && result.id === approvalId && 'status' in result && result.status === 'approved') {
+          injected++;
           throw new Error('TEST_AMBIGUOUS_FAILURE_BEFORE_COMMIT');
-        }, options]);
-      }
-      return Reflect.apply(originalTransaction, prisma, args);
+        }
+        return result;
+      }, args[1]]);
     }) as typeof prisma.$transaction);
     try {
       await expect(approveSettlementDraftInternally(input))
@@ -737,7 +753,7 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
       .toBe('UNKNOWN');
     expect((await db.settlementAutoApprovalAttemptEvent.findMany({
       where: { attemptId: input.attemptId },
-    })).map((event) => event.outcome).sort()).toEqual(['STARTED', 'UNKNOWN']);
+    })).map((event) => event.outcome).sort()).toEqual(['STARTED', 'STARTED', 'STARTED', 'UNKNOWN']);
     expect(await db.financeLedgerEntry.count({ where: { id: saleId, vendorId: before.vendorId } })).toBe(1);
     expect(await db.payoutBatch.count({ where: { vendorId: before.vendorId } })).toBe(0);
     expect(await db.settlementCommissionInvoice.count({ where: { vendorId: before.vendorId } })).toBe(0);
@@ -937,10 +953,13 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     try {
       const first = approveSettlementDraftInternally(input);
       void first.catch(() => undefined);
-      await waitForAttemptInsertWait(lock.pid, 1);
+      const {waitBlocked}=await import('../tests/support/combined-writer-safety.js');
+      await waitBlocked(db,lock.pid);
       const second = approveSettlementDraftInternally(input);
       void second.catch(() => undefined);
-      await waitForAttemptInsertWait(lock.pid, 2);
+      const denied = (await Promise.allSettled([second]))[0];
+      expect(denied.status).toBe('rejected');
+      if (denied.status === 'rejected') expect(denied.reason.message).toBe('MANAGED_EXECUTION_OWNER_ACTIVE');
       await lock.release();
       results = await Promise.allSettled([first, second]);
     } finally {
@@ -951,6 +970,33 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     expect(await db.settlementAutoApprovalAttempt.count({ where: { settlementApprovalId: approvalId } })).toBe(1);
     expect(await db.settlementAutoApprovalAttemptEvent.count({ where: { attemptId: input.attemptId,
       outcome: 'APPROVED' } })).toBe(1);
+  });
+
+
+  // 01B2C adds actual canonical-write schedules; historical assertions above remain unchanged.
+  it('01B2C exact shared attempt admits one owner while first claim waits on header FK lock',async()=>{
+    const {evidence,snapshot,outcome,waitBlocked}=await import('../tests/support/combined-writer-safety');
+    const {approveSettlementDraftInternally,reconcileAutomaticApprovalAttempt}=await import('../backend/src/modules/finance/settlement-auto-approval.service.js');const row=await db.settlementApproval.findUniqueOrThrow({where:{id:approvalId},include:{lines:true}});const input={settlementApprovalId:approvalId,expectedVendorId:row.vendorId,attemptId:approvalId+'-b2c-shared'};const held=await holdUncommittedAttempt(approvalId,row.vendorId,input.attemptId);const first=Promise.allSettled([approveSettlementDraftInternally(input)]);let second:any;
+    try{await waitBlocked(db,held.pid);second=(await Promise.allSettled([approveSettlementDraftInternally(input)]))[0];evidence('shared attempt second rejected before another insert',outcome(second));expect(second.status).toBe('rejected');if(second.status==='rejected')expect(second.reason).toMatchObject({message:'MANAGED_EXECUTION_OWNER_ACTIVE'});}finally{await held.release();}
+    const result=await first;await snapshot('shared attempt committed');evidence('shared attempt first',result.map(outcome));expect(result[0].status).toBe('fulfilled');expect(await reconcileAutomaticApprovalAttempt(input)).toMatchObject({classification:'VERIFIED_COMPLETED'});expect(await db.settlementAutoApprovalAttempt.count({where:{settlementApprovalId:approvalId}})).toBe(1);expect(await db.settlementAutoApprovalAttemptEvent.count({where:{attemptId:input.attemptId,outcome:'APPROVED'}})).toBe(1);expect((await db.settlementApproval.findUniqueOrThrow({where:{id:approvalId},include:{lines:true}})).lines).toEqual(row.lines);
+  });
+
+  it.each([0,1])('01B2C actual managed canonical winner preserves exact authority ordering %i',async first=>{
+    const {evidence,snapshot,outcome,gateSettlementWrite}=await import('../tests/support/combined-writer-safety');const {approveSettlementDraftInternally}=await import('../backend/src/modules/finance/settlement-auto-approval.service.js');const row=await db.settlementApproval.findUniqueOrThrow({where:{id:approvalId},include:{lines:true}});const input=(i:number)=>({settlementApprovalId:approvalId,expectedVendorId:row.vendorId,attemptId:approvalId+'-b2c-'+i});const gate=await gateSettlementWrite(approvalId,'APPROVED');const running=Promise.allSettled([approveSettlementDraftInternally(input(first))]);let other:any;
+    try{await gate.ready;other=(await Promise.allSettled([approveSettlementDraftInternally(input(1-first))]))[0];evidence('managed overlap loser',outcome(other));expect(other.status).toBe('rejected');if(other.status==='rejected')expect(other.reason).toMatchObject({message:'MANAGED_EXECUTION_OWNER_ACTIVE'});}finally{gate.release();}
+    let results:any;try{results=await running;}finally{gate.restore();}await snapshot('managed canonical winner');expect(results[0].status).toBe('fulfilled');const approved=await db.settlementApproval.findUniqueOrThrow({where:{id:approvalId},include:{lines:true}});expect(approved).toMatchObject({status:'APPROVED',approvedBy:'system:settlement_auto_approval',successfulAutoApprovalAttemptId:input(first).attemptId});expect(approved.lines).toEqual(row.lines);for(const field of ['grossSalesMinor','refundTotalMinor','commissionMinor','commissionVatMinor','netPayableMinor','correctionCreditMinor','correctionDeductionMinor'] as const)expect(approved[field]).toBe(row[field]);expect(await db.settlementAutoApprovalAttempt.count({where:{settlementApprovalId:approvalId}})).toBe(1);expect(await db.settlementAutoApprovalAttempt.count({where:{settlementApprovalId:approvalId,outcome:'APPROVED'}})).toBe(1);expect(await db.settlementAutoApprovalAttemptEvent.count({where:{attemptId:input(first).attemptId,outcome:'APPROVED'}})).toBe(1);expect(await db.settlementRefundAdjustment.count({where:{vendorId:row.vendorId}})).toBe(0);expect(await db.payoutBatch.count({where:{vendorId:row.vendorId}})).toBe(0);
+  });
+
+  it.each(['system','admin'] as const)('01B2C exact %s canonical update wins actor race',async actor=>{
+    const {evidence,snapshot,outcome,gateSettlementWrite,waitBlocked}=await import('../tests/support/combined-writer-safety');const {approveSettlementDraftInternally}=await import('../backend/src/modules/finance/settlement-auto-approval.service.js');const {approveSettlementApproval}=await import('../backend/src/modules/finance/settlement-approval.service.js');const row=await db.settlementApproval.findUniqueOrThrow({where:{id:approvalId},include:{lines:true}});const attemptId=approvalId+'-b2c-actor';const run=(a:string)=>a==='system'?approveSettlementDraftInternally({settlementApprovalId:approvalId,expectedVendorId:row.vendorId,attemptId}):approveSettlementApproval(approvalId,'b2c-admin');const gate=await gateSettlementWrite(approvalId,'APPROVED');const first=Promise.allSettled([run(actor)]);let second:any;
+    try{const pid=await gate.ready;second=Promise.allSettled([run(actor==='system'?'admin':'system')]);await waitBlocked(db,pid);}finally{gate.release();}
+    let results:any;try{results=[...(await first),...(await second)];}finally{gate.restore();}evidence('actor race outcomes',results.map(outcome));await snapshot('actor race committed');expect(results[0].status).toBe('fulfilled');expect(results[1].status).toBe('rejected');const a=await db.settlementApproval.findUniqueOrThrow({where:{id:approvalId},include:{lines:true}});expect(a).toMatchObject({status:'APPROVED',approvedBy:actor==='system'?'system:settlement_auto_approval':'b2c-admin',successfulAutoApprovalAttemptId:actor==='system'?attemptId:null});expect(a.lines).toEqual(row.lines);expect(await db.settlementAutoApprovalAttemptEvent.count({where:{attemptId,outcome:'APPROVED'}})).toBe(actor==='system'?1:0);expect(await db.payoutBatch.count({where:{vendorId:row.vendorId}})).toBe(0);
+  });
+
+  it.each(['approval','cancellation'] as const)('01B2C actual %s write first preserves cancellation history',async first=>{
+    const {evidence,snapshot,outcome,gateSettlementWrite,waitBlocked}=await import('../tests/support/combined-writer-safety');const {approveSettlementDraftInternally}=await import('../backend/src/modules/finance/settlement-auto-approval.service.js');const {cancelSettlementApproval}=await import('../backend/src/modules/finance/settlement-approval.service.js');const row=await db.settlementApproval.findUniqueOrThrow({where:{id:approvalId},include:{lines:true}});const attemptId=approvalId+'-b2c-cancel';const run=(a:string)=>a==='approval'?approveSettlementDraftInternally({settlementApprovalId:approvalId,expectedVendorId:row.vendorId,attemptId}):cancelSettlementApproval(approvalId,'b2c-canceller');const gate=await gateSettlementWrite(approvalId,first==='approval'?'APPROVED':'CANCELLED');const a=Promise.allSettled([run(first)]);let b:any;
+    try{const pid=await gate.ready;b=Promise.allSettled([run(first==='approval'?'cancellation':'approval')]);await waitBlocked(db,pid);}finally{gate.release();}
+    let results:any;try{results=[...(await a),...(await b)];}finally{gate.restore();}evidence('approval cancellation outcomes',results.map(outcome));await snapshot('approval cancellation committed');expect(results[0].status).toBe('fulfilled');expect(results[1].status).toBe('rejected');const p=await db.settlementApproval.findUniqueOrThrow({where:{id:approvalId},include:{lines:true}});expect(p.lines).toEqual(row.lines);if(first==='approval')expect(p).toMatchObject({status:'APPROVED',approvedBy:'system:settlement_auto_approval',successfulAutoApprovalAttemptId:attemptId,cancelledBy:null,cancelledAt:null,cancelledFromStatus:null});else expect(p).toMatchObject({status:'CANCELLED',cancelledBy:'b2c-canceller',cancelledFromStatus:'DRAFT',approvedBy:null,successfulAutoApprovalAttemptId:null});expect(await db.settlementAutoApprovalAttemptEvent.count({where:{attemptId,outcome:'APPROVED'}})).toBe(first==='approval'?1:0);expect(await db.payoutBatch.count({where:{vendorId:row.vendorId}})).toBe(0);expect(await db.settlementRefundAdjustment.count({where:{vendorId:row.vendorId}})).toBe(0);
   });
 
   it('rejects a wrong expected vendor before any approval write', async () => {
@@ -985,20 +1031,25 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     const row = await db.settlementApproval.findUniqueOrThrow({ where: { id: approvalId }, include: { lines: true } });
     const attempts = [0, 1].map((index) => ({ settlementApprovalId: approvalId,
       expectedVendorId: row.vendorId, attemptId: `${approvalId}-system-${index}` }));
-    const lock = await holdApprovalUpdate(approvalId);
+    const {gateSettlementWrite,waitBlocked}=await import('../tests/support/combined-writer-safety.js');
+    const gate=await gateSettlementWrite(approvalId,'APPROVED');
+    const lock={pid:0,release:async()=>gate.release()};
     let results!: PromiseSettledResult<Awaited<ReturnType<typeof approveSettlementDraftInternally>>>[];
     try {
       const operations = [0, 1].map(() => Promise.resolve(null) as Promise<Awaited<ReturnType<typeof approveSettlementDraftInternally>>>);
       operations[first] = approveSettlementDraftInternally(attempts[first]);
       void operations[first].catch(() => undefined);
-      await waitForApprovalLockWait(lock.pid, 1);
+      lock.pid=await gate.ready;
       operations[1 - first] = approveSettlementDraftInternally(attempts[1 - first]);
       void operations[1 - first].catch(() => undefined);
-      await waitForApprovalLockWait(lock.pid, 2);
+      const denied=(await Promise.allSettled([operations[1-first]]))[0];
+      expect(denied.status).toBe('rejected');
+      if(denied.status==='rejected')expect(denied.reason.message).toBe('MANAGED_EXECUTION_OWNER_ACTIVE');
       await lock.release();
       results = await Promise.allSettled(operations);
     } finally {
       await lock.release();
+      gate.restore();
     }
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
@@ -1014,7 +1065,8 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     expect(await db.settlementRefundAdjustment.count({ where: { vendorId: row.vendorId } })).toBe(0);
     expect(await db.settlementAutoApprovalAttempt.count({ where: { settlementApprovalId: approvalId,
       outcome: 'APPROVED' } })).toBe(1);
-    expect(await db.settlementAutoApprovalAttempt.count({ where: { settlementApprovalId: approvalId } })).toBe(2);
+    // Managed ownership rejects the second call before attempt creation.
+    expect(await db.settlementAutoApprovalAttempt.count({ where: { settlementApprovalId: approvalId } })).toBe(1);
     expect(await db.settlementAutoApprovalAttemptEvent.count({ where: { attemptId: attempts[first].attemptId,
       outcome: 'APPROVED' } })).toBe(1);
     expect(await db.settlementAutoApprovalAttemptEvent.count({ where: { attemptId: attempts[1 - first].attemptId,
@@ -1031,19 +1083,22 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
       : approveSettlementDraftInternally({ settlementApprovalId: approvalId,
         expectedVendorId: row.vendorId, attemptId });
     const secondActor = firstActor === 'admin' ? 'system' : 'admin';
-    const lock = await holdApprovalUpdate(approvalId);
+    const {gateSettlementWrite,waitBlocked}=await import('../tests/support/combined-writer-safety.js');
+    const gate=await gateSettlementWrite(approvalId,'APPROVED');
+    const lock={pid:0,release:async()=>gate.release()};
     let results!: PromiseSettledResult<Awaited<ReturnType<typeof run>>>[];
     try {
       const firstOperation = run(firstActor);
       void firstOperation.catch(() => undefined);
-      await waitForApprovalLockWait(lock.pid, 1);
+      lock.pid=await gate.ready;
       const secondOperation = run(secondActor);
       void secondOperation.catch(() => undefined);
-      await waitForApprovalLockWait(lock.pid, 2);
+      await waitBlocked(db,lock.pid);
       await lock.release();
       results = await Promise.allSettled([firstOperation, secondOperation]);
     } finally {
       await lock.release();
+      gate.restore();
     }
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const persisted = await db.settlementApproval.findUniqueOrThrow({ where: { id: approvalId }, include: { lines: true } });
@@ -1086,20 +1141,23 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     const runApproval = () => approveSettlementDraftInternally({ settlementApprovalId: approvalId,
       expectedVendorId: row.vendorId, attemptId });
     const runCancellation = () => cancelSettlementApproval(approvalId, 'racing-canceller');
-    const lock = await holdApprovalUpdate(approvalId);
+    const {gateSettlementWrite,waitBlocked}=await import('../tests/support/combined-writer-safety.js');
+    const gate=await gateSettlementWrite(approvalId,first==='approval'?'APPROVED':'CANCELLED');
+    const lock={pid:0,release:async()=>gate.release()};
     let firstResult!: PromiseSettledResult<unknown>;
     let secondResult!: PromiseSettledResult<unknown>;
     try {
       const firstOperation = first === 'approval' ? runApproval() : runCancellation();
       void firstOperation.catch(() => undefined);
-      await waitForApprovalLockWait(lock.pid, 1);
+      lock.pid=await gate.ready;
       const secondOperation = first === 'approval' ? runCancellation() : runApproval();
       void secondOperation.catch(() => undefined);
-      await waitForApprovalLockWait(lock.pid, 2);
+      await waitBlocked(db,lock.pid);
       await lock.release();
       [firstResult, secondResult] = await Promise.allSettled([firstOperation, secondOperation]);
     } finally {
       await lock.release();
+      gate.restore();
     }
     expect(firstResult.status).toBe('fulfilled');
     expect(secondResult.status).toBe('rejected');
@@ -1408,7 +1466,7 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
       const history = await fetch(`${origin}${path}/${attemptId}/events`, { headers: { cookie: adminCookie } });
       expect(history.status).toBe(200);
       expect((await history.json() as { events: Array<{ outcome: string }> }).events.map((event) => event.outcome))
-        .toEqual(['STARTED', 'APPROVED']);
+        .toEqual(['STARTED', 'STARTED', 'STARTED', 'APPROVED']);
       const empty = await fetch(`${origin}${path}?vendorId=another-vendor`, { headers: { cookie: adminCookie } });
       expect(empty.status).toBe(200);
       expect((await empty.json() as { attempts: unknown[] }).attempts).toEqual([]);
@@ -1449,7 +1507,7 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     expect(page.attempts[0]).toMatchObject({ id: attemptId, outcome: 'APPROVED',
       exactSuccessfulAttempt: true, currentSettlementStatus: 'CANCELLED' });
     const events = await listAutoApprovalAttemptEventsForAdmin(attemptId);
-    expect(events?.events.map((event) => event.outcome)).toEqual(['STARTED', 'APPROVED']);
+    expect(events?.events.map((event) => event.outcome)).toEqual(['STARTED', 'STARTED', 'STARTED', 'APPROVED']);
     expect((await db.settlementApproval.findUniqueOrThrow({ where: { id: approvalId } })).approvedBy)
       .toBe('system:settlement_auto_approval');
   });
@@ -1566,7 +1624,7 @@ describeWithPostgres('Vendor settlement history cursor pagination on disposable 
       target.username === 'onur' && !target.password && target.port === '5432' &&
       /^[a-f0-9]{64}$/.test(process.env.FIN03_B1_TEST_DB_PROOF ?? '');
     const ci = process.env.CI === 'true' && process.env.GITHUB_ACTIONS === 'true' &&
-      target.username === 'postgres' && target.password === 'postgres' && target.port === '5432';
+      target.username === 'postgres' && target.password === 'postgres' && target.port === ciPostgresPort;
     if (process.env.SETTLEMENT_APPROVAL_READINESS_TEST_DATABASE_ISOLATED !== '1' ||
       target.protocol !== 'postgresql:' || target.hostname !== '127.0.0.1' ||
       target.pathname !== '/settlement_approval_readiness_validation' || target.search !== '?schema=public' ||
@@ -1578,9 +1636,9 @@ describeWithPostgres('Vendor settlement history cursor pagination on disposable 
       shobj_description(d.oid, 'pg_database') AS comment
       FROM pg_database d WHERE d.datname = current_database()`;
     process.env.DATABASE_URL = databaseUrl;
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     const maintenanceUrl = new URL(target); maintenanceUrl.pathname = '/postgres';
-    const maintenance = new PrismaClient({ datasources: { db: { url: maintenanceUrl.toString() } } });
+    const maintenance = new PrismaClient({ adapter: new PrismaPg({ connectionString: maintenanceUrl.toString() }) });
     type Identity = { database: string; owner: string; databaseOwner: string; port: number; schema: string;
       version: string; directory: string; systemId: string; comment: string | null };
     const [identity] = await db.$queryRawUnsafe<Identity[]>(identitySql);
@@ -1591,7 +1649,7 @@ describeWithPostgres('Vendor settlement history cursor pagination on disposable 
       expect(identity.version).toBe(cluster.version);
     } finally { await maintenance.$disconnect(); }
     expect(identity).toMatchObject({ database: 'settlement_approval_readiness_validation', owner: target.username,
-      databaseOwner: target.username, port: 5432, schema: 'public' });
+      databaseOwner: target.username, port: Number(target.port), schema: 'public' });
     if (local) {
       expect(identity).toMatchObject({ version: '180003', directory: '/opt/homebrew/var/postgresql@18',
         systemId: '7637676237569338936', comment: `fin03-b1-local:${process.env.FIN03_B1_TEST_DB_PROOF}` });
@@ -2131,15 +2189,22 @@ describeWithPostgres('Vendor settlement history cursor pagination on disposable 
         expected.set(key, settlementSummaryPeriodLabel({ ...row, createdAt: row.createdAt.toISOString(),
           scheduledPeriodEnd: row.scheduledPeriodEnd?.toISOString(), scheduledRunDate: row.scheduledRunDate?.toISOString() }));
       }
+      const trace: unknown[] = [];
       const actual: Array<{ value: string; label: string }> = []; let cursor: string | null = null; let pages = 0;
       do {
-        const result = await metadata(target, { limit, ...(cursor ? { cursor } : {}) });
+        const request = { limit, ...(cursor ? { cursor } : {}) };
+        const result = await metadata(target, request);
+        trace.push({ request, result });
         expect(result.periods.length).toBeLessThanOrEqual(limit);
         expect(result.vendorId).toBe(target); expect(result.writesPerformed).toBe(false);
         actual.push(...result.periods); pages++; cursor = result.nextCursor;
         expect(result.hasMore).toBe(cursor !== null);
         if (pages > 100) throw new Error('Unbounded metadata traversal');
       } while (cursor);
+      if (process.env.R04D_EVIDENCE) {
+        const { appendFileSync } = await import('node:fs');
+        appendFileSync(`${process.env.R04D_EVIDENCE}/pg${process.env.R04D_MAJOR}-original-final-traversal.jsonl`, JSON.stringify({ target, records: raw.length, expected: [...expected], trace }) + '\n');
+      }
       expect(actual).toEqual([...expected].map(([value, label]) => ({ value, label })));
       expect(new Set(actual.map(row => row.value)).size).toBe(actual.length);
       for (const { value } of actual) {
@@ -2181,12 +2246,22 @@ describeWithPostgres('Vendor settlement history cursor pagination on disposable 
     });
     const utc = await db.$queryRaw(buildSettlementPeriodMetadataQuery(vendorId, 7, continuation));
     expect(zoned).toEqual(utc);
+    // Regression: PrismaPg Date binding loses its offset before a timestamptz cast.
+    // Cursor ISO strings must retain the UTC boundary in non-UTC sessions.
+    for (const zone of ['UTC', 'Europe/Vienna', 'Pacific/Honolulu', 'Asia/Kolkata']) {
+      const zonedRows = await db.$transaction(async tx => {
+        await tx.$executeRawUnsafe(`SET LOCAL TIME ZONE '${zone}'`);
+        return tx.$queryRaw(buildSettlementPeriodMetadataQuery(vendorId, 7, continuation));
+      });
+      expect(zonedRows).toEqual(utc);
+      expect(zonedRows).toHaveLength(8); // seven rows plus existing lookahead
+    }
     expect(await db.settlementApproval.findMany({ where: { vendorId }, orderBy: { id: 'asc' } })).toEqual(before);
   });
 
   it('counts independent full-history workflows with constant aggregate queries and no financial writes', async () => {
     const { getSettlementWorkflowCounts: count } = await import('../backend/src/modules/finance/settlement-approval.service.js');
-    const observed = new PrismaClient({ datasources: { db: { url: databaseUrl } }, log: [{ emit: 'event', level: 'query' }] });
+    const observed = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }), log: [{ emit: 'event', level: 'query' }] });
     const events: Array<{ query: string; duration: number }> = [];
     observed.$on('query', event => events.push({ query: event.query, duration: event.duration }));
     try {

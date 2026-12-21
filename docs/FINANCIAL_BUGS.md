@@ -1,5 +1,8 @@
 # Financial Bugs & Automation Blockers
 
+> Finance Workspace handoff: read [FINANCE_WORKSPACE_HANDOFF.md](FINANCE_WORKSPACE_HANDOFF.md) and the portable [obligation register](FINANCE_WORKSPACE_OBLIGATIONS.json) before the next chapter. Owner Option A preserves independent findings for their relevant chapters without correcting, waiving or permanently accepting them. Existing financial/automation decisions and dated evidence below remain unchanged.
+
+
 Status:
 - Living discovery document.
 - Implementation was frozen during the initial discovery/audit phase; this is not a current global implementation freeze.
@@ -485,6 +488,10 @@ These entries identify missing or unresolved contracts. They are **not** authori
 - **Domain:** Vendor billing/payment identity.
 - **Classification:** DESIGN_GAP.
 - **Status:** OPEN.
+- **01B3.5 post-audit owner decisions (implemented and locally validated; inactive):** Admin-managed explicit declared beneficiary, structural/checksum IBAN validation, valid IBAN before local inactive-to-active activation, bank-independent Settlement calculation/Approval, frozen attributable destination before target REVIEW, interruption of ordinary progression on relevant post-REVIEW destination change, and mandatory actual bank transaction reference for new compatible nonzero Mark Paid. Preserve historical/in-flight and cashless contracts. No independent bank verification, automatic sales suspension, automatic EFT or automatic redirection is authorized.
+- **External ownership clarification:** The owner completes/verifies Dashboard onboarding and only afterward manually initiates supplier API integration in Product Panel. Disposition: `LOCAL_ACTIVATION_BOUNDARY_VERIFIED_MANUAL_EXTERNAL_RELEASE_CONFIRMED_BY_OWNER`. This is owner-confirmed procedure, not verified Product Panel bank gating or proof that local inactive prevents external sales. Existing stock-rejection integration remains unchanged.
+- **Owner follow-up, superseding the former identifier gate:** Mandatory paymentReference is an application-level exact trimmed-text identity for new compatible Mark Paid, with atomic backend/database duplicate protection; historical records remain unchanged. No global banking uniqueness is claimed; no further bank receipt investigation is required. Active Admin may explicitly reconcile an actually executed EFT to the immutable frozen destination with exact amount/currency/reference and reason; uncertain EFT stays blocked.
+- **Local implementation/proof:** `settlement-payment.service.ts` keeps whole-Settlement execution-only target amounts, explicit bank declaration, IBAN validation, atomic masked audit, immutable REVIEW destination, no-EFT cancellation/repreparation and attributable sent-EFT reconciliation. PG16/18 tests verify reference contention, capture/update ordering and rollback. `manual-payment-reference.service.ts` coordinates old/new manual owners; a unique compatible reference also exists in the draft schema. Production activation and Finance Workspace integration were not performed.
 - **Finding:** IBAN exists in billing profile data, but payout preparation does not establish its completeness as a prerequisite.
 - **Audit F production evidence — CONFIRMED_PRODUCTION_EXPOSURE:** Both vendors have billing profiles and Logo customer-code/customer-ID bindings with e-invoice eligibility, but current IBAN presence is 0/2. Three DRAFT payouts exist. This strengthens the destination-evidence gap; it does **not** establish an IBAN-mandatory rule or prove an EFT was attempted.
 - **Exact current behavior:** Audit C confirmed IBAN is outside the frozen settlement billing snapshot used for Logo invoice requests. Audit D found IBAN to be optional, mutable `VendorBillingProfile` data. Payout preparation does not require or snapshot it; PAID payout history and events do not establish which payment destination was actually used. A later profile edit can differ from that historical destination. Payment Preparation does not show IBAN.
@@ -492,8 +499,8 @@ These entries identify missing or unresolved contracts. They are **not** authori
 - **Automation impact:** Future payment-ready definition needs an approved identity/completeness rule.
 - **Evidence / relevant code locations:** `backend/prisma/schema.prisma` (vendor billing/payment fields); `backend/src/modules/finance/settlement-billing-snapshot.service.ts` (snapshot omits IBAN); `backend/src/modules/finance/finance.service.ts` (`preparePayoutBatch`); `src/pages/VendorProfilePage.tsx` (billing profile).
 - **Production incidence:** UNKNOWN.
-- **Product decision required?** Yes for a future payment-ready gate.
-- **External clarification required?** UNKNOWN if external bank requirements become in scope; none are asserted here.
+- **Product decision required?** Banking/readiness and frozen-destination sent-EFT reconciliation are approved. Equivalent effective IBAN/beneficiary does not manufacture a mismatch from unrelated profile edits. No new owner banking decision is required for the implemented scope. Unknown EFT does not authorize replay.
+- **External clarification required?** No further bank investigation is required under the owner-approved application-reference rule. Product Panel source is not required for this local banking scope. Unverified external commerce implementation remains UNKNOWN.
 - **Minimum future repair boundary:** Define readiness separately from payout DRAFT and identify authoritative payment identity.
 - **Validation required before CLOSED:** Approved policy and backend/UI readiness tests; no real EFT test implied.
 
@@ -1117,3 +1124,228 @@ For every future finance audit:
 8. UNKNOWN stays UNKNOWN until evidence exists.
 9. Do not change existing finance business rules merely to make automation easier.
 10. PAID remains explicit Admin confirmation of external payment.
+
+
+## Option B checkpoint continuation — 2026-12-08
+
+The owner explicitly permits publication of the verified technical Finance checkpoint with documented outstanding financial/concurrency regressions. Green CI is temporarily not a prerequisite for starting the existing lifecycle development. Green required checks remain mandatory before merge, release and production deployment. PR118 stays Draft and unmerged; no scheduler or deployment activation is authorized. This changes development sequencing gates, not financial architecture, recovery policy or business rules.
+
+The complete individual classification of all53 retained failures, technical correction evidence, unchanged financial expectations and lifecycle assignments is in [the Option B classification](FINANCE_CHECKPOINT_OPTION_B_FAILURE_CLASSIFICATION.md).18 original failures have focused passing technical corrections;10 credit/DRAFT assertion violations are retained,24 financial/concurrency failures remain unresolved and one read-only metadata-pagination failure has an unresolved root cause. These counts describe the retained53-case set, not a fresh full CI result.
+
+The independently verified100.00TRY credit omitted from a150.00TRY DRAFT belongs to01B2B5 and is cross-referenced to01B2C. Both operations committed, but no payout occurred. Serializable Apply retained a pre-lock snapshot while waiting on Vendor coordination. Introduction by C3 is UNKNOWN; no architecture fix or changed isolation is made here. FIN-DESIGN-007 remains open for later liability against already selected payout authority.
+
+Existing recovery contracts are not reopened or declared violated merely because older tests expected two events, both competing workers to return fulfilled, or permanent stalling of every STARTED attempt. Tests now preserve exact owner/authorization evidence and, for the current approved interrupted protocol, exact old retirement plus separately attributed bounded successor authority. Unproven replacement/ownership schedules remain explicitly unresolved. No financial assertion is silently removed or marked expected-to-fail.
+
+The next existing Finance task remains01B2B4 — R1 Financial Lifecycle. This checkpoint does not start it.01B2B5,01B2B6,01B2C,FIN-DESIGN-007,01B3,01C,01D and P05 retain their existing scope. Original reports, archive, consolidated register and historical ADR artifacts remain preserved.
+
+
+## 01B2B4 R1 lifecycle validation — 2026-12-08
+
+Local classification: **R1_FINANCIAL_LIFECYCLE_DEFECTS_CONFIRMED**, on exact Option B checkpoint `ad6f86c099cd09e6ea0941ef06b973fa7aede8c0`. See the appended current-validation section in [the existing R1 lifecycle/design document](audits/R1_PAYOUT_OFFSET_COMPATIBILITY_DESIGN.md) for all callers, conditions, tests and scope. No new defect identifier is assigned.
+
+Confirmed retained-capacity/caller blocker: exact Vendor Debt100.00 is RESERVED against400.00 approved capacity (net300.00), then finalized once through existing Review/Mark Paid. Reconciliation is VERIFIED with zero remaining/reserved/unreserved debt. A separate88.00 approved line remains unowned by a payout. Admin fallback and ordinary preparation nevertheless reject `R1_VENDOR_DEBT_RESERVATION_REQUIRES_SOURCE_LEVEL_RECONCILIATION` because the legacy guard counts historical FINALIZED debt claims. Isolated R1 rejects `R1_PAYOUT_NO_VERIFIED_OFFSET` and rolls back. The two initial preparation owners reproduce this on PostgreSQL16/18. The first payout remains frozen/PAID and no double consumption or production loss is demonstrated. Introduction by C3 and historical-main runtime behavior are not established. No speculative financial correction is made. Responsibility remains01B2B4 finding, applicable later correction01B3/01C and final acceptance01D; broader writers remain01B2C.
+
+Refund Adjustment claimless continuation succeeds. Partial Adjustment and refund-origin Debt88.00/100.00 finalization retain12.00 and subsequent400.00 R1 preparation/finalization succeeds with388.00 net. Cancellation/release/repreparation and both finalization/Settlement orderings preserve exact nonzero source accounting. New scope:26 executed tests,22 passed,4 failed,0 skipped,240 filtered;80 independent consistent snapshots and1516 applicable arithmetic/identity/history checks with0 reconciliation issues. Repeated checkpoints are not unique lifecycle tests, and conserved money does not close the availability defect. Original54 regressions remain intact.
+
+C3, its four explicit RC owners, existing Vendor FOR UPDATE coordination, lifecycle isolation/locks, all137 migrations and numerical recovery policy remain unchanged. The literal Serializable helper preconditions documented in C3.1.2 are not silently replaced or declared globally equivalent. General/REVIEW cancellation restrictions are preserved; bank EFT remains manual and is not proved by synthetic Mark Paid attestations.
+
+Option B's confirmed credit/DRAFT defect and35 open cases remain open.01B2B5, FIN-DESIGN-007,01B2B6 and01B2C keep their existing separate responsibilities. No new roadmap stage, recovery investigation, source fix, schema/index change, staging, commit, push, deployment, Render change, P05 change or scheduler activation occurred. The next existing task remains01B2B5 for owner review; it is not started here.
+
+
+## 01B2B5 — Financial Correction Credit and Deduction validation (2026-12-08, local only)
+
+**FINANCIAL_CORRECTION_DEFECTS_CONFIRMED.** Exact production baseline `ad6f86c099cd09e6ea0941ef06b973fa7aede8c0`; the three cumulative R1 test/documentation files were copied from their verified patches into an isolated worktree. No production financial, isolation, lock-order, schema, migration, dependency or policy changes were made.
+
+### Disposition of the 25 Option B cases
+
+The ten Credit/DRAFT cases retain their confirmed status. One deterministic representative per previously unresolved boundary on PostgreSQL16.15/18.3 now establishes Deduction/DRAFT (five existing cases), approved Credit/payout (five), and approved Deduction/payout (five) as existing-contract violations. The same source families and unchanged loop assertions group the cases; exact historical interleavings of every unsynchronized repetition were not reconstructed.
+
+One shared stale-Serializable-snapshot mechanism affects four financial contracts. DRAFT/preparation holds Vendor FOR UPDATE; Apply starts/waits with a snapshot that excludes the holder's transaction; after that transaction commits, Apply retains the snapshot and misses the new DRAFT/payout. Lock acquisition does not refresh its snapshot. Retained Credit/DRAFT trace:100.00TRY credit,150.00 DRAFT, correctionCreditMinor0, no credit line, both fulfilled/no payout. New Deduction/DRAFT:100.00 deduction persists but1150.00 DRAFT has correctionDeductionMinor0/no deduction line (1050.00 with included deduction). New approved Credit/payout:100.00 credit Apply commits despite its same historical SALE/refund now having payout history; payout1000.00, credit remains unattached. New approved Deduction/payout:100.00 ACTIVE coverage commits but same-source payout remains1000.00 with0 deduction instead of900.00. These are not separate subsequently arising liabilities and do not require FIN-DESIGN-007 to classify as defects. Apply-first and fully committed writer-first controls preserve their existing success/rejection contracts.
+
+New actual waits/PIDs and transaction snapshots prove the three representative boundaries on both versions. Example PG16 holder→waiting Apply snapshots:920:920→920:920 (DRAFT),1037:1037→1037:1037 (Credit/payout),1095:1095→1095:1095 (Deduction/payout). Both operations commit in each counterexample. No new counterexample was progressed through Approval/payment merely to demonstrate synthetic loss; downstream monetary impact/production incidence is not invented. Whether C3 introduced the defects is UNKNOWN. Responsibility:01B2B5; bounded proven corrections01B3; combined writer substitution/lock-snapshot proof01B2C; permanent01C/final01D unchanged.
+
+### Paid authority and correction-origin R1
+
+Retained unchanged Paid Credit5, Paid Debt4, zero-net7, DRAFT-correction13 and REVIEW-correction17 current-runtime passing cases, selected corrected rollback proof and six browser scenarios are reused, not counted as new executions. Admin-only routes require resolved CORRECTION_REQUIRED evidence, exact hashes/fingerprint/baseline and reason. Paid debt and Paid Credit lock review→accepted snapshot→historical PAID payout; they do not acquire an explicit economic Vendor lock. Their distinct source contracts must remain visible.
+
+New actual paid-debt Apply:200.00 historical sale/176.00 paid; accepted100.00 refund becomes120.00; commission delta2.00, VAT delta0.40, additional debt17.60. Exact repeat Apply returns one authority/source; PAID history unchanged. R1 source reconciliation verifies correction-origin PAID_VENDOR_DEBT linkage (not refund-origin snapshot authority). Actual service-created10.00 capacity cashless finalizes10.00, leaves7.60; later400.00 payout reserves/finalizes7.60 and pays392.40. Finalized source reaches17.60 once; next88.00 claimless preparation rejects `R1_VENDOR_DEBT_RESERVATION_REQUIRES_SOURCE_LEVEL_RECONCILIATION`. This extends the existing01B2B4 blocker to correction-origin debt; ownership stays01B2B4, cross-reference01B2C. Its guard was not removed. C3.1.2 helper Serializable contract dependency remains open.
+
+### FIN-DESIGN-007 — decision evidence, not adopted policy
+
+Separate liability affects a different historical PAID authority than the new400.00 payout. Debt17.60 committed before selection gives382.40. Attempting to publish it after selection but before preparation commit is blocked at VendorBalanceEvent INSERT by the existing Vendor/FK lock dependency; after preparation commits, debt commits and frozen payout stays400.00. The claimed precommit-publication ordering is therefore not reachable in that tested schedule. DRAFT and REVIEW remain400.00 and can advance through existing manual Review/Mark Paid despite outstanding17.60; REVIEW status is not bank evidence. PAID400.00 remains immutable; a subsequent88.00 payout can consume17.60 and net70.40 via the ordinary route. This does not cancel/recalculate every payout, and does not settle the same-authority defects above.
+
+Technical recommendation for owner decision: policy A for a genuinely separate liability committed after valid selection—preserve the frozen400.00, retain attributable17.60 debt for the next eligible payout, explicitly disclose outstanding debt and no-future-payout exposure. Before selection, include debt. Same-authority corrections retain existing exact cancellation/rebuild and REVIEW no-EFT attestation contracts; they are not covered by this recommendation. Policy B is possible but requires safely blocking progress, exact cancellation/release/rebuild ownership and externally reliable EFT disposition. If EFT is uncertain, never infer not-sent from REVIEW or cancel/rebuild automatically. Neither policy was selected/implemented. Owner must decide whether to accept deferral/non-recovery exposure for separate later liability; no low-level isolation choice is requested.
+
+Required safeguards before any adoption: preserve exact source attribution/claim conservation, prevent duplicate consumption, fail closed on unknown ownership, preserve PAID history and explicit EFT evidence, fix the proven stale guards via existing roadmap, validate affected concurrency, retain recovery policy. These are technical safeguards/proposals, not new financial business rules.
+
+### Executions, preservation and remaining scope
+
+30 invocations produced54 selected test results:22 pass/32 fail/0 skip/482 filtered.18 failures stopped at unchanged exact-name database guards (wrong driver database names);6 were new schedule/fixture issues (two expired lock-impossible precommit schedules, two invalid allocation-field helpers, two ordinary-fixture approvedAt-null R1 lineage rejections). Failed evidence retained; only affected probes corrected, no timeout/assertion weakening.30 valid financial scenarios yield22 pass/8 fail: six representative stale-snapshot failures plus two correction-origin reproductions of the existing R1 final-debt exit blocker. No actual40001/40P01 occurred in these new successful/financial-failure schedules; no global deadlock claim.
+
+70 independent consistent snapshots and1032 applicable arithmetic/source/identity checks report0 arithmetic/identity issues; six semantic omission counterexamples remain explicitly recorded. Correct internally recorded totals do not prove inclusion of the right authority.32 final task-database snapshots include empty guard-failure environments and retained failed probes; every task schema/all137 migration identities match its fresh baseline. Original assertions preserved; all54 original R1 bodies/helpers unchanged. No whole standard suite, full financial matrix, browser rerun or redundant production build was performed.
+
+Existing R1 evidence, other nine combined-writer cases, metadata-pagination failure, FIN-DESIGN-007/008,01B2B6,01B2C,01B3,01C,01D and P05 stay open/preserved as applicable. Existing recovery architecture was not reopened. No production incidence, global writer safety or full monetary acceptance is inferred. Next01B2B6 can proceed under Option B after owner review, without declaring corrections accepted or starting it automatically.
+
+Stable evidence: `/Users/onur/SPORGYM_FINANCE_PUBLICATIONS/FIN_HOTFIX_01B2B5_FINANCIAL_CORRECTION` contains all25 individual dispositions, caller-authority map, source versions, commands, actual waits/snapshots, raw original/corrected failures, fresh committed records, independent reconciliation and hashes. Historical reports/archive/register/ADR are unchanged.
+
+## 01B2B6 — Return and Cancellation Hold investigation (local evidence; no production fix)
+
+### Scope, preservation and owner clarification
+
+The exact original standalone 01B2B6 brief was not located. Retained roadmap records establish Return/Cancellation Hold lifecycle and current financial interpretation; the current owner brief bounds this investigation. The isolated worktree starts at Option B `ad6f86c099cd09e6ea0941ef06b973fa7aede8c0` with all nine cumulative 01B2B4/01B2B5 investigation files preserved. Historical findings above remain unchanged.
+
+The owner now approves FIN-DESIGN-007 Option A **only** for a genuinely separate Financial Correction-origin liability arising after valid payout selection: retain the selected payout and carry the liability to the next eligible payout. Corrections affecting authority already included in a payout retain existing applicable Correction contracts. This approval does not extend to ordinary refunds, R1 rules or holds, and does not mean permanent implementation or formal FIN-DESIGN-007 closure.
+
+### Existing authority and participating writers
+
+Return Hold is nonmonetary, SALE/allocation scoped: canonical `returnLifecycleStatus` takes priority over legacy status; an approved Return with no allocation refund effect holds financial progression. Current `hasApprovedOpenReturnHold` suppresses the predicate if **any** RefundRecord or Return refund ID exists on the allocation. A hold is not a Refund Adjustment, Vendor Debt or Correction amount.
+
+Actual Return request/status ingestion and canonical reconciliation can publish ReturnRecord status without joining the economic Vendor financial coordination. `reviewReturn` changes Vendor inspection fields, not canonical Return approval. Status webhook approval activates the predicate; decline/close/cancel remove approved status subject to existing canonical/topic guards. Automatic abandoned-return cancellation has its own existing evidence gates; it was source-inspected, not newly executed here.
+
+Customer cancellation uses an order advisory lock and exact full-order line/quantity identity. Parent and child pending states define its financial hold. APPROVED_FOR_REFUND still holds; REFUNDED_AWAITING_ORDER_CANCEL still holds. Canonical full-order cancellation completion sets terminal APPROVED through existing processors. Terminal hold release is not proof of payable eligibility: refunds, cancellation and other restrictions still apply. The actual request caller rejects already unsafe shipment/return/refund/Settlement/payout states; a late request cannot simply be fabricated against prepared financial authority.
+
+Cancellation/refund review is a separate allocation mechanism: PENDING_REVIEW, CUSTOMER_CONTACTED and SHOPIFY_ACTION_PENDING hold. Its creation requires an already blocked/reassignment allocation and existing no-shipment/no-return/no-refund/no-transfer guards. Accepted refund/postcheck resolution may set RESOLVED without erasing the refund's monetary consequences. Terminal customer cancellation and review resolution were source-inspected, not newly proven end to end under financial concurrency.
+
+### Four confirmed Return Hold revalidation counterexamples
+
+Both PostgreSQL16.15 and18.3 reproduced these existing-service outcomes after real Return approval committed before later financial validation:
+
+| Financial boundary | Committed result with applicable hold | Established mechanism |
+|---|---|---|
+| Canonical Settlement Approval | APPROVED400.00 | Earlier Serializable frozen-header snapshot excludes later Return publication; no starting Vendor lock or matching Return-writer coordination |
+| R1 Review | REVIEW;400.00 base,100.00 RESERVED,300.00 net | Serializable operation waits for Vendor, then uses its earlier snapshot |
+| R1 Mark Paid | PAID300.00;100.00 FINALIZED | Same stale hold revalidation; synthetic earlier EFT attestation, no actual bank evidence |
+| Cashless completion | CASHLESS_COMPLETED;100.00 base,100.00 FINALIZED,0.00 net | Same stale hold revalidation; no EFT |
+
+These are newly evidenced hold-specific boundaries sharing a stale-snapshot mechanism, not additional executions of the Correction defects. Source inspection, actual pg_stat_activity/blocking PID observations, server statements, independent before/after consistent snapshots and immutable claim events are retained. The Return writer committed without waiting on the financial Vendor barrier. Acquiring that lock did not refresh the financial Serializable snapshot. Both operations fulfilled; no technical40001 was mistaken for a financial failure.
+
+Prepublished Return Holds correctly reject Settlement DRAFT, Approval, ordinary preparation/Review/Mark Paid, R1 Mark Paid and cashless completion; real decline then a fresh invocation restores the otherwise eligible route. RC preparation waiting for Vendor sees the newly published hold and rejects. RC release during wait permits correct preparation. A Serializable R1 Review that started while the hold existed conservatively rejects after concurrent release; a separately labelled fresh manual invocation succeeds. Different-Vendor progress and separate-allocation eligibility passed in the bounded controls; global independence/deadlock freedom is not claimed.
+
+Mark Paid qualification: the test's synthetic Admin attestation says EFT was executed before hold publication. This proves an existing revalidation guard can be bypassed, not real bank loss, a new policy for late holds, or permission to reverse/cancel an external transfer. REVIEW alone establishes neither sent nor not-sent EFT. Cashless explicitly has no EFT. No automatic payout cancellation/rebuild policy was introduced.
+
+### Multiple returns: qualified predicate evidence, not an invented monetary rule
+
+Two separate actual Return request ingestions plus real status publication produced one CLOSED Return, a different APPROVED Return without a refund ID, and an independent accepted10.00 refund/Adjustment on the same allocation. Predicate=false confirms allocation-wide suppression. Exact refund attribution to the first Return was not established. Actual payout preparation nevertheless rejected `Refund after settlement approval requires adjustment before payout`; no invalid payout committed in this probe.
+
+FIN-RISK-001 / FIN-TEST-004 therefore gain runtime evidence of predicate suppression/local reachability, but per-Return versus allocation-wide intended resolution remains a narrow contract/identity dependency. They are not silently closed or promoted to a proven payout loss. If canonical external attribution is essential, clarify which supported Return/ReturnLineItem/refund identity and quantity proves discharge when several Returns or ordinary refunds share an allocation; no Shopify mutation or new external assertion was made.
+
+### Cancellation controls, reconciliation and execution accounting
+
+Real pending customer request creation is idempotent and holds both exact allocations. Approving one item for refund preserves the hold on that item and the other PENDING item. With later synthetic external-delivery observation (not outbound shipment execution), actual Settlement DRAFT remains blocked without creating RefundRecord, monetary debt or Settlement. An actual late request against mature approved/shipped financial authority rejects and creates no hold. Successful terminal cancellation/refund review release under financial concurrency remains unexecuted; no generic DECLINED writer was inferred from an enum.
+
+Six invocations:68 selected results,28 pass,40 fail,0 intentional skip,432 filtered. Initial28 failures were a synthetic full-GID versus extracted-order-ID lookup mismatch; four later failures were missing ShipmentExecution fixture IDs. These32 infrastructure results remain preserved. Only affected fixtures/probes were corrected; no timeout increase, production change or assertion weakening. The other8 failures are the four financial counterexamples on both versions. Final valid scenario set:36 results,28 pass/8 fail; two passes are multi-return diagnostic observations, not financial acceptance.
+
+Independent analysis:78 fresh consistent checkpoint snapshots plus four final snapshots (two task DBs and two empty templates);9434 applicable arithmetic/source/identity checks,0 arithmetic/identity issues. All8 semantic counterexamples remain explicit. Nonzero Adjustment RESERVED/FINALIZED authority is covered; no nonzero ACTIVE Settlement application, Vendor Debt, full Correction/R1 lifecycle or bank transfer is inferred. Released claims are not active consumption. All137 migration identities and each final schema match the corresponding fresh baseline.
+
+Production source/runtime/schema/migrations/isolation/lock strength are unchanged. Test provider boundaries supply synthetic Return details and suppress pickup; local service ingestion, financial services, transactions and lock waits are real. No new HTTP/HMAC/live Shopify proof is claimed. No full matrix, production build, recovery reinvestigation, CI or Git publication was performed.
+
+Existing finalized-debt claimless exit blockers (refund and Correction origin), four Correction stale-snapshot contracts, other combined-writer/pagination cases, C3.1.2 dependency and P05 remain preserved. The hold counterexamples require participating-writer analysis in existing01B2C and any approved proven correction in01B3; no fix is authorized here. Proceeding to01B2C is technically useful after owner review, not financial acceptance or automatic task start.
+
+Stable publication: `/Users/onur/SPORGYM_FINANCE_PUBLICATIONS/FIN_HOTFIX_01B2B6_RETURN_AND_CANCELLATION_HOLDS` retains caller map, exact tests/commands/source versions, initial/corrected failures, waits, committed records, independent reconciliation, patch and manifest. Previous worktrees/evidence/archive/register/ADR are preserved.
+
+## 01B2C — Combined participating-writer safety and bounded 01B3 correction scope
+
+The current owner brief authorizes investigation/correction preparation, not production fixes. The exact original standalone01B2C brief was not located; retained ADR/C3.1.2 scope is combined writers, absent/new source protection, snapshot/lock ordering and helper contracts. Exact Option B production checkpointad6 and all cumulative B4/B5/B6 findings/assertions are preserved in an isolated task worktree. No main/P05/Recovery architecture change occurs.
+
+### Consolidated cause and authority boundaries
+
+Four Correction contracts (25 old cases) and four Return Hold boundaries share a visibility/participation failure: financial decisions can use a Serializable snapshot established before/during a Vendor wait, while an RC consumer or uncoordinated publisher commits a material change. Acquiring Vendor FOR UPDATE does not refresh that snapshot. Distinct authorities remain distinct: same-source Credit/Deduction routing and exact frozen totals, nonmonetary Return Hold eligibility, Adjustment conservation and debt claims are not interchangeable. The synthetic earlier EFT attestation in the R1 Mark Paid hold probe is not a real transfer or authority to reverse EFT.
+
+The finalized-debt continuation blocker is a separate liveness/reconciliation correction: a VERIFIED fully consumed source with zero remaining/reserved/unreserved capacity is rejected solely because historical FINALIZED debt claims exist. A lock/visibility fix alone will not correct this guard. Preserve RESERVED/unknown/ambiguous-source protections and exact claim-linked offset evidence; do not delete claim history or allow a second aggregate consumption.
+
+A55-row combined map extends retained C3.1.2/B5/B6 maps, with current functions/hashes/callers/owners/read/snapshot/commit and coordination evidence. Invoice/Logo is excluded; transfer/delivery/canonical cancellation are retained eligibility dependencies, not newly accepted lifecycle packages. Source-row locks cover existing selected Adjustment rows, not absent future debt/Credit/hold predicates. Backfill lacks explicit Vendor coordination before its source reads; paid Correction has review→snapshot→PAID payout order without a Vendor-first financial protocol; incidental FK insertion waits do not establish complete current-state revalidation. Accepted refund own-RC publication uses sorted economic Vendor locks; supplied owners inherit their snapshot and must satisfy the same contract.
+
+### New bounded proofs, not a financial fix
+
+Seven actual managed/header-write controls per PostgreSQL version preserve exact successful actor, attempt link, frozen lines, duplicate prevention and cancellation rollback. Two corrected Replacement orderings per version establish: refund first is visible in both bridge reads and Approval rejects; actual canonical Approval write first blocks ingestion, then creates one exact880-minor pending Adjustment. Existing separate fresh Serializable bridge remains unchanged.
+
+The old nine combined failures are reconciled individually in the publication. Managed claim/header/owner waits were mistaken for canonical update order. An uncommitted attempt holds header FK KEY SHARE, so the first managed claim blocks on header FOR UPDATE before INSERT; a second managed owner rejects rather than producing a second INSERT waiter. A fixture holding Vendor while awaiting managed Approval cannot release that same required Vendor lock. The original10008ms STACK_TRACE_ERROR remains a preserved runner report; no production defect is inferred from that stack alone. Original nine test bodies/financial assertions remain unchanged and were not relabelled passing; exact new schedules supply the scoped financial proof. The separate seven-versus61 metadata-pagination issue remains open with UNKNOWN cause, not a financial-concurrency defect.
+
+One additional test-only actual-service diagnostic per version inserted a physical `UPDATE Vendor SET id=id` within the RC DRAFT holder, retaining the existing FOR UPDATE strength/isolation and all logical Vendor fields. Vendor xmin changed; waiting Serializable Apply rejected through actual P2010/adapter originalCode40001, with no Correction authority/Deduction committed. A separately labelled fresh Apply rejected ACTIVE_SETTLEMENT_EXISTS. This demonstrates one useful mechanism, not a production implementation or full equivalence proof.
+
+### Proposed bounded correction scope for owner authorization at01B3
+
+1. Common economic Vendor coordination **with a physical row-version fence before financial decision reads**, used by relevant consumers and publishers. Keep four C3 owners RC and existing S owners S. The objective is a fresh valid transaction or confirmed stale-transaction abort, never pretending a lock refreshes a snapshot. Normal Approval needs compatible Vendor coordination before current validation. Provisional ownership must be revalidated; multi-Vendor locks remain ordered. Add missing publication participation for relevant refund/backfill, Correction and hold writers rather than locking only existing source rows. Preserve current source locks, conditional writes, exact claim accounting, frozen history, selected400-then88 rule and Replacement lineage/cutoff/fresh bridge.
+2. Separate source-aware finalized-debt no-offset fallback: allow only fully attributable VERIFIED consumed history to cease blocking a genuinely claimless subsequent payout; RESERVED, residual, conflicting or unknown authority remains protected. Reuse the existing reconciler, including Correction-origin source identity; no blanket removal of FINALIZED checks.
+3. Refresh obsolete test schedules around actual canonical ownership/write boundaries, preserving all financial assertions, exact actors/history and required CI gates. No skip/xfail or changed monetary expectation.
+
+Physical Vendor fencing is a proposed engineering candidate, not adopted code.01B3 must prove all affected publisher/consumer orderings, absence protection, identity revalidation, multi-source lock order, rollback, supported abort representation and same/different Vendor behavior. Check row churn/WAL, Vendor triggers/updatedAt and FK effects; no production performance improvement is claimed. Do not introduce a global lock or weaker Vendor mode. Do not add a fence after taking review/attempt/source locks. Existing managed ownership, retirement/success reconciliation, attempt authorization and approved recovery budgets remain distinct and unchanged. More legitimate40001 failures do not authorize a new generic retry policy.
+
+C3.1.2's two literal Serializable helper preconditions still conflict with current RC owners. Five supporting helper files remain byte-identical to retained C3.1.2; finance/Approval whole files differ in integrated runtime/Recovery, so their actual owners were reinspected. B4 supplies nonzero release/finalization/application evidence, but B5/B6 establish current eligibility failures. Public RR diagnostics are read-only, not writer authority. Do not delete the contract comments until a precise replacement protocol and affected runtime proof are approved/implemented. No global Serializable equivalence is declared.
+
+### Execution and remaining decisions
+
+Eight invocations:24 selected results,20 pass/4 fail/0 intentional skip/600 filtered. Four initial Replacement results failed on a direct-root-versus-queued blocker assumption and resulting pending-work/spying contamination; corrected only wait-chain observation and cleanup, then reran only those two affected probes. No timeout/assertion weakening. Final valid set20/20 passes covers10 bounded scenarios per version, not the old full suites.24 independent checkpoints plus8 final snapshots;162 arithmetic checks and306 additional exact source/identity/attempt checks found0 mismatches. New nonzero money proof is pending880 Adjustment creation, not new nonzero R1 consumption; B4/B5 lifecycle evidence is explicitly reused. All137 migration hashes/final schemas match the new disposable baselines. Both task clusters retained/stopped at completion.
+
+Multiple-return refund attribution remains a separate narrow contract uncertainty: allocation-level refund impact does not prove every Return discharged. The B6 payout still rejected another guard; no invalid-payment defect is invented. FIN-DESIGN-007 Option A remains only separate later Correction-origin liability, not ordinary refunds or holds. Terminal customer cancellation/review release and broader eligibility-writer permutations are not silently accepted. No additional business decision is needed to correct the eight existing guard/authority failures or the proven debt blocker; attribution clarification must not block unrelated proven engineering work.
+
+The correction boundary is sufficiently grounded for owner-reviewed bounded01B3 work, not permanent implementation/release or complete combined safety acceptance. No automatic01B3 start occurs. Existing01C/01D/P05 and other obligations remain unchanged. Stable evidence: `/Users/onur/SPORGYM_FINANCE_PUBLICATIONS/FIN_HOTFIX_01B2C_COMBINED_PARTICIPATING_WRITER_SAFETY`.
+
+
+## 01B3.2 common transaction safety disposition — 2026-12-09
+
+Owner-approved K01–K04 target is recorded in `FINANCE_SETTLEMENT_MODEL.md` and is not activated. The full historical register and01B2C118-artifact evidence remain authoritative history; the following is a scoped implementation disposition, not deletion/closure of earlier evidence.
+
+|Finding|01B3.2 disposition|
+|---|---|
+|Original stale-refund preparation|Existing C3 protection preserved; accepted refund publication now also physically versions coordinated Vendor. No new monetary formula.|
+|Missing backfill coordination / absent Adjustment|Explicit Vendor participation + exact post-lock accepted source owner check; focused real backfill/R1/duplicate proof on PG16/18. Not global absent-source proof for uncoordinated publishers.|
+|Shared reservation/application overlap|Exact source locks, conservation and C3 order retained; matched source-order controls executed.|
+|Before Credit/DRAFT; before Deduction/DRAFT; approved Credit/payout; approved Deduction/payout|Stale waiting Apply is fenced and rolls back in four defined families; reverse contracts retained. Historical monetary assertions remain; future destination changes are not active.|
+|Return Hold/normal Approval, R1 Review, R1 Paid, cashless|Actual coordinated hold publication fences stale waiting S consumers; no partial financial transition. Existing prepublished/release and meaningful reverse controls. Synthetic EFT evidence is not bank activity and a rejected Mark Paid cannot undo EFT.|
+|Fully finalized refund-origin debt continuation|UNCHANGED:100 debt from400 gives300, fully finalized source then separate88 incorrectly blocked. Distinct reconciliation responsibility.|
+|Fully finalized Correction-origin debt continuation|UNCHANGED:17.60 consumed via10+7.60, later88 incorrectly blocked. Same distinct fallback responsibility.|
+|C3.1.2 helper contract mismatch|OPEN; literal Serializable preconditions retained pending complete participant/absence/ownership substitution.|
+|Nine historical canonical/managed races|Obsolete phase barriers adapted to actual canonical/header or managed-owner boundaries. Preserve exact money, actor/link, unique success and cancellation history. Managed rejection before second attempt is not a second canonical execution.|
+|Metadata pagination7 versus61|UNCHANGED, separate UNKNOWN cause; not executed here.|
+|Multiple-return discharge attribution|UNCHANGED narrow contract/identity dependency; no speculative per-return monetary rule.|
+|Logo/accounting: concurrent creation, VAT rounding, provider UNKNOWN/cancellation/issuance|UNCHANGED; no provider calls, invoicing development or tax-policy inference.|
+|Historical minimum21-day interpretation|Corrected by explicit01B3.3 owner clarification: no mandatory floor exists. Vendor-specific configured maturity/default/range/frozen snapshots remain; not an active enforcement defect.|
+|Historical compatibility/activation|OPEN: exact old monetary applications/claims/paid facts preserved; target not activated.|
+|Remaining participating writer/lock composition proof|Partial: explicit reviewed publisher participation; no global deadlock freedom or all-writer equivalence claimed.|
+
+Original observations are not attributed to C3 introduction without baseline proof. Operational40001 rejection is safe rollback, not financial completion. Noncanonical Correction/R1 callers gain no automatic generic retry. Existing recovery policy, source reconciliation, operational visibility and later acceptance obligations remain.01B3/01C/01D are not complete. Stable01B3.2 evidence is retained under `SPORGYM_FINANCE_PUBLICATIONS/FIN_HOTFIX_01B3_2_COMMON_TRANSACTION_SAFETY`.
+
+
+## 01B3.2.1 completion disposition — 2026-12-09
+
+Preserve all earlier entries and reports. The following updates the affected current dispositions without rewriting historical counterexamples or assigning new permanent identifiers.
+
+|Finding|Current local candidate disposition|
+|---|---|
+|Finalized refund-origin debt blocks next88|Corrected: VERIFIED100 fully consumed through completed300 payout permits new claimless88 on registered Admin preparation service; historical claims/events/payment retained.|
+|Correction-origin17.60 fully consumed then88 blocked|Corrected with exact10+7.60 consumption and unchanged authority/claim-linked events; no repeated deduction.|
+|C3.1.2 Serializable/RC helper mismatch|Resolved for explicitly documented supported same-transaction owners/publishers and exact source contracts. No blanket arbitrary-caller equivalence; public diagnostics grant no mutation permission.|
+|Automatic terminal cancellation / abandoned Return release proof|Actual local transaction publication and waiting-owner boundaries verified; synthetic provider evidence only, no live request or new cancellation rule.|
+|Economic transfer/reassignment and split/new SALE participation|Existing order advisory ownership→sorted historical/prospective Vendors→existing source/assignment writes; eligibility unchanged, exact owner revalidation and rollback. Transfer commit/rollback/opposing-owner waiting and inherited new SALE publication exercised.|
+|Integrity activation/resolution|Scoped publication/version fencing and scanner revalidation in owning transaction; missing-SALE future owner coordination included. Callable transaction-method detection was an unsafe experimental implementation and was replaced; failure evidence preserved.|
+|Order/Vendor composition inherited from01B3.2|Corrected actionability order at reject/return-to-Vendor; no Vendor→order inversion. Complete order batch acquired before inherited financial publishers.|
+|Original stale refund/backfill/shared authority; four Correction/four Hold families; nine historical race tests|Prior verified protections preserved; only materially affected focused controls repeated.|
+|Pagination, multi-Return discharge, Logo/accounting, Workspace, P05|Unchanged/open within established scopes. The earlier minimum21-day interpretation is withdrawn by explicit owner clarification; historical evidence is preserved.|
+|Historical activation and Settlement-attributed source application|Future01B3.3 dependency; target not active, no schema/data conversion.|
+
+Negative debt fixtures preserve residual, RESERVED, partial, RELEASED, mixed/foreign/UNKNOWN and duplicate attribution controls. A deliberately seeded duplicate offset remains invalid evidence and is not reported as valid conservation. Exact unsafe fallback is rejected, not financially repaired here. No synthetic evidence is a claim of production financial loss or real EFT.
+
+Full333-artifact01B3.2 evidence and its complete findings/register remain unchanged. Full integration/release acceptance remains mandatory; no current task closes01B3/01C/01D.
+
+
+### 01B3.3 owner maturity clarification
+
+There is no mandatory minimum21-day Vendor payment maturity. Admin configures each Vendor under its commercial agreement. Preserve current delivery-based evaluation, default, supported validation/range and frozen historical delays. Earlier reports calling the absence of a minimum floor a defect are historical incorrect interpretations, not current implementation obligations. No maturity code, customer-return policy or legal-compliance conclusion is changed.
+
+
+### 01B3.3 local implementation disposition
+
+The Settlement-centric contract remains inactive. Exact application version, provisional/finalized/released slices, authority-date FIFO, automatic residual discovery and mixed-contract guards are implemented locally. All prior concurrency/findings remain preserved; previous financial counterexamples are not erased or reclassified by future semantics. The minimum21-day interpretation is withdrawn by explicit owner clarification, not by changing code. Remaining historical adoption, execution-only Payout, Workspace, metadata pagination, multi-Return attribution, Logo/accounting, Recovery and P05 obligations retain their established scope. Runtime counts and original/corrected probes live in the dedicated01B3.3 evidence publication.
+
+
+### 01B3.4 compatibility status — local, inactive
+
+Durable historical/target contract resolution and exact target-membership exclusion for legacy payout transitions are implemented in the isolated candidate. New-preparation fence remains; existing historical continuation/cancellation/finalization retain exact ownership. No new permanent defect identifier, source conversion, activation policy or approved-target reversal is introduced. Fixture/mocking failures and their corrected controls remain in the task evidence; they are not historical financial defects. Exact final counts and financial results belong to the01B3.4 publication. Prior findings and withdrawn minimum21-day interpretation remain as recorded. Full target payment execution remains01B3.5, visibility01B3.6 and integration/final acceptance01C/01D.
+
+The01B3.4 malformed-history counterexample is preserved: calculation RELEASED/header DRAFT/application PROVISIONAL returned successfully from the old preparation fence. The local compatibility correction exempts only coherent CANCELLED/RELEASED ownership. No ordinary application schedule or committed duplicate payment was demonstrated; do not infer production loss or invent a new permanent defect identifier.
+
+
+### 01B3.5 owner clarification status — inactive
+
+Whole target Settlement payment units and separate Payout/EFT per Settlement are now owner-approved. Prior payment-unit/mixed-group questions are resolved; historical in-flight combined batches remain preserved. The distinct historical preparation allocation question is now resolved by explicit owner approval: current eligible debt is assigned oldest-approved eligible historical Settlement first in new separate payments, preserving source reconciliation. Old aggregate history remains untouched. No production implementation or activation occurred.

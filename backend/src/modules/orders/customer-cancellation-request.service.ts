@@ -1,3 +1,4 @@
+import { coordinateAllocationFinancialVendors } from '../finance/financial-vendor-coordination.service.js';
 import { CustomerCancellationStatus, OperationalJobStatus, OperationalJobType, Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import { acquireShopifyOrderTransactionLock } from '../shopify/orders-create-ownership.service.js';
@@ -325,6 +326,8 @@ async function createPendingCustomerCancellationRequestInTransaction(
     }
   }
 
+  await coordinateAllocationFinancialVendors(tx, input.items.map(item => item.vendorAllocationId));
+
   const affectedAllocations = await tx.vendorAllocation.findMany({
     where: {
       id: {
@@ -547,6 +550,11 @@ export async function approveCustomerCancellationItemForRefund(
 
     await acquireShopifyOrderTransactionLock(tx, initialItem.request.order.sourceShopifyOrderId);
 
+    const siblings = await tx.customerCancellationRequestItem.findMany({
+      where: { requestId: input.requestId }, select: { vendorAllocationId: true },
+    });
+    await coordinateAllocationFinancialVendors(tx, siblings.map(item => item.vendorAllocationId));
+
     const currentItem = await tx.customerCancellationRequestItem.findUnique({
       where: { id: input.itemId },
       select: {
@@ -649,4 +657,23 @@ export async function loadPendingCustomerCancellationItemsForAllocation(vendorAl
       { id: 'asc' },
     ],
   });
+}
+
+
+/** Parent status changes affect all request allocations. The order advisory lock
+ * remains the caller's first ownership lock; acquire sorted economic Vendors
+ * before changing any child/parent hold state. No payment/cancellation policy.
+ */
+export async function coordinateCustomerCancellationFinancialHold(tx: Prisma.TransactionClient, itemId: string) {
+  const read = () => tx.customerCancellationRequestItem.findUnique({
+    where: { id: itemId }, select: { requestId: true, request: { select: {
+      items: { select: { id: true, vendorAllocationId: true }, orderBy: { id: 'asc' } },
+    } } },
+  });
+  const initial = await read();
+  if (!initial) throw new CustomerCancellationRequestValidationError('Customer cancellation request item was not found.');
+  await coordinateAllocationFinancialVendors(tx, initial.request.items.map(item => item.vendorAllocationId));
+  if (JSON.stringify(initial) !== JSON.stringify(await read())) {
+    throw new CustomerCancellationRequestConflictError('Customer cancellation financial scope changed.');
+  }
 }
