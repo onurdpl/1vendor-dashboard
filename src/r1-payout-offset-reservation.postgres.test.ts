@@ -2701,11 +2701,16 @@ suite('R1 Phase 2 guarded payout offset reservations (isolated PostgreSQL)', () 
     expect(after.settlements).toEqual(before.settlements);
     expect(after.batches).toEqual(before.batches);
   });
-  it.each([
+  for (const workload of [
     [99, 2000000, 1010000], [100, 2000000, 1000000],
     [101, 2000000, 990000], [150, 2000000, 500000],
     [350, 4000000, 500000],
-  ] as const)('R01A complete historical authority for %i sources preserves exact payment net', async (count, capacityMinor, expectedNetMinor) => {
+  ] as const) {
+    // The full synthetic 350-source scenario exceeded CI's 10-second test
+    // deadline; the 150-source control took 5.79 seconds on that runner.
+    // Scaling that control to 350 estimates 13.51 seconds; allow 20 seconds
+    // for the largest case only. Production transaction deadlines are unchanged.
+    it.each([workload])('R01A complete historical authority for %i sources preserves exact payment net', async (count, capacityMinor, expectedNetMinor) => {
     const started = performance.now(), memoryBefore = process.memoryUsage();
     const vendorId = next('r01a-vendor'); await db.vendor.create({ data: { id: vendorId, name: vendorId } });
     const actor = await lifecycleAdmin(); const sourceIds: string[] = [];
@@ -2751,7 +2756,8 @@ suite('R1 Phase 2 guarded payout offset reservations (isolated PostgreSQL)', () 
       JSON.stringify({ count, vendorId, sourceIds, capacityMinor, expectedNetMinor, draftId: draft.id, payoutId: batch.id,
         previewMs, draftMs, approvalMs, totalMs: performance.now() - started,
         memoryBefore, memoryAfter: process.memoryUsage() }) + '\n');
-  });
+    }, workload[0] === 350 ? 20_000 : 10_000);
+  }
 
 });
 
