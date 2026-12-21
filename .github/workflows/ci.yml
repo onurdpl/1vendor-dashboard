@@ -853,7 +853,7 @@ jobs:
       - name: Build pinned browser test image
         run: docker build --pull --file .github/ci/Dockerfile --tag "sporgym-p5-06n-shadow:${GITHUB_SHA}" .
 
-      - name: Run Docker mock and real finance browser smokes
+      - name: Run two complete Docker browser acceptance campaigns
         id: docker_browser_smokes
         run: |
           set -euo pipefail
@@ -872,6 +872,7 @@ jobs:
             ${{ runner.temp }}/p5-06f/chromium.png
             ${{ runner.temp }}/p5-06f/chromium-trace.zip
             ${{ runner.temp }}/p5-06f/docker-outcome.json
+            ${{ runner.temp }}/p5-06f/browser-*-verified.json
             ${{ runner.temp }}/p5-06f/login/*/login-diagnostics.json
             ${{ runner.temp }}/p5-06f/login/*/error-context.md
           if-no-files-found: error

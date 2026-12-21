@@ -4,7 +4,10 @@ import {test,expect} from './fixtures/browser-egress-guard';
 import {positionFixture} from '../support/finance-position-ui-fixtures';
 import type {FinancePositionScope,FinancePositionResponse} from '../../src/lib/api/contracts';
 import {writeFileSync,mkdirSync} from 'node:fs';
-const evidence=process.env.FINANCE_OVERVIEW_VISUAL_EVIDENCE;
+import {fileURLToPath} from 'node:url';
+const fixturePath=(name:string)=>fileURLToPath(new URL('./fixtures/finance/'+name,import.meta.url));
+let evidence:string;
+test.beforeEach(async({},info)=>{evidence=info.outputPath('evidence');mkdirSync(evidence,{recursive:true});});
 function position(scope:FinancePositionScope,mode:string){
   const data=positionFixture(scope);
   if(scope.audience==='ADMIN'&&scope.vendorId===null){data.coverage.vendors=2;data.vendorBreakdown!.push({vendorId:'vendor-b',vendorName:'Vendor B',amounts:[],coverage:{vendors:1,settlements:0,sources:0,unknown:0}});}
@@ -593,7 +596,6 @@ test('R04B recorded inspection complete rows exact scope and historical evidence
   await route.fulfill({json:{ok:true,writesPerformed:false,id,vendorId:v,status:'draft',createdAt:'2026-06-10T09:00:00Z',approvedAt:null,cancelledAt:null,approvedBy:null,cancelledBy:null,notes:null,periodStart:null,periodEnd:null,currency:'TRY',grossSalesMinor:123456,refundTotalMinor:0,commissionMinor:12345,commissionVatMinor:2469,netPayableMinor:108642,sourceSnapshotJson:{},lines:Array.from({length:350},(_,i)=>({id:`inspect-line-${v}-${i}`,financeLedgerEntryId:`inspect-ledger-${v}-${i}`,lineType:'SALE',amountMinor:123456,commissionMinor:12345,commissionVatMinor:2469,payableImpactMinor:108642,sourceSnapshotJson:{},storedSettlementStatus:null,derivedSettlementStatus:'unknown',payoutStatus:null,eligibilityDecision:'included',eligibilityReason:'Eligibility explanation unavailable.'}))}});
  });
  await page.goto('/admin/finance/settlement-approvals?approvalId=approval-vendor-a');await chooseIntegratedVendor(page,'Vendor A');await expect.poll(()=>allRequests.filter(r=>r.path==='/api/admin/finance/settlement-approvals/approval-vendor-a').length).toBeGreaterThan(0);
- if(process.env.FINANCE_INSPECTION_BEFORE==='1'){await expect(page.getByText('Recorded Financial Inspection',{exact:true})).toHaveCount(0);await page.screenshot({path:`${evidence}/r04b-before.png`,fullPage:true});return;}
  const section=page.getByRole('group',{name:'Recorded Financial Inspection',exact:true});await expect(section).toBeVisible();await section.locator('summary').click();await expect(section).toContainText('350 returned lines');const rows=section.locator('[data-recorded-line]');await expect(rows).toHaveCount(350);
  const ids=await rows.evaluateAll(xs=>xs.map(x=>x.getAttribute('data-recorded-line')));expect(ids).toEqual(Array.from({length:350},(_,i)=>`inspect-line-vendor-a-${i}`));await expect(section).toContainText('not current eligibility');await expect(section).toContainText('provenance');await expect(section).toContainText('TRY 1,086.42');await page.screenshot({path:`${evidence}/r04b-after-expanded.png`,fullPage:true});await section.locator('summary').click();await expect(rows.first()).not.toBeVisible();await section.locator('summary').click();await expect(rows.first()).toBeVisible();await page.setViewportSize({width:390,height:844});await rows.first().scrollIntoViewIfNeeded();await page.screenshot({path:`${evidence}/r04b-after-narrow-card.png`,fullPage:false});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  await chooseIntegratedVendor(page,'Vendor B');await expect(page.getByText('inspect-ledger-vendor-a-349',{exact:true})).toHaveCount(0);
@@ -604,10 +606,10 @@ test('R04B recorded inspection complete rows exact scope and historical evidence
 // R04C: real frontend transport, intercepted local HTTP, no financial writers.
 test('R04C financial review complete reasons guidance and isolated delayed responses',async({page,baseURL},info)=>{
   const {readFileSync}=await import('node:fs');
-  const dir=process.env.R04C_EVIDENCE!;
-  const before=process.env.R04C_BEFORE==='1';
-  const source=JSON.parse(readFileSync(`${dir}/pg16-75-reasons.json`,'utf8'));
-  const original=JSON.parse(readFileSync(`${dir}/pg16-original-reproduction.json`,'utf8')).result;
+  const dir=evidence;
+  const before=false;
+  const source=JSON.parse(readFileSync(fixturePath('pg16-75-reasons.json'),'utf8'));
+  const original=JSON.parse(readFileSync(fixturePath('pg16-original-reproduction.json'),'utf8')).result;
   let mode='required';let release!:()=>void;let reached!:()=>void;
   let gate:Promise<void>|null=null;let started:Promise<void>|null=null;
   const requests:Array<{path:string;method:string;status:number}>=[];const errors:string[]=[];const consoleMessages:string[]=[];
@@ -643,7 +645,7 @@ test('R04C financial review complete reasons guidance and isolated delayed respo
   else {
     await expect(page.getByText('Financial review: Required',{exact:true})).toBeVisible();
     const reasons=page.getByLabel('Complete financial review reasons');await expect(reasons.getByRole('heading')).toHaveCount(75);await expect(reasons.getByText('Reason 74',{exact:true})).toBeVisible();
-    await expect(page.getByText(/Sampled operational signal history/)).toBeVisible();
+    await expect(page.getByText('Complete persisted history navigation is separate from current-state summaries and financial review reasons.',{exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'General signal history',exact:true})).toBeVisible();
     await page.getByText('Finance and payment safety',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:`${dir}/browser-required.png`});
     await page.setViewportSize({width:390,height:844});await reasons.getByRole('heading').first().scrollIntoViewIfNeeded();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);await page.screenshot({path:`${dir}/browser-narrow.png`});await page.setViewportSize({width:1280,height:900});
     mode='clear';await inspect('clear');await expect(page.getByText('Financial review: Not required',{exact:true})).toBeVisible();await expect(page.getByText('No applicable financial review conditions detected. This does not constitute payment approval.',{exact:true})).toBeVisible();await page.screenshot({path:`${dir}/browser-clear.png`});
@@ -660,8 +662,8 @@ test('R04C financial review complete reasons guidance and isolated delayed respo
 
 // R04D keeps existing production metadata page size20; synthetic transport uses verified period identities.
 test('R04D complete period discovery retry older selection and Vendor isolation',async({page,baseURL},info)=>{
- const {readFileSync}=await import('node:fs');const dir=process.env.R04D_EVIDENCE!;
- const periods=JSON.parse(readFileSync(`${dir}/pg16-601-final-traversal.json`,'utf8')).actual as Array<{value:string;label:string}>;
+ const {readFileSync}=await import('node:fs');const dir=evidence;
+ const periods=JSON.parse(readFileSync(fixturePath('pg16-601-final-traversal.json'),'utf8')).actual as Array<{value:string;label:string}>;
  const {allRequests,errors}=await installIntegratedFinanceFixtures(page,baseURL!);
  const trace:Array<{vendor:string;cursor:string|null;keys:string[];status:number}>=[];
  let fail=true,delay=false,release!:()=>void,reached!:()=>void;let gate:Promise<void>|null=null,started:Promise<void>|null=null;
@@ -681,7 +683,8 @@ test('R04D complete period discovery retry older selection and Vendor isolation'
     grossSalesMinor:100000,netPayableMinor:88000,lineCount:1,scheduledPeriodEnd:key+'T00:00:00Z',
   }],hasMore:false,nextCursor:null}});
  });
- await page.goto('/admin/finance/settlement-approvals');await chooseIntegratedVendor(page,'Vendor A');
+ const choosePeriodVendor=async(name:string)=>{await page.getByRole('button',{name:/Select vendor:/}).click();await page.getByRole('option',{name:new RegExp(name)}).click();};
+ await page.goto('/admin/finance/settlement-approvals');await choosePeriodVendor('Vendor A');
  const select=page.getByRole('combobox',{name:'Settlement Period',exact:true});await expect(select.locator('option')).toHaveCount(21);
  await page.getByRole('button',{name:'Load More Periods',exact:true}).click();await expect(page.getByRole('alert')).toContainText('Synthetic period continuation unavailable');await page.screenshot({path:`${dir}/periods-retry.png`,fullPage:true});
  await page.getByRole('button',{name:'Retry periods',exact:true}).click();await expect(select.locator('option')).toHaveCount(41);
@@ -692,15 +695,15 @@ test('R04D complete period discovery retry older selection and Vendor isolation'
  await page.screenshot({path:`${dir}/periods-complete-older-selected.png`,fullPage:true});
  expect(allRequests.filter(x=>{const u=new URL('http://local'+x.path);return u.pathname==='/api/admin/finance/settlement-approvals'&&u.searchParams.has('cursor');})).toHaveLength(0);
  await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);await page.screenshot({path:`${dir}/periods-narrow.png`,fullPage:true});await page.setViewportSize({width:1280,height:900});
- await chooseIntegratedVendor(page,'Vendor B');await expect(select.locator('option')).toHaveCount(21);expect(await select.locator('option').evaluateAll(nodes=>nodes.slice(1).every(n=>(n as HTMLOptionElement).value.includes('B-')))).toBe(true);
+ await choosePeriodVendor('Vendor B');await expect(select.locator('option')).toHaveCount(21);expect(await select.locator('option').evaluateAll(nodes=>nodes.slice(1).every(n=>(n as HTMLOptionElement).value.includes('B-')))).toBe(true);
  delay=true;gate=new Promise<void>(r=>release=r);started=new Promise<void>(r=>reached=r);await page.getByRole('button',{name:'Load More Periods',exact:true}).click();await started;await expect(page.getByText('Loading settlement periods...',{exact:true})).toBeVisible();
- await chooseIntegratedVendor(page,'Vendor A');await expect(select.locator('option')).toHaveCount(21);release();await expect(select.locator('option')).toHaveCount(21);expect(await select.locator('option').evaluateAll(nodes=>nodes.every(n=>!(n as HTMLOptionElement).value.includes('B-')))).toBe(true);await page.screenshot({path:`${dir}/periods-delayed-isolation.png`,fullPage:true});
+ await choosePeriodVendor('Vendor A');await expect(select.locator('option')).toHaveCount(21);release();await expect(select.locator('option')).toHaveCount(21);expect(await select.locator('option').evaluateAll(nodes=>nodes.every(n=>!(n as HTMLOptionElement).value.includes('B-')))).toBe(true);await page.screenshot({path:`${dir}/periods-delayed-isolation.png`,fullPage:true});
  expect(errors).toEqual([]);expect(allRequests.filter(x=>x.method!=='GET')).toHaveLength(0);writeFileSync(`${dir}/browser-network.json`,JSON.stringify({trace,allRequests,errors,syntheticHTTP:true,productionPageSize:20,metadataIndependentOfRecordPagination:true},null,2));
 });
 
 // R04F: existing Order workspace, actual frontend transport, all mutations intercepted.
 test('R04F scoped Order financial discovery and preserved legacy alias boundary',async({page,context,baseURL},info)=>{
- const {readFileSync}=await import('node:fs');const dir=process.env.R04F_EVIDENCE!;const before=process.env.R04F_BEFORE==='1';const fixture=JSON.parse(readFileSync(dir+'/browser-order-fixture.json','utf8'));
+ const {readFileSync}=await import('node:fs');const dir=evidence;const before=false;const fixture=JSON.parse(readFileSync(fixturePath('browser-order-fixture.json'),'utf8'));
  const requests:any[]=[],errors:string[]=[],consoleErrors:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')consoleErrors.push(m.text());});
  let mode='normal',release!:()=>void,reached!:()=>void;let gate:Promise<void>|null=null;
  const dto=(id:string)=>({...fixture.order,id,sourceShopifyOrderId:id==='r04f-b-order'?'r04f-b':fixture.order.sourceShopifyOrderId,sourceShopifyOrderNumber:id==='r04f-b-order'?'#B':'#1028',totalAmount:'4999.00',createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z',lineItems:[],lineItemCount:0,refundRecordCount:0,customerName:null,assignmentHistory:[],shipmentExecution:null,newOutboundEligibility:null});
@@ -752,7 +755,7 @@ test('R04F scoped Order financial discovery and preserved legacy alias boundary'
 });
 
 test('R04F2 complete legacy candidates and explicit canonical selection',async({page,context,baseURL})=>{
- const dir=process.env.R04F2_EVIDENCE!;const before=process.env.R04F2_BEFORE==='1';
+ const dir=evidence;const before=false;
  const network:any[]=[],errors:string[]=[],consoleErrors:string[]=[];let release!:()=>void,started!:()=>void;
  let delayed:Promise<void>|null=null;
  page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')consoleErrors.push(m.text());});
@@ -806,7 +809,7 @@ test('R04F2 complete legacy candidates and explicit canonical selection',async({
 });
 
 test('R04G2 complete recorded history, independent children and existing financial detail',async({page,context,baseURL})=>{
- const dir=process.env.R04G2_EVIDENCE!;const{readFileSync}=await import('node:fs');const latest=JSON.parse(readFileSync(dir+'/browser-before-job-fixture.json','utf8')),financial=JSON.parse(readFileSync(dir+'/browser-financial-detail-fixtures.json','utf8'));
+ const dir=evidence;const{readFileSync}=await import('node:fs');const latest=JSON.parse(readFileSync(fixturePath('browser-before-job-fixture.json'),'utf8')),financial=JSON.parse(readFileSync(fixturePath('browser-financial-detail-fixtures.json'),'utf8'));
  const requests:any[]=[],errors:string[]=[],consoleErrors:string[]=[];let mode='normal',release!:()=>void,reached!:()=>void;let gate:Promise<void>|null=null;
  page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')consoleErrors.push(m.text());});
  const run=(id:string)=>({id,runDate:'2024-01-01',status:id==='older-recorded-failure'?'FAILED':'COMPLETED',writesPerformed:true,startedAt:'2024-01-02T00:00:00Z',finishedAt:'2024-01-02T00:01:00Z',recordedCounters:{createdDrafts:150,skipped:149,blocked:1}});
@@ -853,8 +856,8 @@ test('R04G2 complete recorded history, independent children and existing financi
 
 import{readFileSync as r04h2ReadFileSync}from'node:fs';
 
-const dir=process.env.R04H2_EVIDENCE!;
-test('R04H2 complete Recovery history and evidence presentation',async({page,baseURL})=>{const f=JSON.parse(r04h2ReadFileSync(dir+'/pg16-corrected-browser-fixtures.json','utf8')),v=f.success.attempts[0].vendorId;const network:any[]=[],errors:string[]=[],consoleErrors:string[]=[];let mode='success',eventsPage=0;let release!:()=>void,reached!:()=>void;let gate:Promise<void>|null=null;
+
+test('R04H2 complete Recovery history and evidence presentation',async({page,baseURL})=>{const dir=evidence;const f=JSON.parse(r04h2ReadFileSync(fixturePath('pg16-corrected-browser-fixtures.json'),'utf8')),v=f.success.attempts[0].vendorId;const network:any[]=[],errors:string[]=[],consoleErrors:string[]=[];let mode='success',eventsPage=0;let release!:()=>void,reached!:()=>void;let gate:Promise<void>|null=null;
 page.on('pageerror',x=>errors.push(x.message));page.on('console',x=>{if(x.type()==='error')consoleErrors.push(x.text())});await page.addInitScript(()=>{if(localStorage.getItem('vendor-dashboard.token'))return;localStorage.setItem('vendor-dashboard.token','synthetic-r04h');localStorage.setItem('vendor-dashboard.current-user',JSON.stringify({name:'Admin',email:'h-admin@example.test',role:'admin',vendorAccess:[],vendorDetails:[],canSwitchVendors:false,defaultVendorId:''}));localStorage.removeItem('vendor-dashboard.current-vendor-id');});
 await page.route(new URL(baseURL!).origin+'/api/**',async route=>{const r=route.request(),u=new URL(r.url()),p=u.pathname;network.push({method:r.method(),url:p+u.search,vendor:r.headers()['x-vendor-id']??null});let body:any={},status=200;if(r.method()!=='GET')return route.fulfill({status:403,json:{message:'Mutations prohibited'}});
 if(p==='/api/auth/me')body={user:{id:'h-admin',email:'h-admin@example.test',name:'Admin',role:'admin',status:'active',vendorAccess:[]}};
@@ -876,7 +879,7 @@ for(const state of ['empty','error','loading']){await history.getByRole('button'
 expect(errors).toEqual([]);expect(network.filter(x=>x.method!=='GET')).toEqual([]);writeFileSync(dir+'/browser-network.json',JSON.stringify({network,pageErrors:errors,consoleErrors,evidenceType:'Actual unchanged application with synthetic contract-compatible HTTP;success and incomplete DTOs exported from actual readonly PG readers. Three actual events split across two synthetic HTTP pages verify navigation;actual PG independently proves full unique traversal.',mutations:0},null,2));});
 
 
-test('R04H2 null and failed verification remove stale output',async({page,baseURL})=>{const f=JSON.parse(r04h2ReadFileSync(dir+'/pg16-corrected-browser-fixtures.json','utf8')),v=f.success.attempts[0].vendorId;const network:any[]=[],errors:string[]=[],consoleErrors:string[]=[];let mode='success',eventsPage=0;let release!:()=>void,reached!:()=>void;let gate:Promise<void>|null=null;
+test('R04H2 null and failed verification remove stale output',async({page,baseURL})=>{const dir=evidence;const f=JSON.parse(r04h2ReadFileSync(fixturePath('pg16-corrected-browser-fixtures.json'),'utf8')),v=f.success.attempts[0].vendorId;const network:any[]=[],errors:string[]=[],consoleErrors:string[]=[];let mode='success',eventsPage=0;let release!:()=>void,reached!:()=>void;let gate:Promise<void>|null=null;
 page.on('pageerror',x=>errors.push(x.message));page.on('console',x=>{if(x.type()==='error')consoleErrors.push(x.text())});await page.addInitScript(()=>{if(localStorage.getItem('vendor-dashboard.token'))return;localStorage.setItem('vendor-dashboard.token','synthetic-r04h');localStorage.setItem('vendor-dashboard.current-user',JSON.stringify({name:'Admin',email:'h-admin@example.test',role:'admin',vendorAccess:[],vendorDetails:[],canSwitchVendors:false,defaultVendorId:''}));localStorage.removeItem('vendor-dashboard.current-vendor-id');});
 await page.route(new URL(baseURL!).origin+'/api/**',async route=>{const r=route.request(),u=new URL(r.url()),p=u.pathname;network.push({method:r.method(),url:p+u.search,vendor:r.headers()['x-vendor-id']??null});let body:any={},status=200;if(r.method()!=='GET')return route.fulfill({status:403,json:{message:'Mutations prohibited'}});
 if(p==='/api/auth/me')body={user:{id:'h-admin',email:'h-admin@example.test',name:'Admin',role:'admin',status:'active',vendorAccess:[]}};
@@ -892,7 +895,7 @@ else{status=404;body={message:'Unrelated audit endpoint unavailable'};}await rou
 
 await page.goto('/admin/finance/settlement-approvals');await page.getByRole('button',{name:/Select vendor:/}).click();await page.getByRole('option',{name:/Recovery Vendor/}).click();const history=page.getByRole('region',{name:'Automatic approval history',exact:true});await history.getByRole('button',{name:'Review automatic approval history'}).click();await expect(history).toContainText('CONFIRMED_AUTOMATIC_SUCCESS');mode='null-gate';gate=new Promise<void>(r=>release=r);const signal=new Promise<void>(r=>reached=r);await history.getByRole('button',{name:/View \d+ events/}).click();await signal;await expect(history).not.toContainText('CONFIRMED_AUTOMATIC_SUCCESS');await expect(history).toContainText('Recovery details unavailable.');await history.screenshot({path:dir+'/after-verification-loading.png'});release();gate=null;await expect(history).toContainText('Recovery details unavailable.');await history.screenshot({path:dir+'/after-null-detail-clears-summary.png'});await history.getByRole('button',{name:'Hide automatic approval history'}).click();mode='success';await history.getByRole('button',{name:'Review automatic approval history'}).click();await expect(history).toContainText('CONFIRMED_AUTOMATIC_SUCCESS');mode='event-error';await history.getByRole('button',{name:/View \d+ events/}).click();await expect(history).toContainText('Attempt history could not be loaded.');await expect(history).not.toContainText('CONFIRMED_AUTOMATIC_SUCCESS');await history.screenshot({path:dir+'/after-failed-verification.png'});expect(errors).toEqual([]);expect(network.filter(x=>x.method!=='GET')).toEqual([]);writeFileSync(dir+'/browser-after-null-network.json',JSON.stringify({network,pageErrors:errors,consoleErrors,oldSummaryRemovedWhilePendingAndAfterNullAndFailure:true},null,2));});
 
-test('R04H2 delayed exact evidence cannot survive Vendor and cross-tab invalidation',async({page,context,baseURL})=>{const f=JSON.parse(r04h2ReadFileSync(dir+'/pg16-corrected-browser-fixtures.json','utf8')),v=f.success.attempts[0].vendorId;const network:any[]=[],errors:string[]=[],consoleErrors:string[]=[];let mode='success',eventsPage=0;let release!:()=>void,reached!:()=>void;let gate:Promise<void>|null=null;
+test('R04H2 delayed exact evidence cannot survive Vendor and cross-tab invalidation',async({page,context,baseURL})=>{const dir=evidence;const f=JSON.parse(r04h2ReadFileSync(fixturePath('pg16-corrected-browser-fixtures.json'),'utf8')),v=f.success.attempts[0].vendorId;const network:any[]=[],errors:string[]=[],consoleErrors:string[]=[];let mode='success',eventsPage=0;let release!:()=>void,reached!:()=>void;let gate:Promise<void>|null=null;
 page.on('pageerror',x=>errors.push(x.message));page.on('console',x=>{if(x.type()==='error')consoleErrors.push(x.text())});await page.addInitScript(()=>{if(localStorage.getItem('vendor-dashboard.token'))return;localStorage.setItem('vendor-dashboard.token','synthetic-r04h');localStorage.setItem('vendor-dashboard.current-user',JSON.stringify({name:'Admin',email:'h-admin@example.test',role:'admin',vendorAccess:[],vendorDetails:[],canSwitchVendors:false,defaultVendorId:''}));localStorage.removeItem('vendor-dashboard.current-vendor-id');});
 await page.route(new URL(baseURL!).origin+'/api/**',async route=>{const r=route.request(),u=new URL(r.url()),p=u.pathname;network.push({method:r.method(),url:p+u.search,vendor:r.headers()['x-vendor-id']??null});let body:any={},status=200;if(r.method()!=='GET')return route.fulfill({status:403,json:{message:'Mutations prohibited'}});
 if(p==='/api/auth/me')body={user:{id:'h-admin',email:'h-admin@example.test',name:'Admin',role:'admin',status:'active',vendorAccess:[]}};

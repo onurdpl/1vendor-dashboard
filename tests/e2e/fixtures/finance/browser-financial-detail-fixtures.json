@@ -1,0 +1,1053 @@
+{
+  "own": {
+    "ok": true,
+    "writesPerformed": false,
+    "id": "g-lines-21-settlement",
+    "createdAt": "2026-12-17T16:22:24.552Z",
+    "vendorId": "g-a",
+    "status": "draft",
+    "periodStart": null,
+    "periodEnd": null,
+    "scheduledRunDate": "2025-01-05T00:00:00.000Z",
+    "scheduledPeriodEnd": null,
+    "scheduledCycleKey": "scheduled-settlement:g-a:2025-01-05",
+    "currency": "TRY",
+    "grossSalesMinor": 2100,
+    "refundTotalMinor": 0,
+    "commissionMinor": 0,
+    "commissionVatMinor": 0,
+    "netPayableMinor": 2100,
+    "correctionCreditMinor": 0,
+    "correctionDeductionMinor": 0,
+    "approvedBy": null,
+    "approvedAt": null,
+    "cancelledBy": null,
+    "cancelledAt": null,
+    "notes": null,
+    "sourceSnapshotJson": {},
+    "lines": [
+      {
+        "id": "g-lines-21-line-000",
+        "financeLedgerEntryId": "g-lines-21-ledger-000",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-001",
+        "financeLedgerEntryId": "g-lines-21-ledger-001",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-002",
+        "financeLedgerEntryId": "g-lines-21-ledger-002",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-003",
+        "financeLedgerEntryId": "g-lines-21-ledger-003",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-004",
+        "financeLedgerEntryId": "g-lines-21-ledger-004",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-005",
+        "financeLedgerEntryId": "g-lines-21-ledger-005",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-006",
+        "financeLedgerEntryId": "g-lines-21-ledger-006",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-007",
+        "financeLedgerEntryId": "g-lines-21-ledger-007",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-008",
+        "financeLedgerEntryId": "g-lines-21-ledger-008",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-009",
+        "financeLedgerEntryId": "g-lines-21-ledger-009",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-010",
+        "financeLedgerEntryId": "g-lines-21-ledger-010",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-011",
+        "financeLedgerEntryId": "g-lines-21-ledger-011",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-012",
+        "financeLedgerEntryId": "g-lines-21-ledger-012",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-013",
+        "financeLedgerEntryId": "g-lines-21-ledger-013",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-014",
+        "financeLedgerEntryId": "g-lines-21-ledger-014",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-015",
+        "financeLedgerEntryId": "g-lines-21-ledger-015",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-016",
+        "financeLedgerEntryId": "g-lines-21-ledger-016",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-017",
+        "financeLedgerEntryId": "g-lines-21-ledger-017",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-018",
+        "financeLedgerEntryId": "g-lines-21-ledger-018",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-019",
+        "financeLedgerEntryId": "g-lines-21-ledger-019",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      },
+      {
+        "id": "g-lines-21-line-020",
+        "financeLedgerEntryId": "g-lines-21-ledger-020",
+        "settlementRefundAdjustmentId": null,
+        "settlementRefundAdjustmentApplicationId": null,
+        "lineType": "SALE",
+        "amountMinor": 100,
+        "commissionMinor": 0,
+        "commissionVatMinor": 0,
+        "payableImpactMinor": 100,
+        "sourceSnapshotJson": {},
+        "storedSettlementStatus": null,
+        "derivedSettlementStatus": "unknown",
+        "payoutStatus": null,
+        "eligibilityDecision": "included",
+        "eligibilityReason": "Eligibility explanation unavailable.",
+        "refundDetected": false,
+        "refundCount": 0,
+        "fulfillmentEvidencePresent": false,
+        "shippingEvidencePresent": false
+      }
+    ],
+    "correctionCreditLines": [],
+    "correctionDeductionLines": [],
+    "orderSummary": {
+      "version": 1,
+      "asOf": "2026-12-17T17:33:37.903Z",
+      "timezone": "Europe/Istanbul",
+      "readOnly": true,
+      "settlementId": "g-lines-21-settlement",
+      "vendorId": "g-a",
+      "currency": "TRY",
+      "status": "DRAFT",
+      "contract": "HISTORICAL",
+      "currentAuthority": true,
+      "verification": "VERIFIED",
+      "reason": null,
+      "createdAt": "2026-12-17T16:22:24.552Z",
+      "approvedAt": null,
+      "cancelledAt": null,
+      "totals": {
+        "salesMinor": "2100",
+        "refundMinor": "0",
+        "commissionMinor": "0",
+        "commissionVatMinor": "0",
+        "netMinor": "2100",
+        "correctionCreditMinor": "0",
+        "correctionDeductionMinor": "0",
+        "baseNetMinor": null
+      },
+      "quantity": {
+        "verification": "UNKNOWN",
+        "total": null,
+        "knownSubtotal": "0",
+        "records": 21,
+        "unknownRecords": 21
+      },
+      "orders": [
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-000"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-000"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-001"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-001"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-002"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-002"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-003"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-003"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-004"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-004"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-005"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-005"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-006"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-006"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-007"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-007"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-008"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-008"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-009"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-009"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-010"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-010"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-011"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-011"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-012"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-012"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-013"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-013"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-014"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-014"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-015"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-015"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-016"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-016"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-017"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-017"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-018"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-018"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-019"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-019"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        },
+        {
+          "localOrderId": null,
+          "orderNumber": null,
+          "association": "UNKNOWN",
+          "lineIds": [
+            "g-lines-21-line-020"
+          ],
+          "ledgerIds": [
+            "g-lines-21-ledger-020"
+          ],
+          "quantity": {
+            "verification": "UNKNOWN",
+            "total": null,
+            "knownSubtotal": "0",
+            "records": 1,
+            "unknownRecords": 1
+          },
+          "salesMinor": "100",
+          "commissionMinor": "0",
+          "commissionVatMinor": "0",
+          "netSaleEntitlementMinor": "100"
+        }
+      ],
+      "directRefunds": [],
+      "applications": [],
+      "payments": [],
+      "replacesSettlementId": null,
+      "replacementSettlementId": null
+    }
+  },
+  "foreign": {
+    "ok": true,
+    "writesPerformed": false,
+    "id": "g-wrong-vendor-settlement",
+    "createdAt": "2026-12-17T16:22:24.671Z",
+    "vendorId": "g-b",
+    "status": "draft",
+    "periodStart": null,
+    "periodEnd": null,
+    "scheduledRunDate": "2025-01-10T00:00:00.000Z",
+    "scheduledPeriodEnd": null,
+    "scheduledCycleKey": "scheduled-settlement:g-b:2025-01-10",
+    "currency": "TRY",
+    "grossSalesMinor": 100,
+    "refundTotalMinor": 0,
+    "commissionMinor": 0,
+    "commissionVatMinor": 0,
+    "netPayableMinor": 100,
+    "correctionCreditMinor": 0,
+    "correctionDeductionMinor": 0,
+    "approvedBy": null,
+    "approvedAt": null,
+    "cancelledBy": null,
+    "cancelledAt": null,
+    "notes": null,
+    "sourceSnapshotJson": {},
+    "lines": [],
+    "correctionCreditLines": [],
+    "correctionDeductionLines": [],
+    "orderSummary": {
+      "version": 1,
+      "asOf": "2026-12-17T17:33:37.997Z",
+      "timezone": "Europe/Istanbul",
+      "readOnly": true,
+      "settlementId": "g-wrong-vendor-settlement",
+      "vendorId": "g-b",
+      "currency": "TRY",
+      "status": "DRAFT",
+      "contract": "HISTORICAL",
+      "currentAuthority": true,
+      "verification": "VERIFIED",
+      "reason": null,
+      "createdAt": "2026-12-17T16:22:24.671Z",
+      "approvedAt": null,
+      "cancelledAt": null,
+      "totals": {
+        "salesMinor": "100",
+        "refundMinor": "0",
+        "commissionMinor": "0",
+        "commissionVatMinor": "0",
+        "netMinor": "100",
+        "correctionCreditMinor": "0",
+        "correctionDeductionMinor": "0",
+        "baseNetMinor": null
+      },
+      "quantity": {
+        "verification": "NOT_APPLICABLE",
+        "total": null,
+        "knownSubtotal": "0",
+        "records": 0,
+        "unknownRecords": 0
+      },
+      "orders": [],
+      "directRefunds": [],
+      "applications": [],
+      "payments": [],
+      "replacesSettlementId": null,
+      "replacementSettlementId": null
+    }
+  },
+  "readOnly": true,
+  "identity": [
+    {
+      "name": "fin_r04g2"
+    }
+  ]
+}

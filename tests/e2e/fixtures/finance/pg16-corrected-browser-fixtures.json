@@ -1,0 +1,3182 @@
+{
+  "success": {
+    "ok": true,
+    "writesPerformed": false,
+    "attempts": [
+      {
+        "id": "cmyksuu3s001g4a8or7ijoifb-commit-a",
+        "settlementApprovalId": "cmyksuu3s001g4a8or7ijoifb",
+        "vendorId": "c5c13214-55882-1796686209896-5-vendor",
+        "vendorName": "Retained managed success fixture Vendor",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "APPROVED",
+        "reasonCode": null,
+        "createdAt": "2027-01-14T00:00:01.000Z",
+        "completedAt": "2027-01-14T00:00:01.000Z",
+        "currentSettlementStatus": "APPROVED",
+        "exactSuccessfulAttempt": true,
+        "latestEvent": {
+          "id": "cmyusxsrs001o4a8ogjnenj1n",
+          "outcome": "APPROVED",
+          "reasonCode": "CANONICAL_APPROVAL_COMMITTED",
+          "createdAt": "2027-01-14T00:00:01.000Z"
+        },
+        "eventCount": 2500,
+        "recovery": {
+          "financialStatus": "APPROVED",
+          "financialResult": "CONFIRMED_AUTOMATIC_SUCCESS",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial operation completed",
+          "rootId": "cmyksuu3s001g4a8or7ijoifb-commit-a",
+          "parentId": null,
+          "successorId": null,
+          "position": 1,
+          "eligibility": "NO_FURTHER_APPROVAL",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": 9,
+            "allocated": 3,
+            "remaining": 6,
+            "authorized": 1,
+            "observed": null,
+            "successful": 1
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.694Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 1,
+            "events": 2500,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      }
+    ],
+    "nextCursor": null
+  },
+  "events": {
+    "ok": true,
+    "writesPerformed": false,
+    "attempt": {
+      "id": "cmyksuu3s001g4a8or7ijoifb-commit-a",
+      "settlementApprovalId": "cmyksuu3s001g4a8or7ijoifb",
+      "vendorId": "c5c13214-55882-1796686209896-5-vendor",
+      "actorId": "system:settlement_auto_approval",
+      "outcome": "APPROVED",
+      "reasonCode": null,
+      "createdAt": "2027-01-14T00:00:01.000Z",
+      "completedAt": "2027-01-14T00:00:01.000Z",
+      "currentSettlementStatus": "APPROVED",
+      "exactSuccessfulAttempt": true,
+      "recovery": {
+        "financialStatus": "APPROVED",
+        "financialResult": "CONFIRMED_AUTOMATIC_SUCCESS",
+        "evidenceStatus": "COMPLETE",
+        "chainStatus": "Financial operation completed",
+        "rootId": "cmyksuu3s001g4a8or7ijoifb-commit-a",
+        "parentId": null,
+        "successorId": null,
+        "position": 1,
+        "eligibility": "NO_FURTHER_APPROVAL",
+        "nextEligibleAt": null,
+        "technicalExpiresAt": null,
+        "executionTimeKnown": false,
+        "allocation": {
+          "maximum": 9,
+          "allocated": 3,
+          "remaining": 6,
+          "authorized": 1,
+          "observed": null,
+          "successful": 1
+        },
+        "errors": [],
+        "retired": false,
+        "continuationGranted": false,
+        "originalCauseAvailable": false,
+        "asOf": "2026-12-18T11:04:58.705Z",
+        "evidenceCoverage": {
+          "complete": true,
+          "attempts": 1,
+          "events": 2500,
+          "frozenReferences": 0,
+          "adjustments": 0,
+          "refundEvidenceSnapshots": 0
+        }
+      }
+    },
+    "events": [
+      {
+        "id": "extra-0",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-10",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-100",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1000",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1001",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1002",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1003",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1004",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1005",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1006",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1007",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1008",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1009",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-101",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1010",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1011",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1012",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1013",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1014",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1015",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1016",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1017",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1018",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1019",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-102",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1020",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1021",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1022",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1023",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1024",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1025",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1026",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1027",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1028",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1029",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-103",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1030",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1031",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1032",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1033",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1034",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1035",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1036",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1037",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1038",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1039",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-104",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1040",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      },
+      {
+        "id": "extra-1041",
+        "outcome": "STARTED",
+        "reasonCode": "ATTEMPT_CREATED",
+        "createdAt": "2020-01-01T00:00:00.000Z"
+      }
+    ],
+    "nextCursor": "extra-1041"
+  },
+  "wide": {
+    "ok": true,
+    "writesPerformed": false,
+    "attempts": [
+      {
+        "id": "recovery:ffff8cc65a54ae465b48d1206da9bf96dc8f5c77532730e4ba258cfd33787006",
+        "settlementApprovalId": "attempts-350-s27",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:ffff8cc65a54ae465b48d1206da9bf96dc8f5c77532730e4ba258cfd33787006",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s27-root",
+          "parentId": "recovery:aca27907d9a7da69b51bfd196e612152ee2bc4de80eb8f783b636d419ab31b35",
+          "successorId": "recovery:ab5177d428cecfb2f92e5045752880085b90c9467488f287e8315dbaa74a1026",
+          "position": 6,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:ffbe4e023f426e4b9903a9b26d3a49810597af5d5f4be8f9d6be5d1a0d0dd05d",
+        "settlementApprovalId": "attempts-350-s7",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:ffbe4e023f426e4b9903a9b26d3a49810597af5d5f4be8f9d6be5d1a0d0dd05d",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s7-root",
+          "parentId": "recovery:dae0e808fda89ffb1741c63f0154078a26e0cfb463763514257d464d39a356e8",
+          "successorId": "recovery:6e3658e598794a1b1e30852c1207b925638b34189fd8c227b9609277f000e960",
+          "position": 4,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:ff58e0beaa6e5b22298be0072553ad7e517d8f084a4dd60697d7040292f27399",
+        "settlementApprovalId": "attempts-350-s1",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:ff58e0beaa6e5b22298be0072553ad7e517d8f084a4dd60697d7040292f27399",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s1-root",
+          "parentId": "recovery:52480c41eeadf7bdb64045da1131809f9705cdcf88749a677a7692d6e021263b",
+          "successorId": null,
+          "position": 7,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:feb6192a90a5160bb30274a19112c1e5702ab3a938638401407a3220f374ab11",
+        "settlementApprovalId": "attempts-350-s2",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:feb6192a90a5160bb30274a19112c1e5702ab3a938638401407a3220f374ab11",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s2-root",
+          "parentId": "recovery:e5c19a8f624c01dde9525093cb4a2a635730a39c119e5a291afc1485f310d58d",
+          "successorId": "recovery:79f6e2bde7c01543d5344a7ef166fa1380a9743227f7346fe241b8a44628664b",
+          "position": 6,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:fea3b57629f28bf7e5784d550a1cafe4ad7e458eae585761f796de375bde7c8e",
+        "settlementApprovalId": "attempts-350-s32",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:fea3b57629f28bf7e5784d550a1cafe4ad7e458eae585761f796de375bde7c8e",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s32-root",
+          "parentId": "recovery:b6d64cf9bba37d3e635bd9c9db1b53b2a2a0f9bb12ab27f77f868f8df8abd6bd",
+          "successorId": null,
+          "position": 7,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:fd99b900ec11b7733cecd4f83f68042706b128525917fe481d76986f5a456e36",
+        "settlementApprovalId": "attempts-350-s35",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:fd99b900ec11b7733cecd4f83f68042706b128525917fe481d76986f5a456e36",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s35-root",
+          "parentId": "recovery:677ab4bfe9d4e016e076a0c28a19b9c3a666702beec98213b3b6890a8e6ce730",
+          "successorId": "recovery:81813cd5549a8efb29da9e774d1ef2040006e097018a08698f32b76c58bf2859",
+          "position": 3,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:fd917f084521e07f930c621f8aa636dabe93a5436a825e45b107202cfcd8938e",
+        "settlementApprovalId": "attempts-350-s45",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:fd917f084521e07f930c621f8aa636dabe93a5436a825e45b107202cfcd8938e",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s45-root",
+          "parentId": "recovery:22c7ca244da6f424c6f9eb3ac3bc63ca175c121f9ec8b2ff714764a6cc7a89a9",
+          "successorId": "recovery:91d93e4302ea6769ce299e121906b3c4d883582cbf1b0725b589b927329594cd",
+          "position": 4,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:fd63f63f66eeb4078ffcf66807d5343b9f59a06349df408adf63df9eab05320b",
+        "settlementApprovalId": "attempts-350-s49",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:fd63f63f66eeb4078ffcf66807d5343b9f59a06349df408adf63df9eab05320b",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s49-root",
+          "parentId": "recovery:bdadea9ed5d8cce0c1c2b5d96bcb8b30b8087f2b8a8fb87405056b6bb378631c",
+          "successorId": null,
+          "position": 7,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:fd35fe0def7a2dc71a3902bd315ce3ae35ffe2b3f569c21751867cbc3947d24b",
+        "settlementApprovalId": "attempts-350-s23",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:fd35fe0def7a2dc71a3902bd315ce3ae35ffe2b3f569c21751867cbc3947d24b",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s23-root",
+          "parentId": "recovery:48b30bc6ddef2b64c6c1b15143686866faaf2bcfdda32fa6ae439991f8930095",
+          "successorId": null,
+          "position": 7,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:f90fd3f4eafdbf25de4cbb759516c2bf963542f09226815d7324625339b8ef1c",
+        "settlementApprovalId": "attempts-350-s24",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:f90fd3f4eafdbf25de4cbb759516c2bf963542f09226815d7324625339b8ef1c",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s24-root",
+          "parentId": "recovery:e836539eb99feb72d6d8aed149129a2b019b1eb24765c31c7e242f482e23f655",
+          "successorId": "recovery:b2686f6e6e0bc3137783c45b54a60dfbcf2782eba57e0d0f1182381ed0bdaa97",
+          "position": 3,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:f892abef808dece0c8d9c6f04d9ee83b3f777dea89f619bf014299cd815b8943",
+        "settlementApprovalId": "attempts-350-s17",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:f892abef808dece0c8d9c6f04d9ee83b3f777dea89f619bf014299cd815b8943",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s17-root",
+          "parentId": "recovery:50a403bb1a9b6f9fee1c5314a7a96d091092843e5ce10e2cfc6bf040795537f5",
+          "successorId": "recovery:271831ae02373949ddf9821c644b8b38acce0d7c62a8697af2f7c480f0bfa4d6",
+          "position": 5,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:f777a4fd148a0c8cb758f123d0f2f2f3a393ab275b361021e3674567ab48e8e6",
+        "settlementApprovalId": "attempts-350-s2",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:f777a4fd148a0c8cb758f123d0f2f2f3a393ab275b361021e3674567ab48e8e6",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s2-root",
+          "parentId": "attempts-350-s2-root",
+          "successorId": "recovery:04a4171dcb66edb42d14cf2335d0c2c0dd2a0b15fce734832867ad260751f2c6",
+          "position": 2,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:f71f0a273154866a6a4a6027c9a304613db762d68ff9fa9931b7781bf7b52ec6",
+        "settlementApprovalId": "attempts-350-s36",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:f71f0a273154866a6a4a6027c9a304613db762d68ff9fa9931b7781bf7b52ec6",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s36-root",
+          "parentId": "attempts-350-s36-root",
+          "successorId": "recovery:36c64b900414d13ede143e2ec9010110b2a56e605ec1b03cde2cc84e78dd83d9",
+          "position": 2,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:f66e61089b521dfe62338bb765e4c89d25e6730e9c44ae1fd779f1402e5abce9",
+        "settlementApprovalId": "attempts-350-s45",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:f66e61089b521dfe62338bb765e4c89d25e6730e9c44ae1fd779f1402e5abce9",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s45-root",
+          "parentId": "recovery:c2fa91a82c77bb56db6348a1dcfd0d0b6612357b2ee6985c57aa1d5e9c9531cf",
+          "successorId": null,
+          "position": 7,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:f4b04d9b74a11b3d3ac241f8e48a711e95f36d4f5b7c1457bfc1a6b833749a14",
+        "settlementApprovalId": "attempts-350-s22",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:f4b04d9b74a11b3d3ac241f8e48a711e95f36d4f5b7c1457bfc1a6b833749a14",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s22-root",
+          "parentId": "recovery:0b3a6f1740cb6f35024bcac4539af344b2e6cc749a0fed847ed0a6e31bde9049",
+          "successorId": null,
+          "position": 7,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:f4a6029fc743442e9c03629ef65c0e8ed2ee9a2cfa923b134d4e8a21457557fb",
+        "settlementApprovalId": "attempts-350-s9",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:f4a6029fc743442e9c03629ef65c0e8ed2ee9a2cfa923b134d4e8a21457557fb",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s9-root",
+          "parentId": "recovery:1b67f47b8be0939869f9cd2cfa72b9199fcfeaa9523f4233403d107c3ec39c77",
+          "successorId": null,
+          "position": 7,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:f3d64d09a6dddc1aeca3a8d24e750a9065ec89985ff9cf688f6b67d68f6e9293",
+        "settlementApprovalId": "attempts-350-s20",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:f3d64d09a6dddc1aeca3a8d24e750a9065ec89985ff9cf688f6b67d68f6e9293",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s20-root",
+          "parentId": "recovery:efa6f2cbc795ffb855642ac8c34a7c44729931b5ce3c1189c283cd81f12d05a5",
+          "successorId": "recovery:299c4dc6ffe2944acdd50ce7b38e7c1f1dab1710b006405fe19560634628733b",
+          "position": 6,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:f351d466a57ab4c59cb63788e1eb851aa1281067ae271d132bf7946a73b13227",
+        "settlementApprovalId": "attempts-350-s5",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:f351d466a57ab4c59cb63788e1eb851aa1281067ae271d132bf7946a73b13227",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s5-root",
+          "parentId": "recovery:281bdffea6ffc9baec0f9c26f9b2458d0446371242fcaf571416f4405e591413",
+          "successorId": "recovery:1f0c9697e2a62d747c51dc1051533bce5be3b8843bce1341cb6e7aa0ecf3968d",
+          "position": 3,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:f2e1f995dca3153c5243e5e85ff11ce04bea4732846c7c4545d775c4f8c6b319",
+        "settlementApprovalId": "attempts-350-s21",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:f2e1f995dca3153c5243e5e85ff11ce04bea4732846c7c4545d775c4f8c6b319",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s21-root",
+          "parentId": "recovery:5617f1aa9222ba7ae0e383582a926ed33500dd2d808b0f4ba7b302b4dc2ccd74",
+          "successorId": "recovery:8e258f7036aa3547690d30dd0d33fb4faa312403cf0c43318a674cf5ce298a1a",
+          "position": 5,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:f2458b0141784563b96f2d94a5a719834045770d423c8a63a76ff4875be6ffdb",
+        "settlementApprovalId": "attempts-350-s10",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:f2458b0141784563b96f2d94a5a719834045770d423c8a63a76ff4875be6ffdb",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s10-root",
+          "parentId": "attempts-350-s10-root",
+          "successorId": "recovery:5584899af53d5c369d6604ff31692aedc5919516f91ad70ccff71fcda136378f",
+          "position": 2,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:f0c3fb67219e08b355cd88999989b9e7c9d200887db6b0cbe77f67e34b2927dc",
+        "settlementApprovalId": "attempts-350-s47",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:f0c3fb67219e08b355cd88999989b9e7c9d200887db6b0cbe77f67e34b2927dc",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s47-root",
+          "parentId": "recovery:a632ad2e6b05bed5b2b014601658404216241f78a85a5a5df4ee4831276e9943",
+          "successorId": "recovery:3bbb3cd379a86b77d2bdf8452b5c834f43600479b2d69ac09b05d482951ac97e",
+          "position": 4,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:efa6f2cbc795ffb855642ac8c34a7c44729931b5ce3c1189c283cd81f12d05a5",
+        "settlementApprovalId": "attempts-350-s20",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:efa6f2cbc795ffb855642ac8c34a7c44729931b5ce3c1189c283cd81f12d05a5",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s20-root",
+          "parentId": "recovery:3cee2d9e739525426c198bb41489ed63fdc59504b04b52e06b6c5b14af393d2d",
+          "successorId": "recovery:f3d64d09a6dddc1aeca3a8d24e750a9065ec89985ff9cf688f6b67d68f6e9293",
+          "position": 5,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:ef905f3c361f4a67655b90a3b6f40b9377377dcc94b8564b0ba819f107f551e1",
+        "settlementApprovalId": "attempts-350-s46",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:ef905f3c361f4a67655b90a3b6f40b9377377dcc94b8564b0ba819f107f551e1",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s46-root",
+          "parentId": "attempts-350-s46-root",
+          "successorId": "recovery:b5bd96dd5c715713beed1192286c3e7140128768ac72b811091ebf47fbc0149a",
+          "position": 2,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:ee6fc23e651e2dbf44fa0969ea41770709e651f97ac6e7b9944a833291f9cefe",
+        "settlementApprovalId": "attempts-350-s38",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:ee6fc23e651e2dbf44fa0969ea41770709e651f97ac6e7b9944a833291f9cefe",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s38-root",
+          "parentId": "recovery:a9b030f8325e3bbaab0f3938d85c4ad9a3b76d73df65ff3c408d036b4f269337",
+          "successorId": "recovery:bf77b591ef5e8da7e8ab0e7f7ec8212e1fcd143c61781af68c5baf6b999121a7",
+          "position": 5,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:ed6bb511b631e5d42a3a72761cd9f89347d4d8328c440d7a34e6122675e19980",
+        "settlementApprovalId": "attempts-350-s6",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:ed6bb511b631e5d42a3a72761cd9f89347d4d8328c440d7a34e6122675e19980",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s6-root",
+          "parentId": "recovery:c73723519f6d77650292f84f077a63862be700547a9878c87c0d4e99e54678e0",
+          "successorId": "recovery:1e08c01bb43a562dd67a9ca89918e593221a1c9a723da1097751a7debfa7e7d9",
+          "position": 3,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.718Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      }
+    ],
+    "nextCursor": "recovery:ed6bb511b631e5d42a3a72761cd9f89347d4d8328c440d7a34e6122675e19980"
+  },
+  "wideNext": {
+    "ok": true,
+    "writesPerformed": false,
+    "attempts": [
+      {
+        "id": "recovery:ec4de4c3b28f59cad3d5e8d936bc103a252dbb9f3a1bf332134543d7851fa7ff",
+        "settlementApprovalId": "attempts-350-s23",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:ec4de4c3b28f59cad3d5e8d936bc103a252dbb9f3a1bf332134543d7851fa7ff",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s23-root",
+          "parentId": "attempts-350-s23-root",
+          "successorId": "recovery:90782bfe2c442abe85e30f65fe0cc022f5cb24be78471df168e6a9a093184abb",
+          "position": 2,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:e9daa0b6cdb96cefbe9bff3775f75d91aa19446d7075ff7a68f9966116960808",
+        "settlementApprovalId": "attempts-350-s44",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:e9daa0b6cdb96cefbe9bff3775f75d91aa19446d7075ff7a68f9966116960808",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s44-root",
+          "parentId": "recovery:8e581b0036fac794fa3715687cbc46c9e37b666a0b7cc1c9d9a76b62fc88d265",
+          "successorId": "recovery:423e4ef793a2efa0b65cd8449140496290969769e76cdf55081d7cc332b719f8",
+          "position": 4,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:e955615aa876ff2c7614119bc7a87a861cb06a1ca363278c72922cc85aec0ff5",
+        "settlementApprovalId": "attempts-350-s42",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:e955615aa876ff2c7614119bc7a87a861cb06a1ca363278c72922cc85aec0ff5",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s42-root",
+          "parentId": "recovery:9e94d8d4f465516a62e32069db9ca65faf433d1dca05271c08f515d2f03ae8f1",
+          "successorId": null,
+          "position": 7,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:e854202563bd950ced9843fd8aa04d458f58b8fd74dc229027276999ad754395",
+        "settlementApprovalId": "attempts-350-s28",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:e854202563bd950ced9843fd8aa04d458f58b8fd74dc229027276999ad754395",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s28-root",
+          "parentId": "recovery:7c6964a2427bb2319d6284292f7657daea712cbfc4d1378868d31ad321e41666",
+          "successorId": "recovery:ab69f8d54a8a32c1249c9fff2af503d5f4f4df82fbdf4ef51ea858e3579e7280",
+          "position": 4,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:e836539eb99feb72d6d8aed149129a2b019b1eb24765c31c7e242f482e23f655",
+        "settlementApprovalId": "attempts-350-s24",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:e836539eb99feb72d6d8aed149129a2b019b1eb24765c31c7e242f482e23f655",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s24-root",
+          "parentId": "attempts-350-s24-root",
+          "successorId": "recovery:f90fd3f4eafdbf25de4cbb759516c2bf963542f09226815d7324625339b8ef1c",
+          "position": 2,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:e6bc2134e9c0b63fa34fb579ded6bc93742cc5da8bcdf504e02014db50fc3bca",
+        "settlementApprovalId": "attempts-350-s19",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:e6bc2134e9c0b63fa34fb579ded6bc93742cc5da8bcdf504e02014db50fc3bca",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s19-root",
+          "parentId": "recovery:c2baeb82ec211a73eea82461b03790ffd72e39b36383c7a06fbe0a7cc842246a",
+          "successorId": "recovery:99451bd1a3b75b93dcbd2ad2ec335d2adda096389026c1e8e288553fccb5afda",
+          "position": 4,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:e60fcd3eebb43827dfbb3829e12fd13eb6919173cd0c72276c0dbf4b90a75812",
+        "settlementApprovalId": "attempts-350-s37",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:e60fcd3eebb43827dfbb3829e12fd13eb6919173cd0c72276c0dbf4b90a75812",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s37-root",
+          "parentId": "recovery:b266530c30f288386439b8b445faf12212be8526cd40f6cd67139b6748bc15b2",
+          "successorId": "recovery:df52ca20f12a570f4b732d57d523e6e1e11ceb2b214d8589600cf9d003cd524f",
+          "position": 3,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:e5c19a8f624c01dde9525093cb4a2a635730a39c119e5a291afc1485f310d58d",
+        "settlementApprovalId": "attempts-350-s2",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:e5c19a8f624c01dde9525093cb4a2a635730a39c119e5a291afc1485f310d58d",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s2-root",
+          "parentId": "recovery:c852b67657640551966fcd658b9ecee7f7964325369c79ba2ea1d2d556a932d7",
+          "successorId": "recovery:feb6192a90a5160bb30274a19112c1e5702ab3a938638401407a3220f374ab11",
+          "position": 5,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:e48907591b9013eceb6cb47c6520913ac8faa36c20aa24ceac8ed31cbe4ea1cb",
+        "settlementApprovalId": "attempts-350-s20",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:e48907591b9013eceb6cb47c6520913ac8faa36c20aa24ceac8ed31cbe4ea1cb",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s20-root",
+          "parentId": "recovery:c7e7df4ac8379d0ec5e137b76ccea694945c85b54b14b4cf74210f5a5d56fe26",
+          "successorId": "recovery:3cee2d9e739525426c198bb41489ed63fdc59504b04b52e06b6c5b14af393d2d",
+          "position": 3,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:e385d79310c23072e88bc96b0648163603185abedbcadfb7bfd735d4f49aee24",
+        "settlementApprovalId": "attempts-350-s39",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:e385d79310c23072e88bc96b0648163603185abedbcadfb7bfd735d4f49aee24",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s39-root",
+          "parentId": "recovery:dcc5a89e3be7e320dacb4111c6bac5292548f7f0a52fec227b1d667ee2bb87fe",
+          "successorId": "recovery:0637871c58fbdefc1c8c890a74fc8552cb35f92a09668facd0e745c1e5406da1",
+          "position": 4,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:e0446144a4dcf131862d9e7234419fc503ba07505dda472f668f51a31029528c",
+        "settlementApprovalId": "attempts-350-s5",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:e0446144a4dcf131862d9e7234419fc503ba07505dda472f668f51a31029528c",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s5-root",
+          "parentId": "recovery:1f0c9697e2a62d747c51dc1051533bce5be3b8843bce1341cb6e7aa0ecf3968d",
+          "successorId": "recovery:ba82bd564b180d1676894d744ed22af6bfe245af1a727f053cc641a03bc1d523",
+          "position": 5,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:dfecf11df51716b434ec4e3f3c0b3793e3f363125e4016f5de681b0d64ad7eef",
+        "settlementApprovalId": "attempts-350-s15",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:dfecf11df51716b434ec4e3f3c0b3793e3f363125e4016f5de681b0d64ad7eef",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s15-root",
+          "parentId": "recovery:c70ec5cbc93d2d005573e9fa93e9e0a103fcdb9146e7176c49468090f47c5b27",
+          "successorId": "recovery:33c2706419dd89fd5de9f86014caf54aca20f35de87eba768f35162e3584f843",
+          "position": 4,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:df76da80e869588c02e045461864db9b12d0a6833dc162b4571b2e1f97ecaec3",
+        "settlementApprovalId": "attempts-350-s47",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:df76da80e869588c02e045461864db9b12d0a6833dc162b4571b2e1f97ecaec3",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s47-root",
+          "parentId": "recovery:3bbb3cd379a86b77d2bdf8452b5c834f43600479b2d69ac09b05d482951ac97e",
+          "successorId": "recovery:23c526088aa89d7ee33d7b2cd82b512b0ccfd4b00c10e1e429258dd4a104cd7a",
+          "position": 6,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:df5622a4c20578d51ef7ae1f9260d2ea1116cf440dca6e306ffc71a2d85331a7",
+        "settlementApprovalId": "attempts-350-s46",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:df5622a4c20578d51ef7ae1f9260d2ea1116cf440dca6e306ffc71a2d85331a7",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s46-root",
+          "parentId": "recovery:172f614f87f0c465654c6155236ad5a7d5ee9dfab0f0727c70777213a5ee61fe",
+          "successorId": null,
+          "position": 7,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:df52ca20f12a570f4b732d57d523e6e1e11ceb2b214d8589600cf9d003cd524f",
+        "settlementApprovalId": "attempts-350-s37",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:df52ca20f12a570f4b732d57d523e6e1e11ceb2b214d8589600cf9d003cd524f",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s37-root",
+          "parentId": "recovery:e60fcd3eebb43827dfbb3829e12fd13eb6919173cd0c72276c0dbf4b90a75812",
+          "successorId": "recovery:bd487ddd31ca06b3d8b5848df510b11b47b35a6cf220690f838e7c5bcbb838b4",
+          "position": 4,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:dcc5a89e3be7e320dacb4111c6bac5292548f7f0a52fec227b1d667ee2bb87fe",
+        "settlementApprovalId": "attempts-350-s39",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:dcc5a89e3be7e320dacb4111c6bac5292548f7f0a52fec227b1d667ee2bb87fe",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s39-root",
+          "parentId": "recovery:6ff22890ef0d903a232f66b5ff6ec9c3c6d9302d19b5c5fa1ddb52a2e09ea59a",
+          "successorId": "recovery:e385d79310c23072e88bc96b0648163603185abedbcadfb7bfd735d4f49aee24",
+          "position": 3,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:db3012f3e8de638c2f064ffeb84d19fe28bf34d3087da09ae3e98c23c0a9bd30",
+        "settlementApprovalId": "attempts-350-s33",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:db3012f3e8de638c2f064ffeb84d19fe28bf34d3087da09ae3e98c23c0a9bd30",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s33-root",
+          "parentId": "attempts-350-s33-root",
+          "successorId": "recovery:c30f9f3dd99026ede49f9e6851e94a99f36ca5c27193a7aaf0465e65dc5535bb",
+          "position": 2,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:dae0e808fda89ffb1741c63f0154078a26e0cfb463763514257d464d39a356e8",
+        "settlementApprovalId": "attempts-350-s7",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:dae0e808fda89ffb1741c63f0154078a26e0cfb463763514257d464d39a356e8",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s7-root",
+          "parentId": "recovery:a3dc39333c9aa98d2115ad443dbb4e670f8949607696975d491f0060fb15d11a",
+          "successorId": "recovery:ffbe4e023f426e4b9903a9b26d3a49810597af5d5f4be8f9d6be5d1a0d0dd05d",
+          "position": 3,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:da18147c3d4682629031c72bfae26c6d0bbd670085df6cc2fd364f59fd4a4e85",
+        "settlementApprovalId": "attempts-350-s0",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:da18147c3d4682629031c72bfae26c6d0bbd670085df6cc2fd364f59fd4a4e85",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s0-root",
+          "parentId": "recovery:390c30ab192adf7c0dac596ba2f2d3eb898450c154f2d14c3d8035ddd697cee6",
+          "successorId": "recovery:ad3488dadbaa9d029a44a6419e262f9ee06a2cd915fbcdf7fe0af8838b05ea5d",
+          "position": 5,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:d9d059f64574934e05b37e597b9813799c3574092cc8b5031bd4f1a5eaba5ee9",
+        "settlementApprovalId": "attempts-350-s3",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:d9d059f64574934e05b37e597b9813799c3574092cc8b5031bd4f1a5eaba5ee9",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s3-root",
+          "parentId": "recovery:637d1af5ff5f4505128e00f7da36cae3286b176681432bfd0f3e794bc9d976f2",
+          "successorId": "recovery:a1a922c2b2b4d62248feff32993b2701c52214377f4bdfd9459e68a9d0f98531",
+          "position": 5,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:d7c4b97afac17a080248669bec28e9f317b1ee9471b93394ab8bb63ad89c5e80",
+        "settlementApprovalId": "attempts-350-s8",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:d7c4b97afac17a080248669bec28e9f317b1ee9471b93394ab8bb63ad89c5e80",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s8-root",
+          "parentId": "recovery:544c881bae52d39da8528507cdf55396243f753faf4df268c831f8d1a78f676c",
+          "successorId": null,
+          "position": 7,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:d7c02dbc19ebac42500ee3aff2e1f6b32e515a6abb5bc83f73249e0e032dd6b2",
+        "settlementApprovalId": "attempts-350-s9",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:d7c02dbc19ebac42500ee3aff2e1f6b32e515a6abb5bc83f73249e0e032dd6b2",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s9-root",
+          "parentId": "recovery:57303ef895083ba9ae2b982973defece7ef7e02d4795664291524bc90613b485",
+          "successorId": "recovery:a3d10fceb7999776657ac106060d22724aae3c41c59d250ceaa2100a76eadcc5",
+          "position": 3,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:d7587f4d7ff83f509fa5ca4512d2b145b03f41aca81bde3f505146b3cb5fc829",
+        "settlementApprovalId": "attempts-350-s26",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:d7587f4d7ff83f509fa5ca4512d2b145b03f41aca81bde3f505146b3cb5fc829",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s26-root",
+          "parentId": "recovery:5827bbd061718e6d23a7300b88fe1add5b7c02069e10f4712cbfd29aafe03f11",
+          "successorId": "recovery:2addf965da421f5a3c58eaafd03e7c40fa351449802c9741ef73179da498293b",
+          "position": 5,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:d6bf55bd01def995f8e9888b529b0e4e509248dc58d310ea765be5765a429ea1",
+        "settlementApprovalId": "attempts-350-s4",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:d6bf55bd01def995f8e9888b529b0e4e509248dc58d310ea765be5765a429ea1",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s4-root",
+          "parentId": "recovery:55e6762ee990369300a29efcef3af4974d612aa8e6fdb632963c7429f4833f88",
+          "successorId": "recovery:ae2d6373187d7d4f761aaad495d946bbc694bdbaec1acdaa3af19d4573a18734",
+          "position": 5,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      },
+      {
+        "id": "recovery:d69f8e5001b900808b0b2058c2fae044d7d88c38a02d89a83a7b5aadaf0398ad",
+        "settlementApprovalId": "attempts-350-s25",
+        "vendorId": "pop-350",
+        "vendorName": "Boundary Vendor 350",
+        "actorId": "system:settlement_auto_approval",
+        "outcome": "BLOCKED",
+        "reasonCode": "vendor_blocked_finance_hold_active",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "completedAt": "2026-01-01T00:00:00.000Z",
+        "currentSettlementStatus": "DRAFT",
+        "exactSuccessfulAttempt": false,
+        "latestEvent": {
+          "id": "ev-recovery:d69f8e5001b900808b0b2058c2fae044d7d88c38a02d89a83a7b5aadaf0398ad",
+          "outcome": "BLOCKED",
+          "reasonCode": "vendor_blocked_finance_hold_active",
+          "createdAt": "2026-01-01T00:00:00.000Z"
+        },
+        "eventCount": 2,
+        "recovery": {
+          "financialStatus": "DRAFT",
+          "financialResult": "UNRESOLVED",
+          "evidenceStatus": "COMPLETE",
+          "chainStatus": "Financial restriction recorded",
+          "rootId": "attempts-350-s25-root",
+          "parentId": "recovery:762cca1628d5d97e4b0ea62800d35fbee7df499c94665919d8d1b694b3691541",
+          "successorId": "recovery:5d0d5cff858d18248aeef47c185a2acadc91d5037cd74f4130c35c25082aaa7e",
+          "position": 4,
+          "eligibility": "CURRENT_CHECKS_REQUIRED",
+          "nextEligibleAt": null,
+          "technicalExpiresAt": null,
+          "executionTimeKnown": false,
+          "allocation": {
+            "maximum": null,
+            "allocated": null,
+            "remaining": null,
+            "authorized": 0,
+            "observed": null,
+            "successful": 0
+          },
+          "errors": [],
+          "retired": false,
+          "continuationGranted": false,
+          "originalCauseAvailable": false,
+          "asOf": "2026-12-18T11:04:58.732Z",
+          "evidenceCoverage": {
+            "complete": true,
+            "attempts": 7,
+            "events": 14,
+            "frozenReferences": 0,
+            "adjustments": 0,
+            "refundEvidenceSnapshots": 0
+          }
+        }
+      }
+    ],
+    "nextCursor": "recovery:d69f8e5001b900808b0b2058c2fae044d7d88c38a02d89a83a7b5aadaf0398ad"
+  }
+}

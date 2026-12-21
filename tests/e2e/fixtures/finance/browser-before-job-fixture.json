@@ -1,0 +1,163 @@
+{
+  "ok": true,
+  "writesPerformed": false,
+  "enabled": false,
+  "dryRun": true,
+  "mode": "DRY_RUN",
+  "lastRun": {
+    "id": "g-lines-21",
+    "runDate": "2025-01-05",
+    "status": "FAILED",
+    "writesPerformed": true,
+    "createdDraftCount": 1,
+    "skippedCount": 0,
+    "blockedCount": 1,
+    "startedAt": "2025-01-05T00:00:00.000Z",
+    "finishedAt": "2025-01-05T00:01:00.000Z"
+  },
+  "evidence": {
+    "runDate": "2025-01-05",
+    "recordsTruncated": false,
+    "createdClaimsAvailable": true,
+    "jobOutcomeMetadataComplete": true,
+    "jobOutcomesTruncated": false,
+    "jobError": "Synthetic recorded reporting failure for inspection only",
+    "jobVendorOutcomes": [
+      {
+        "vendorId": "g-b",
+        "state": "FAILED",
+        "reason": "Synthetic Vendor B failure retained in job metadata"
+      }
+    ],
+    "settlements": [
+      {
+        "id": "g-lines-21-settlement",
+        "vendorId": "g-a",
+        "scheduledCycleKey": "scheduled-settlement:g-a:2025-01-05",
+        "status": "DRAFT",
+        "cycleAligned": true,
+        "jobProvenance": "MATCHED_METADATA",
+        "lineCount": 21,
+        "sourceLines": [
+          {
+            "id": "g-lines-21-line-000",
+            "financeLedgerEntryId": "g-lines-21-ledger-000",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-001",
+            "financeLedgerEntryId": "g-lines-21-ledger-001",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-002",
+            "financeLedgerEntryId": "g-lines-21-ledger-002",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-003",
+            "financeLedgerEntryId": "g-lines-21-ledger-003",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-004",
+            "financeLedgerEntryId": "g-lines-21-ledger-004",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-005",
+            "financeLedgerEntryId": "g-lines-21-ledger-005",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-006",
+            "financeLedgerEntryId": "g-lines-21-ledger-006",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-007",
+            "financeLedgerEntryId": "g-lines-21-ledger-007",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-008",
+            "financeLedgerEntryId": "g-lines-21-ledger-008",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-009",
+            "financeLedgerEntryId": "g-lines-21-ledger-009",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-010",
+            "financeLedgerEntryId": "g-lines-21-ledger-010",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-011",
+            "financeLedgerEntryId": "g-lines-21-ledger-011",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-012",
+            "financeLedgerEntryId": "g-lines-21-ledger-012",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-013",
+            "financeLedgerEntryId": "g-lines-21-ledger-013",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-014",
+            "financeLedgerEntryId": "g-lines-21-ledger-014",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-015",
+            "financeLedgerEntryId": "g-lines-21-ledger-015",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-016",
+            "financeLedgerEntryId": "g-lines-21-ledger-016",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-017",
+            "financeLedgerEntryId": "g-lines-21-ledger-017",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-018",
+            "financeLedgerEntryId": "g-lines-21-ledger-018",
+            "lineType": "SALE"
+          },
+          {
+            "id": "g-lines-21-line-019",
+            "financeLedgerEntryId": "g-lines-21-ledger-019",
+            "lineType": "SALE"
+          }
+        ],
+        "sourceLinesTruncated": true
+      }
+    ],
+    "jobCreatedClaims": [
+      {
+        "vendorId": "g-a",
+        "settlementApprovalId": "g-lines-21-settlement",
+        "evidence": "MATCHED"
+      }
+    ],
+    "notes": [
+      "Cycle-matched settlement records alone do not establish which execution path created them.",
+      "No settlement record does not prove a vendor was never attempted."
+    ]
+  },
+  "notes": [
+    "Scheduled settlement auto-draft job creates draft settlement approvals only.",
+    "Approval, Logo invoice creation, and payout execution are not automated by this job.",
+    "Dry-run mode is enabled; job trigger will not create drafts."
+  ]
+}
