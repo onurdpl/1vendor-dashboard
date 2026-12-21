@@ -77,12 +77,22 @@ describe.skipIf(!url)('durable payout failure history on disposable PostgreSQL 1
     const initial = await db.payoutPreparationFailure.count();
     const transaction = db.$transaction.bind(db);
     let attempts = 0;
+    let injectedRollbacks = 0;
     // Fault injection at a read boundary AFTER the actual Vendor lock. The
     // rollback and SQLSTATE classification are provided by real PostgreSQL.
     vi.spyOn(db, '$transaction').mockImplementation((async (callback: (tx: unknown) => unknown, options: unknown) => {
       attempts++;
       return transaction(async (tx) => callback(new Proxy(tx, { get(target, key) {
-        if (key === 'payoutOffsetClaim') return { count: () => tx.$executeRawUnsafe("DO $$ BEGIN RAISE EXCEPTION 'synthetic conflict' USING ERRCODE = '40001'; END $$") };
+        if (key === 'payoutOffsetClaim') return new Proxy(tx.payoutOffsetClaim, { get(model, method) {
+          if (method === 'findMany') return async (args: Parameters<typeof tx.payoutOffsetClaim.findMany>[0]) => {
+            // Preserve the genuine claim-history read and every other delegate
+            // method. Inject only after the current post-verification boundary.
+            await tx.payoutOffsetClaim.findMany(args);
+            injectedRollbacks++;
+            return tx.$executeRawUnsafe("DO $$ BEGIN RAISE EXCEPTION 'synthetic conflict' USING ERRCODE = '40001'; END $$");
+          };
+          const value = Reflect.get(model, method); return typeof value === 'function' ? value.bind(model) : value;
+        } });
         const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value;
       } })), options as never);
     }) as never);
@@ -93,6 +103,7 @@ describe.skipIf(!url)('durable payout failure history on disposable PostgreSQL 1
       expect(result.json()).toEqual({ message: 'Payout preparation stopped because financial state changed concurrently. Refresh payment preparation and try again.' });
     }
     expect(attempts).toBe(4);
+    expect(injectedRollbacks).toBe(4);
     expect(await db.payoutPreparationFailure.count()).toBe(initial + 2);
     const rows = await db.payoutPreparationFailure.findMany();
     expect(rows.every((row) => row.historicalVendorId === vendorA)).toBe(true);
@@ -101,7 +112,10 @@ describe.skipIf(!url)('durable payout failure history on disposable PostgreSQL 1
   });
   async function financialCounts() {
     return Promise.all([db.payoutBatch.count(), db.payoutBatchLine.count(), db.settlementApproval.count(),
-      db.financeLedgerEntry.count(), db.vendorBalanceEvent.count(), db.financeEvent.count()]);
+      db.financeLedgerEntry.count(), db.vendorBalanceEvent.count(), db.financeEvent.count(),
+      db.payoutOffsetClaim.count(), db.payoutOffsetClaimEvent.count(), db.settlementRefundAdjustment.count(),
+      db.settlementRefundAdjustmentApplication.count(), db.settlementPaymentAllocation.count(),
+      db.financialCorrectionAuthority.count(), db.financialCorrectionCredit.count(), db.financialCorrectionDeduction.count()]);
   }
   it('enforces concurrent duplicate idempotency and preserves original facts on conflicting replay', async () => {
     const id = randomUUID(); const before = await db.payoutPreparationFailure.count();

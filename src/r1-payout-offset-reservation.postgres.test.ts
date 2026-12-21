@@ -2166,18 +2166,36 @@ suite('R1 Phase 2 guarded payout offset reservations (isolated PostgreSQL)', () 
   async function holdWait(blocker:number){const deadline=Date.now()+2000;do{const rows=await db.$queryRaw<any[]>`SELECT pid,query,wait_event_type,pg_blocking_pids(pid) AS blockers FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND ${blocker}=ANY(pg_blocking_pids(pid))`;if(rows.length){holdEvidence('financial waiting',rows);return rows;}await new Promise(r=>setTimeout(r,5));}while(Date.now()<deadline);throw new Error('Required financial wait was not observed');}
   it.each(['prepare','r1-review','r1-paid','cashless'])('01B2B6 Return Hold publishes during %s Vendor wait before validation',async stage=>{
     let x:any;if(stage==='r1-review'){const z=await lifecycleFixture('adjustment');const batchId=await lifecyclePrepare('admin',z.vendorId,z.actor);x={vendorId:z.vendorId,actor:z.actor,allocationId:z.first.allocationId,saleId:z.first.saleId,draft:z.first.draft,batchId,minor:30000};}else x=await holdFixture(stage);
-    const r=await requestReturn(x.allocationId),barrier=await vendorBarrier(x.vendorId);const pending=Promise.allSettled([holdOperation(stage,x)]);
-    try{await holdWait(barrier.pid);await publishReturn(r,'returns/approve');await holdSnapshot(x.vendorId,`wait ${stage} hold committed`);await barrier.release();const result=await pending;await holdSnapshot(x.vendorId,`wait ${stage} financial completed`);holdEvidence(`wait ${stage} outcome`,result.map(holdOutcome));expect(result[0].status).toBe('rejected');}finally{await barrier.release();await pending;}
+    const r=await requestReturn(x.allocationId);const {holdBeforeCommit}=await import('../tests/support/financial-correction-lifecycle.js');const {prisma}=await import('../backend/src/db/prisma.js');const gate=holdBeforeCommit(prisma);const publisher=publishReturn(r,'returns/approve');await gate.ready;const pending=Promise.allSettled([holdOperation(stage,x)]);
+    try{await holdWait(gate.pid());gate.release();await publisher;await holdSnapshot(x.vendorId,`wait ${stage} hold committed`);const result=await pending;await holdSnapshot(x.vendorId,`wait ${stage} financial completed`);holdEvidence(`wait ${stage} outcome`,result.map(holdOutcome));expect(result[0].status).toBe('rejected');}finally{gate.release();gate.restore();await Promise.allSettled([publisher,pending]);}
   });
   it('01B2B6 Return Hold publishes after Approval snapshot before actual revalidation',async()=>{
     const x=await holdFixture('approve'),r=await requestReturn(x.allocationId);const {prisma}=await import('../backend/src/db/prisma.js');const original=prisma.$transaction.bind(prisma);let signal!:()=>void,release!:()=>void;const ready=new Promise<void>(q=>signal=q),gate=new Promise<void>(q=>release=q);let used=false;
-    const spy=vi.spyOn(prisma,'$transaction').mockImplementation(((callback:any,options:any)=>{if(used||typeof callback!=='function')return original(callback,options);used=true;return original(async(tx:any)=>callback(new Proxy(tx,{get(t,k){if(k!=='settlementApproval')return Reflect.get(t,k);return new Proxy(t[k],{get(m,method){if(method!=='findUnique')return Reflect.get(m,method);return async(args:any)=>{const value=await m.findUnique(args);if(args.where.id===x.draft.id&&args.include){holdEvidence('Approval snapshot before validation',await tx.$queryRaw`SELECT pg_backend_pid() AS pid,txid_current_snapshot()::text AS snapshot`);signal();await gate;}return value;};}});}})),options);}) as any);
+    // Current Approval acquires Vendor before its detail read. Establish the
+    // real Serializable snapshot before that coordination statement, so the
+    // publisher can commit without waiting on the test's own held Vendor lock.
+    const spy=vi.spyOn(prisma,'$transaction').mockImplementation(((callback:any,options:any)=>{
+      if(used||typeof callback!=='function')return original(callback,options);used=true;
+      return original(async(tx:any)=>callback(new Proxy(tx,{get(t,k){
+        if(k!=='$queryRaw')return Reflect.get(t,k);
+        return async(...args:any[])=>{
+          const sql=String(args[0]?.sql??args[0]?.strings?.join('')??'');
+          if(sql.includes('"Vendor"')&&sql.includes('FOR UPDATE')){
+            const before=await tx.settlementApproval.findUnique({where:{id:x.draft.id},include:{lines:true}});
+            expect(before.status).toBe('DRAFT');
+            holdEvidence('Approval snapshot before Vendor coordination',await tx.$queryRaw`SELECT pg_backend_pid() AS pid,txid_current_snapshot()::text AS snapshot`);
+            signal();await gate;
+          }
+          return tx.$queryRaw(...args);
+        };
+      }})),options);
+    }) as any);
     const pending=Promise.allSettled([approveSettlement(x.draft.id,x.actor)]);
     try{await ready;await publishReturn(r,'returns/approve');await holdSnapshot(x.vendorId,'Approval hold committed before validation');release();const result=await pending;await holdSnapshot(x.vendorId,'Approval after stale validation');holdEvidence('Approval snapshot outcome',result.map(holdOutcome));expect(result[0].status).toBe('rejected');}finally{release();spy.mockRestore();await pending;}
   });
   it('01B2B6 hold release during waiting preparation is fresh and allocation scoped',async()=>{
-    const x=await holdFixture('prepare'),r=await requestReturn(x.allocationId);await publishReturn(r,'returns/approve');const barrier=await vendorBarrier(x.vendorId);const pending=Promise.allSettled([preparePayout({vendorId:x.vendorId},x.actor)]);
-    try{await holdWait(barrier.pid);await publishReturn(r,'returns/decline');await barrier.release();const result=await pending;holdEvidence('release wait result',result.map(holdOutcome));expect(result[0].status).toBe('fulfilled');await holdSnapshot(x.vendorId,'release during preparation final');}finally{await barrier.release();await pending;}
+    const x=await holdFixture('prepare'),r=await requestReturn(x.allocationId);await publishReturn(r,'returns/approve');const {holdBeforeCommit}=await import('../tests/support/financial-correction-lifecycle.js');const {prisma}=await import('../backend/src/db/prisma.js');const gate=holdBeforeCommit(prisma);const publisher=publishReturn(r,'returns/decline');await gate.ready;const pending=Promise.allSettled([preparePayout({vendorId:x.vendorId},x.actor)]);
+    try{await holdWait(gate.pid());gate.release();await publisher;const result=await pending;holdEvidence('release wait result',result.map(holdOutcome));expect(result[0].status).toBe('fulfilled');await holdSnapshot(x.vendorId,'release during preparation final');}finally{gate.release();gate.restore();await Promise.allSettled([publisher,pending]);}
     const sibling=await lifecycleDraft(x.vendorId,8800,x.actor);const old=await requestReturn(x.allocationId);await publishReturn(old,'returns/approve');const nextPayout=await preparePayout({vendorId:x.vendorId},x.actor);expect(nextPayout.lines?.map(l=>l.financeLedgerEntryId)).toEqual([sibling.saleId]);const y=await holdFixture('prepare');const independent=await preparePayout({vendorId:y.vendorId},y.actor);expect(independent.netAmount).toBe('400.00');await holdSnapshot(x.vendorId,'same Vendor separate allocation and independent Vendor');
   });
   it('01B2B6 multiple real return identities with unrelated refund effect: observation without new business assertion',async()=>{
@@ -2205,8 +2223,8 @@ suite('R1 Phase 2 guarded payout offset reservations (isolated PostgreSQL)', () 
 
 
   it('01B2B6 release during Serializable wait is conservative and independent Vendor progresses',async()=>{
-    const z=await lifecycleFixture('adjustment');const batchId=await lifecyclePrepare('admin',z.vendorId,z.actor);const r=await requestReturn(z.first.allocationId);await publishReturn(r,'returns/approve');const y=await holdFixture('prepare');const barrier=await vendorBarrier(z.vendorId);const pending=Promise.allSettled([markR1Review(batchId)]);
-    try{await holdWait(barrier.pid);const independent=await preparePayout({vendorId:y.vendorId},y.actor);expect(independent.netAmount).toBe('400.00');await publishReturn(r,'returns/decline');await barrier.release();const result=await pending;await holdSnapshot(z.vendorId,'Serializable release stale rejection');holdEvidence('Serializable release observation',{independent,operation:result.map(holdOutcome)});expect(result[0].status).toBe('rejected');await markR1Review(batchId);await holdSnapshot(z.vendorId,'Serializable release fresh manual invocation succeeds');}finally{await barrier.release();await pending;}
+    const z=await lifecycleFixture('adjustment');const batchId=await lifecyclePrepare('admin',z.vendorId,z.actor);const r=await requestReturn(z.first.allocationId);await publishReturn(r,'returns/approve');const y=await holdFixture('prepare');const {holdBeforeCommit}=await import('../tests/support/financial-correction-lifecycle.js');const {prisma}=await import('../backend/src/db/prisma.js');const gate=holdBeforeCommit(prisma);const publisher=publishReturn(r,'returns/decline');await gate.ready;const pending=Promise.allSettled([markR1Review(batchId)]);
+    try{await holdWait(gate.pid());const independent=await preparePayout({vendorId:y.vendorId},y.actor);expect(independent.netAmount).toBe('400.00');gate.release();await publisher;const result=await pending;await holdSnapshot(z.vendorId,'Serializable release stale rejection');holdEvidence('Serializable release observation',{independent,operation:result.map(holdOutcome)});expect(result[0].status).toBe('rejected');await markR1Review(batchId);await holdSnapshot(z.vendorId,'Serializable release fresh manual invocation succeeds');}finally{gate.release();gate.restore();await Promise.allSettled([publisher,pending]);}
   });
 
   it.each(['approve','r1-review','r1-paid','cashless'])('01B3.2 hold publisher fences waiting %s with no financial mutation',async(stage)=>{

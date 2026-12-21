@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 vi.mock('../backend/src/modules/finance/financial-vendor-coordination.service.js',()=>({coordinateOrderFinancialVendors:vi.fn(async()=>{}),coordinateAllocationFinancialVendors:vi.fn(async()=>{})}));
 
 import {

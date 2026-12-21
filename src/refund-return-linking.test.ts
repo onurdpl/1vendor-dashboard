@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const txMock = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
+  $executeRaw: vi.fn(),
   webhookEvent: {
     update: vi.fn(),
   },
@@ -668,6 +669,7 @@ describe('Shopify refund return linking', () => {
     prismaMock.$transaction.mockClear();
     prismaMock.webhookEvent.update.mockReset();
     txMock.$queryRaw.mockReset();
+    txMock.$executeRaw.mockReset();
     Object.values(txMock).forEach((model) => {
       Object.values(model).forEach((fn) => {
         if (typeof fn === 'function' && 'mockReset' in fn) {
@@ -677,6 +679,17 @@ describe('Shopify refund return linking', () => {
     });
     txMock.financeIntegrityAlert.findMany.mockResolvedValue([]);
     txMock.$queryRaw.mockResolvedValue([{ advisoryLock: '' }]);
+    txMock.$executeRaw.mockResolvedValue(1);
+    // Revalidation after Vendor coordination reads the same fixture row again.
+    // Explicit queued responses still model changed or missing authority.
+    txMock.vendorAllocation.findUnique.mockImplementation(async (args: { where: { id: string } }) => {
+      for (const result of txMock.vendorAllocation.findUnique.mock.results.slice(0, -1).reverse()) {
+        if (result.type !== 'return') continue;
+        const row = await result.value;
+        if (row?.id === args.where.id) return row;
+      }
+      return null;
+    });
     txMock.refundEvidenceSnapshot.findUnique.mockResolvedValue(null);
     txMock.refundTerminalEvidenceReview.findUnique.mockResolvedValue(null);
     txMock.refundTerminalEvidenceReview.create.mockImplementation(async (input: { data: Record<string, unknown> }) => ({

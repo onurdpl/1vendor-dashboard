@@ -891,7 +891,18 @@ describeWithPostgres('before-settlement financial correction deduction with isol
     const gate=holdBeforeCommit(prisma);const holder=createDraftApproval({vendorId:ids.vendor});let pending:PromiseSettledResult<any>[]=[];
     try{await gate.ready;const applying=Promise.allSettled([applyBeforeSettlementFinancialCorrectionDeduction(input,traceApply(db) as never)]);await actualWait(db,gate.pid());gate.release();const held=await holder;settlementIds.push(held.id);const result=await applying;pending=result;
       await fresh('01B2B5 before-settlement-deduction held-writer-result',ids.vendor);evidence('01B2B5 before-settlement-deduction outcomes',{ids,held,apply:result.map(outcome)});
-      expect(held.correctionDeductionLines.some((x:any)=>x.deductionId===(result[0] as any).value.deductionId)).toBe(true);
+      // The existing writer commits before the waiting Serializable Apply.
+      // Vendor version coordination aborts that stale Apply; its uncommitted
+      // deduction must not appear in the already selected DRAFT.
+      expect(result[0].status).toBe('rejected');
+      if (result[0].status === 'rejected') expect(result[0].reason).toMatchObject({
+        code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'40001',kind:'TransactionWriteConflict'}}},
+      });
+      expect(held.netPayableMinor).toBe(115000);
+      expect(held.correctionDeductionMinor).toBe(0);
+      expect(held.correctionDeductionLines).toEqual([]);
+      expect(await db.financialCorrectionAuthority.count({where:{vendorId:ids.vendor}})).toBe(0);
+      expect(await db.financialCorrectionDeduction.count({where:{vendorId:ids.vendor}})).toBe(0);
     }finally{gate.release();gate.restore();await Promise.allSettled([holder]);}
   });
   it('01B2B5 before-settlement-deduction Apply committed first control',async()=>{

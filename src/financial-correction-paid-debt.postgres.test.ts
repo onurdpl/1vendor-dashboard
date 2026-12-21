@@ -1,6 +1,6 @@
 import { freshSettlementMonetary } from '../tests/support/settlement-monetary-evidence.js';
 import { evidence, outcome, fresh, holdBeforeCommit, actualWait } from '../tests/support/financial-correction-lifecycle.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
 import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
@@ -62,6 +62,10 @@ describeWithPostgres('paid financial correction with real PostgreSQL', () => {
     ({ evaluateSaleSettlementDelay } = await import('../backend/src/modules/finance/settlement-delay-eligibility.service.js'));
     db = new PrismaClient({ adapter: new PrismaPg({ connectionString: testDatabaseUrl }) });
     await db.$connect();
+    await seedFixture();
+  });
+
+  async function seedFixture(partial = false) {
     const accepted = normalized('100.00');
     const incoming = normalized('120.00');
     await db.user.create({ data: { id: ids.admin, email: `${runId}@example.test`, name: 'Phase 2C Admin', role: 'ADMIN', passwordHash: 'test-only' } });
@@ -166,7 +170,7 @@ describeWithPostgres('paid financial correction with real PostgreSQL', () => {
       fulfillmentStatus: 'Fulfilled', fulfilledAt: new Date('2026-08-01T00:00:00.000Z'),
       shipmentUpdatedAt: new Date('2026-08-01T00:00:00.000Z'),
     } });
-    if (process.env.CORRECTION_PARTIAL_FIXTURE !== '1') {
+    if (!partial && process.env.CORRECTION_PARTIAL_FIXTURE !== '1') {
     await db.financeLedgerEntry.create({ data: {
       id: ids.futureSale, vendorAllocationId: ids.futureAllocation, vendorId: ids.vendor,
       entryType: 'sale', amount: '400.00', settlementDelayDaysSnapshot: 0,
@@ -184,6 +188,23 @@ describeWithPostgres('paid financial correction with real PostgreSQL', () => {
       commissionMinor: 0, commissionVatMinor: 0, payableImpactMinor: 40000, sourceSnapshotJson: {},
     } });
     }
+  }
+
+  let firstCase = true;
+  beforeEach(async ({ task }) => {
+    if (firstCase) { firstCase = false; return; }
+    // Each case owns a fresh synthetic population. Earlier Apply/payment cases
+    // must not consume the authority or capacity required by later definitions.
+    const [identity] = await db.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+    expect(identity.name).toBe(new URL(testDatabaseUrl!).pathname.slice(1));
+    const tables = await db.$queryRaw<Array<{ name: string }>>`SELECT tablename AS name FROM pg_tables
+      WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+    await db.$executeRawUnsafe(`TRUNCATE ${tables.map(({ name }) => `"${name.replaceAll('"', '""')}"`).join(', ')} CASCADE`);
+    const partial = task.name.includes('correction-origin debt partial R1') ||
+      task.name.startsWith('01B3.3 ') || task.name.startsWith('01B3.4 ');
+    await seedFixture(partial);
+    if (task.name.startsWith('rejects an incompatible zero-net claim') ||
+        task.name.startsWith('rejects a second correction debt')) await lifecycleApply();
   });
 
   afterAll(async () => {

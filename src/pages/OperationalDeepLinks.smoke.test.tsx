@@ -6,7 +6,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OrderDetail, OrderSummary } from '../features/orders/api';
 import type { ReturnDetail, ReturnSummary } from '../features/returns/api';
 import type { FinanceDashboard, FinanceTransaction, ReturnFinanceRecordsResponse } from '../lib/api/contracts';
-import { setCurrentUser, setToken } from '../lib/auth';
+import { getCurrentUser, setCurrentUser as setCachedCurrentUser, setCurrentVendorId, markAuthConfirmed, setToken } from '../lib/auth';
+import { verifyAdminVendorSelection } from '../lib/auth/vendorContext';
+import { matchesFinanceLegacyReferences } from '../lib/financePresentation';
 import { FinancePage } from './FinancePage';
 import { OrderDetailPage } from './OrderDetailPage';
 import { OrdersPage } from './OrdersPage';
@@ -51,6 +53,12 @@ vi.mock('../features/finance/api', async () => {
   return {
     ...actual,
     getFinanceDashboard: (options?: { vendorId?: string | null }) => getFinanceDashboardMock(options),
+    getOrderFinanceRecords: async ({sourceShopifyOrderId}: {sourceShopifyOrderId:string}) => ({vendorId,
+      records: financeDashboard.transactions.filter(row => row.shopifyOrderId === sourceShopifyOrderId)}),
+    getFinanceReferenceCandidates: async ({vendorId,aliases}: {vendorId:string;aliases:Parameters<typeof matchesFinanceLegacyReferences>[1]}) => ({vendorId,
+      records:financeDashboard.transactions.filter(row => matchesFinanceLegacyReferences(row,aliases))}),
+    getFinanceRecordById: async ({vendorId,ledgerId}: {vendorId:string;ledgerId:string}) => ({vendorId,
+      record:financeDashboard.transactions.find(row => row.id===ledgerId)??null}),
     getReturnFinanceRecords: () => getReturnFinanceRecordsMock(),
     attachShippingCost: vi.fn(),
     preparePayoutBatch: vi.fn(),
@@ -68,6 +76,16 @@ vi.mock('../features/support/api', async () => {
   };
 });
 
+function setCurrentUser(user: Parameters<typeof setCachedCurrentUser>[0]) {
+  setCachedCurrentUser(user);
+  markAuthConfirmed({restoreAttemptId:'deep-link-smoke'});
+  if (user?.role==='admin') setCurrentVendorId(user.defaultVendorId);
+}
+async function verifySelectedVendor() {
+  if (getCurrentUser()?.role!=='admin') return;
+  await verifyAdminVendorSelection(async id=>({vendorId:id,vendorName:'Demo Vendor A',status:'active',restricted:false,
+    restrictionReason:null,changedByUserId:null,changedByEmail:null,changedAt:null}),async()=>{throw Error('No synthetic confirmation configured');});
+}
 const vendorId = 'demo-vendor-a';
 
 function orderFixture(overrides: Partial<OrderDetail>): OrderDetail {
@@ -183,7 +201,7 @@ const firstOrder = orderFixture({
 
 const targetOrder = orderFixture({
   id: 'alloc-target-1030',
-  sourceShopifyOrderId: 'gid://shopify/Order/7616544244030',
+  sourceShopifyOrderId: 'gid://shopify/Order/999999999',
   sourceShopifyOrderNumber: '#1030',
   customer: 'Target order customer',
   amount: 'TRY 1,030.00',
@@ -436,6 +454,7 @@ describe('operational deep-link smoke navigation', () => {
       defaultVendorId: vendorId,
     });
 
+    await verifySelectedVendor();
     renderOperationalRoutes(`/orders/${targetOrder.id}`);
 
     await screen.findByRole('heading', { name: 'Order #1030' });
@@ -461,6 +480,7 @@ describe('operational deep-link smoke navigation', () => {
       defaultVendorId: vendorId,
     });
 
+    await verifySelectedVendor();
     renderOperationalRoutes(`/returns/${targetReturn.id}`);
 
     await screen.findByRole('heading', { name: 'Return request' });
