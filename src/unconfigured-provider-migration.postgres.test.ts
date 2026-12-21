@@ -13,6 +13,12 @@ const baseline = 'd38cac793f430e59ffd19b8abe42d788c134aa16';
 const activation = '603505b87bb504250fb7f9d9045ce52aba3f72df';
 const migration = '20261129120000_activate_nullable_shipping_provider';
 const laterMigration = '20261130180000_vendor_scoped_shipment_execution_identity';
+const financeMigrations = [
+  '20261209180000_settlement_owned_monetary_applications',
+  '20261209181000_target_correction_carry_forward_route',
+  '20261209182000_target_correction_direction_guard',
+  '20261209200000_settlement_payment_allocations',
+];
 const root = process.cwd();
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -216,7 +222,7 @@ describe.skipIf(!url).sequential('I05-C populated B migration on disposable Post
 
   it('deploys the exact B migration tree after C without changing null rows, history or expanded schema', async () => {
     const before = await records(); const catalog = await catalogFingerprint(db);
-    const ledger = await db.$queryRaw`SELECT * FROM "_prisma_migrations" ORDER BY migration_name`;
+    const ledger = await db.$queryRaw<Array<{ migration_name: string }>>`SELECT * FROM "_prisma_migrations" ORDER BY migration_name`;
     const output = run(path.join(archivedB, 'backend/node_modules/prisma/build/index.js'), ['migrate', 'deploy', '--config', path.join(archivedB, 'backend/prisma.ci.config.ts')], archivedB);
     expect(output).toContain('No pending migrations to apply');
     expect(await records()).toEqual(before); expect(await catalogFingerprint(db)).toEqual(catalog);
@@ -227,15 +233,30 @@ describe.skipIf(!url).sequential('I05-C populated B migration on disposable Post
     // checked. The complete current chain must match its own pinned manifest.
     run(path.join(root, 'backend/node_modules/prisma/build/index.js'),
       ['migrate', 'deploy', '--config', 'backend/prisma.config.ts']);
-    expect(await records()).toEqual(before);
+    // The current Finance chain adds exactly these empty tables. Preserve every
+    // historical row digest, and reject unexpected tables or newly created data.
+    const expectedRecords = { ...before };
+    for (const table of ['SettlementMonetaryApplication', 'SettlementMonetaryCalculation', 'SettlementPaymentAllocation']) {
+      expect(before).not.toHaveProperty(table);
+      expectedRecords[table] = { count: 0, sha256: hash(JSON.stringify([])) };
+    }
+    expect(await records()).toEqual(expectedRecords);
     expect(await physical()).toEqual({ is_nullable: 'YES', column_default: null });
     const currentManifest = JSON.parse(readFileSync(path.join(root, `backend/prisma/bootstrap/baseline-manifest${major === 16 ? '' : '.pg18'}.json`), 'utf8'));
-    expect(currentManifest.baselineMigrations).toEqual([...manifest.baselineMigrations, migration, laterMigration]);
+    expect(currentManifest.baselineMigrations).toEqual([...manifest.baselineMigrations, migration, laterMigration, ...financeMigrations]);
     expect((await catalogFingerprint(db)).sha256).toBe(currentManifest.catalog.sha256);
     const currentLedger = await db.$queryRaw<Array<{ migration_name: string; checksum: string }>>`
       SELECT migration_name, checksum FROM "_prisma_migrations" ORDER BY migration_name`;
     expect(currentLedger.map(row => row.migration_name)).toEqual(currentManifest.baselineMigrations);
     const laterSql = readFileSync(path.join(root, `backend/prisma/migrations/${laterMigration}/migration.sql`), 'utf8');
     expect(currentLedger.find(row => row.migration_name === laterMigration)?.checksum).toBe(hash(laterSql));
+    for (const row of currentLedger) {
+      const sql = readFileSync(path.join(root, `backend/prisma/migrations/${row.migration_name}/migration.sql`), 'utf8');
+      expect(row.checksum).toBe(hash(sql));
+    }
+    const completeLedger = await db.$queryRaw<Array<{ migration_name: string }>>`SELECT * FROM "_prisma_migrations" ORDER BY migration_name`;
+    for (const historical of ledger) {
+      expect(completeLedger.find(row => row.migration_name === historical.migration_name)).toEqual(historical);
+    }
   }, 30_000);
 });
