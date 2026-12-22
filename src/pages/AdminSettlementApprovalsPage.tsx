@@ -1,3 +1,5 @@
+import {formatFinanceTimestamp} from '../lib/financePositionPresentation';
+import {SettlementOrderSummary} from '../features/finance/SettlementOrderSummary';
 import { formatSettlementDateUtc, settlementSummaryPeriodLabel } from '../../backend/src/modules/finance/settlement-search-presentation';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -1253,6 +1255,45 @@ function ApprovalSnapshotLines({ approval }: { approval: SettlementApproval }) {
       ) : null}
     </>
   );
+}
+
+/** Exact recorded detail only. Mapping defaults are not independent historical proof. */
+function RecordedFinancialInspection({approval}:{approval:SettlementApproval}) {
+  const [expanded,setExpanded]=useState(false);
+  const recorded=(value:unknown)=>typeof value==='string'&&value.trim()?value:'UNKNOWN';
+  const money=(value:number|undefined)=>typeof value==='number'&&Number.isFinite(value)?formatMinor(value,approval.currency):'UNKNOWN';
+  return <details aria-label="Recorded Financial Inspection" className="op-panel-section" open={expanded}
+    onToggle={event=>setExpanded(event.currentTarget.open)} style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}>
+    <summary>Recorded Financial Inspection</summary>
+    {expanded&&<>
+      <p>Read-only recorded evidence, not current eligibility. Snapshot classifications describe captured explanations; current readiness and financial operations remain separate.</p>
+      <p>Classification values come from the existing snapshot mapper. Historical provenance is not independently verified here; missing evidence may produce mapper defaults such as included or unknown. A mapped value is not proof of historical eligibility.</p>
+      <MetadataGroup title="Recorded header totals">
+        <MetadataRow label="Settlement" value={approval.id}/><MetadataRow label="Vendor" value={approval.vendorId}/><MetadataRow label="Currency" value={approval.currency}/>
+        <MetadataRow label="Recorded sales" value={money(approval.grossSalesMinor)}/><MetadataRow label="Recorded refunds" value={money(approval.refundTotalMinor)}/>
+        <MetadataRow label="Recorded commission" value={money(approval.commissionMinor)}/><MetadataRow label="Recorded commission VAT" value={money(approval.commissionVatMinor)}/>
+        <MetadataRow label="Recorded net" value={money(approval.netPayableMinor)}/><MetadataRow label="Recorded Correction Credit" value={money(approval.correctionCreditMinor)}/><MetadataRow label="Recorded Correction Deduction" value={money(approval.correctionDeductionMinor)}/>
+      </MetadataGroup>
+      <p>Header totals and individual line values retain their own recorded meanings. Correction amounts are not added to or deducted from net again. Recorded net is not executable payment authority.</p>
+      <MetadataGroup title="Recorded lifecycle · Europe/Istanbul">
+        <MetadataRow label="Status" value={approval.status}/><MetadataRow label="Created" value={approval.createdAt?formatFinanceTimestamp(approval.createdAt):'UNKNOWN'}/>
+        <MetadataRow label="Approved" value={approval.approvedAt?formatFinanceTimestamp(approval.approvedAt):'Not recorded'}/><MetadataRow label="Cancelled" value={approval.cancelledAt?formatFinanceTimestamp(approval.cancelledAt):'Not recorded'}/>
+      </MetadataGroup>
+      <h4>Recorded financial lines</h4><p>{approval.lines.length} returned lines</p>
+      {!approval.lines.length&&<p>No recorded financial lines returned.</p>}
+      {approval.lines.map((line,index)=><article key={line.id??`${line.financeLedgerEntryId}:${index}`} data-recorded-line={line.id??`unavailable:${index}`} className="settlement-approval-line-card" style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}>
+        <MetadataGroup title={`Recorded line ${index+1}`}>
+          <MetadataRow label="Financial line ID" value={recorded(line.id)}/><MetadataRow label="Ledger ID" value={line.financeLedgerEntryId}/><MetadataRow label="Type" value={line.lineType}/>
+          {line.settlementRefundAdjustmentId&&<MetadataRow label="Refund Adjustment ID" value={line.settlementRefundAdjustmentId}/>}
+          {line.settlementRefundAdjustmentApplicationId&&<MetadataRow label="Adjustment application ID" value={line.settlementRefundAdjustmentApplicationId}/>}
+          <MetadataRow label="Frozen amount" value={money(line.amountMinor)}/><MetadataRow label="Frozen commission" value={money(line.commissionMinor)}/><MetadataRow label="Frozen commission VAT" value={money(line.commissionVatMinor)}/><MetadataRow label="Frozen payable impact" value={money(line.payableImpactMinor)}/>
+          <MetadataRow label="Snapshot stored status · mapped" value={recorded(line.storedSettlementStatus)}/><MetadataRow label="Snapshot derived status · mapped" value={recorded(line.derivedSettlementStatus)}/><MetadataRow label="Snapshot payout state · mapped" value={recorded(line.payoutStatus)}/>
+          <MetadataRow label="Snapshot eligibility decision · mapped, provenance unverified" value={recorded(line.eligibilityDecision)}/><MetadataRow label="Snapshot eligibility explanation" value={recorded(line.eligibilityReason)}/>
+        </MetadataGroup>
+      </article>)}
+      {([{title:'Recorded Credit membership',rows:approval.correctionCreditLines??[],type:'creditId'},{title:'Recorded Deduction membership',rows:approval.correctionDeductionLines??[],type:'deductionId'}] as const).map(group=>group.rows.length?<section key={group.title}><h4>{group.title}</h4><p>{group.rows.length} returned members · separate from financial line count</p>{group.rows.map(member=><p key={member.id}>{member.id} · {'creditId'in member?member.creditId:member.deductionId} · {money(member.amountMinor)} · {member.status}</p>)}</section>:null)}
+    </>}
+  </details>;
 }
 
 function AuditLines({ audit }: { audit: SettlementApprovalAudit | null }) {
@@ -3664,6 +3705,10 @@ export function AdminSettlementApprovalsPage() {
         onOpenApproval={(id) => void handleOpenRecentApproval(id)}
         onRequestSettlementAction={handleRequestSettlementAction}
       />
+
+      {visibleApproval?.orderSummary && visibleApproval.orderSummary.vendorId===canonicalVendorId && visibleApproval.orderSummary.settlementId===visibleApproval.id ? <SettlementOrderSummary detail={visibleApproval.orderSummary}/> : null}
+
+      {visibleApproval ? <RecordedFinancialInspection key={`${canonicalVendorId}:${vendorGeneration}:${visibleApproval.id}`} approval={visibleApproval}/> : null}
 
       {canonicalContextReady ? <div className="settlement-review-queue" aria-label="Settlement history navigation">
         <span>Page {history.page}</span>

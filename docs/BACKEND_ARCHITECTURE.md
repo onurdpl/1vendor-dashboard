@@ -628,6 +628,9 @@ Frontend will never call Shopify directly or hold Shopify credentials.
   - surfaces events missing replayable payload content
   - provides a `suggestedAction` per item rather than attempting silent recovery
   - recommends recovery for stuck `RECEIVED` events with payload, recover/replay review for `FAILED` events with payload, manual investigation for missing payload, and no action for processed/duplicate-safe outcomes
+- R04I2A successful-repair detection evaluates the complete existing exact-Order/completed-after-event candidate set instead of selecting 20 jobs before payload filtering. Direct retrieval preserves existing fields, completedAt ordering, parser and lifecycle ownership. Its materialization cost grows with applicable candidate history and remains a production workload verification obligation. No transaction, lock, isolation, GET trigger, metadata/freshness policy or notification rule changes. R04I2B concurrency/partial-update findings, R04I3 history completeness and R04I4 payload security remain separate and unresolved.
+- R04I2B guards each processing-review decision independently. The signal-row comparison includes meaningful status/metadata/identity/timestamp fields and does not use updatedAt as a sole version. The same mutation statement verifies observed webhook fields and linked Order identity; classified Order/allocation/SALE membership is compared when a successful classification observation exists. A caught classification read failure remains the existing AMBIGUOUS_QUERY_FAILED observation, not an invented verified graph. Resolution and no-op branches are also checked. The exact complete successful-repair predicate is represented without a candidate cap and retains existing JSON dryRun behavior and unspecified equal-time priority. SQL NULL and JSON null metadata are equivalent only where the existing reader treats both as absent metadata.
+- A conflicting conditional write or verification fails through the existing error channel; no stale item is appended. Atomic insertion cannot overwrite the winning triggeredAt/firstDetectedAt pair. Independent signals remain independently committed. New cross-record evidence after a statement snapshot can still require a later fresh evaluation. Ordinary implicit database write locking remains; no explicit event/job/advisory locks, new transaction owner/isolation or retries are added. No generic lifecycle, financial writer, R04C predicate or frontend production behavior changes.
 - The supervised `PROCESSING` review path adds no scheduler, timer, worker, schema field, or migration. Operators reuse Order State Inspector and the existing canonical Current-State Repair workflow: dry-run first, then explicit confirmed execution only for a supported, non-skipped, non-blocked plan.
 - Missed-order suppression and Current-State Repair intake blocking derive from actionable `WebhookEvent` availability/lease/attempt state, never `OperationalJob` alone. With the executor disabled, enrolled work remains visible instead of being presented as actively consumed.
 - Fenced orders/create ingestion and Current-State Repair serialize on the same source-Shopify-order PostgreSQL advisory transaction lock. Repair execute rechecks intake and local assumptions after acquiring that lock; later retained-payload ingestion remains `missing_order_only`.
@@ -1334,3 +1337,54 @@ filter scan returned 2 rows with 14 base statements plus 1 final-page
 enrichment statement. These are fixture measurements, not production latency
 or query counts. Older clients ignore the additive field; a newer client
 against an older backend must keep omitted evidence unevaluated.
+
+
+## Owner-approved automatic Approval recovery policy and read-only history
+
+Owner approval was recorded in C5C1_ADMIN_RECOVERY_HISTORY on 2026-12-08, following the retained policy recommendation. Retain the existing numeric mechanism:3 allocated slots per attempt (initial+2 immediate supported-error retries),no deliberate immediate delay,at most2 deferred rounds,9 shared allocated slots for the applicable technical/interruption chain,60/120-second technical eligibility delays,stable0–10-second jitter,and five-minute sequential polling with no immediate startup run. Keep the historical wire ID `C5C1_3_EXPERIMENT_V1`; approval does not rewrite persisted policy evidence.
+
+The60-minute age check applies only to confirmed technical-exhaustion claims,anchored to the logical root completedAt. Managed interruption continuation has no separate elapsed-age grant or expiry:exact outcome reconciliation,retirement,separate continuation authority,current eligibility and shared allocation remain required. Unrelated hold-only recovery retains its existing semantics.
+
+The existing Admin attempt/event endpoints now expose an allowlisted read-only recovery projection. Header financial state,attempt outcome,validated lineage and eligibility-for-consideration are separate. Retirement is not replay permission. Authorization events are not proof of actual execution;observed execution count is unavailable unless independently durable evidence establishes it. Generic historical failures do not prove an original SQLSTATE,permanent cause or network origin.
+
+Review reads use a Repeatable Read,READ ONLY transaction,batched bounded evidence retrieval,and no reconciliation/retirement/worker calls. Truncation yields INCOMPLETE rather than a definitive chain. No mutation action or endpoint was added.
+
+Deployment remains disabled by default using the existing scheduler flag. Initially enable one verified process only after connection sizing/adoption review;retain ownership capacity2/process and main Prisma pool maximum21. The independent replacement bridge uses the main pool,not another pool. Budget for all processes/replicas,rolling overlap,other clients and administrative headroom. No production activation is implied. [Final architecture decision D](FINANCE_HOTFIX_ARCHITECTURE_DECISION_D_DRAFT.md) records defined-scope recovery closure and controlled publication conditions; existing lifecycle/P05 obligations remain open.
+
+### Checkpoint regression portability
+
+Checkpoint CI uses the validated Node24.14.1. Recovery history regressions use checked-in synthetic fixtures instead of historical workstation paths; details and disposable identity requirements are in `src/test/fixtures/README.md`. Superseded local experiment sources remain in stable publication evidence rather than the checkpoint. This changes test portability only;financial/recovery source and approved parameters remain unchanged.
+
+
+## 01B3.2.1 financial writer transaction ownership
+
+Financial publishers use existing economic Vendor FOR UPDATE plus physical row-version fencing. Existing order advisory ownership must be acquired first where the operational actionability/cancellation contract uses it. Multi-Vendor order ingestion/repair pre-coordinates its complete affected owner set before allocation/ledger/FK writes and before inherited refund/Return/cancellation helpers. Economic transfer protects both source and destination and revalidates current ownership. No network operation is moved under these locks.
+
+Integrity-alert write APIs default to the application root, which opens one transaction. Supplied clients are existing caller-owned transaction clients; entry wrappers call internal implementations directly and do not infer ownership from method presence. The installed interactive Prisma client can expose `$transaction`; presence does not authorize nested independent ownership. Read-only diagnostics remain distinct from financial mutation grants. Current helper contracts and exact finalized-debt continuation are documented in the existing R1 compatibility design. No target monetary activation or new transaction isolation is selected.
+
+
+### 01B3.3 inactive Settlement monetary owner
+
+Internal `createSettlementMonetaryDraft` reuses current calculator and RC Vendor/source ownership; canonical S Approval finalizes application/header/automatic success atomically. No route, scheduler or production setting activates it. Helpers in `settlement-monetary-application.service.ts` require caller-owned Vendor fence before exact source locks and current reads; they open no transaction/retry. Existing order ownership and fresh Replacement bridge remain. Historical preparation fails closed for live target Vendors until compatible payment integration. Schema/migration and lifecycle: `FINANCE_SETTLEMENT_MODEL.md`.
+
+
+### 01B3.4 contract compatibility
+
+`settlement-financial-contract.service.ts` resolves exact durable Settlement contract identity without timestamp heuristics or historical rewrite. Target lifecycle helpers use it in their existing Vendor-owned transaction. Existing payout transition validation rejects target monetary membership before legacy sums can be executed. This is a selected-authority exclusion, not another Vendor-wide block; the existing new-preparation fence remains. No nested writer, schema, isolation, source-lock, Recovery or activation change. Historical/in-flight ownership and01B3.5 requirements are documented in FINANCE_SETTLEMENT_MODEL.md.
+
+
+### R04I3 Diagnostics history completeness
+
+History readers now separate complete record discovery from existing summary arrays. Financial events and general signals have exact Order-scoped read-only pages; repair operation filtering precedes its summary/page boundary. Order-webhook matching and Return visibility exhaust ordered candidate batches with the unchanged local matching functions. Inspector webhook reads share its existing Repeatable Read/read-only owner and exact resolved Order identity. Standalone matching readers use the same read-only snapshot pattern without writer locks or nested transaction ownership.
+
+A separate read-only reconciliation continuation reuses the established current-work projection with processing-review evaluation disabled. It preserves current-state filters, not an invented immutable attempt history. Its aggregation still materializes current matching queues before paging; larger production workload/retention/payload behavior remains a release obligation. Default global webhook pages use database pagination and complete counts; derived predicates scan exhaustive bounded batches. No execution authorization, financial writer, signal lifecycle or accepted concurrency helper changed.
+
+Actual PostgreSQL 16.15 and 18.3 acceptance used fresh task-owned loopback databases and verified schema snapshot bootstrap with all 141 migration identities; this was not sequential migration replay. Independent committed-state digests proved read-only preservation. Deterministic barriers proved coherent Inspector, standalone webhook and Return responses and fresh visibility afterward. Existing signal-only concurrency regressions are separately reconciled and are not classified as read-only history operations.
+
+### R04I6A: independent historical processing-review discovery
+
+The processing-review writer, evaluation predicates, successful-repair detection and conditional statement-snapshot mutation protocol remain unchanged. Historical discovery is implemented solely in Diagnostics readers/routes. Order history verifies the exact persisted signal/webhook identity and consistent canonical Order evidence without assigning financial or Vendor scope. An independent Admin-only processing-review history reader preserves access when an Order association cannot be verified. Missing/contradictory relationships remain unassigned; no historical metadata or ownership backfill is performed.
+
+The existing read-only Repeatable Read transaction owns all related history reads. No writer coordination locks, stronger writer isolation, automatic server retries or whole-evaluation transactions are introduced. Existing reconciliation/observability GET evaluation remains mutation-capable and separate; history GETs do not invoke it. Existing ACTIVE-default rule consumers, lifecycle transitions, notification rules and financial-review qualification are unchanged.
+
+Actual local PostgreSQL16.15/18.3 validation covers original failure reproduction, complete identity traversal through1000 records, exact/status-filtered access, conservative relationship exclusions, authenticated Admin/Vendor boundaries, read-only state preservation and deterministic snapshot publication. Existing lifecycle/concurrency, financial-review and webhook response-preservation regressions are retained with the external package. This is specific local correction evidence, not combined Diagnostics or production acceptance. The separate long-text layout finding and Logo/provider obligations remain open.

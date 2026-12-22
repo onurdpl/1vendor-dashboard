@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import type { AppEnv } from '../backend/src/config/env.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -32,7 +33,7 @@ describe.skipIf(!url)('public Support reply integrity on disposable PostgreSQL 1
         !(ciTarget || localTarget)) throw new Error('Unverified disposable database target.');
     process.env.NODE_ENV = 'test'; process.env.DATABASE_URL = url;
     const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js');
-    db = new PrismaClient({ datasources: { db: { url } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     const [identity] = await db.$queryRaw<Array<{ name: string; address: string; port: number; major: number;
       owner: string; databaseOwner: string; systemId: bigint; comment: string | null }>>`
       SELECT current_database() AS name, host(inet_server_addr()) AS address, inet_server_port() AS port,

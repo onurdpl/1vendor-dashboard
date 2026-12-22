@@ -1,3 +1,4 @@
+import { coordinateAllocationFinancialVendors } from '../finance/financial-vendor-coordination.service.js';
 import { observeCanonicalReturnClosures, persistReturnClosure } from '../returns/return-closure-evidence.js';
 import {
   OperationalSignalSeverity,
@@ -428,6 +429,37 @@ async function reconcileReturnRecordForLineItem(input: {
   };
 }
 
+async function coordinateCanonicalReturnVendors(
+  tx: Prisma.TransactionClient,
+  order: { id: string; lineItems: Array<{ id: string; sourceLineItemId: string | null; sku: string | null }> },
+  returns: CanonicalShopifyReturnSnapshot[],
+) {
+  const allocationIds: string[] = [];
+  const mappings: Array<{ lineId: string; sourceLineItemId: string | null; allocationId: string }> = [];
+  for (const record of returns) for (const line of record.returnLineItems) {
+    const matches = line.sourceLineItemId
+      ? order.lineItems.filter(item => item.sourceLineItemId === line.sourceLineItemId)
+      : order.lineItems.filter(item => Boolean(line.sku) && item.sku === line.sku);
+    if (matches.length !== 1) {
+      if (matches.length > 1 && line.sku) throw new Error(`Return SKU ${line.sku} matched multiple original order line items and could not be resolved safely.`);
+      throw new Error(`No original order mapping found for return line item ${line.returnLineItemGid}.`);
+    }
+    const matched = matches[0]!;
+    const ownership = await resolveAllocationForShopifyOrderLineItem({
+      shopifyOrderId: order.id, shopifyOrderLineItemId: matched.id,
+      sourceLineItemId: matched.sourceLineItemId ?? line.sourceLineItemId,
+    }, tx);
+    allocationIds.push(ownership.allocation.id);
+    mappings.push({lineId:matched.id,sourceLineItemId:matched.sourceLineItemId ?? line.sourceLineItemId,allocationId:ownership.allocation.id});
+  }
+  await coordinateAllocationFinancialVendors(tx, allocationIds);
+  for (const mapping of mappings) {
+    const current = await resolveAllocationForShopifyOrderLineItem({shopifyOrderId:order.id,
+      shopifyOrderLineItemId:mapping.lineId,sourceLineItemId:mapping.sourceLineItemId},tx);
+    if (current.allocation.id !== mapping.allocationId) throw new Error('Canonical return allocation changed before publication.');
+  }
+}
+
 export async function applyCanonicalReturnsInTransaction(input: {
   tx: Prisma.TransactionClient;
   shopifyOrder: {
@@ -442,6 +474,7 @@ export async function applyCanonicalReturnsInTransaction(input: {
   };
   canonicalReturns: CanonicalShopifyReturnSnapshot[];
 }) {
+  await coordinateCanonicalReturnVendors(input.tx, input.shopifyOrder, input.canonicalReturns);
   const records: ReconciledReturnRecord[] = [];
 
   for (const canonicalReturn of input.canonicalReturns) {
@@ -585,6 +618,7 @@ export function createCanonicalReturnReconciliationService(env: AppEnv) {
 
       try {
         const reconciledRecords = await prisma.$transaction(async (tx) => {
+          await coordinateCanonicalReturnVendors(tx, localOrder, [canonicalReturn]);
           const records: ReconciledReturnRecord[] = [];
           for (const lineItem of canonicalReturn.returnLineItems) {
             records.push(await reconcileReturnRecordForLineItem({

@@ -64,6 +64,8 @@ export type AdminWebhookDiagnosticsEvent = {
 export type AdminWebhookDiagnosticsResponse = {
   summary: AdminWebhookDiagnosticsSummary;
   events: AdminWebhookDiagnosticsEvent[];
+  coverage?: { matchingCount: number; returnedCount: number; offset: number; pageSize: number; hasMore: boolean };
+  topics?: string[];
 };
 
 export type AdminWebhookDiagnosticDetail = {
@@ -404,6 +406,19 @@ export type OrderStateInspectorDiagnostic = {
       updatedAt: string;
     }>;
     financeReviewRequired: boolean;
+    reviewEvaluation: 'COMPLETE';
+    reviewReasons: Array<{
+      id: string;
+      kind: 'SIGNAL' | 'CANCELLATION_CONFLICT' | 'UNVOIDED_SALE' | 'LEDGER_HOLD';
+      title: string;
+      description: string;
+      allocationId: string | null;
+      ledgerEntryId: string | null;
+      status?: string;
+      severity?: string;
+      sourceArea?: string;
+      suggestedAction?: string | null;
+    }>;
     events: Array<{
       id: string;
       vendorId: string;

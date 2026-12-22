@@ -1,3 +1,4 @@
+import {historyQuery,historyWindow,referenceMatch} from './finance-history-pagination.service.js';
 import { Prisma, VendorBalanceEventType } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import { calculateRefundOffsetAmounts } from './refund-offset.service.js';
@@ -299,9 +300,10 @@ export async function createVendorDebtOffsetForPayoutBatch(
 export async function getVendorDebtHistory(
   vendorId: string,
   inputCurrency: string | null | undefined = 'TRY',
+  readClient:Prisma.TransactionClient=prisma,complete=false,
 ): Promise<VendorDebtHistoryDto> {
   const currency = resolveSupportedCurrency(inputCurrency);
-  const events = await prisma.vendorBalanceEvent.findMany({
+  const events = await readClient.vendorBalanceEvent.findMany({
     where: {
       vendorId,
       currency,
@@ -315,6 +317,8 @@ export async function getVendorDebtHistory(
       },
     },
     include: {
+      settlementApproval:{select:{id:true,vendorId:true,currency:true}},
+      financialCorrectionAuthority:{select:{id:true,vendorId:true,currency:true}},
       vendor: {
         select: {
           id: true,
@@ -364,6 +368,7 @@ export async function getVendorDebtHistory(
       financeLedgerEntry: {
         select: {
           id: true,
+          vendorId:true,
           vendorAllocation: {
             select: {
               id: true,
@@ -392,6 +397,8 @@ export async function getVendorDebtHistory(
       payoutBatch: {
         select: {
           id: true,
+          vendorId:true,
+          currency:true,
           status: true,
           createdAt: true,
           updatedAt: true,
@@ -404,6 +411,7 @@ export async function getVendorDebtHistory(
     ],
   });
 
+  if(complete&&events.some(e=>e.financeLedgerEntry&&e.financeLedgerEntry.vendorId!==vendorId||e.payoutBatch&&(e.payoutBatch.vendorId!==vendorId||e.payoutBatch.currency!==currency)||e.settlementApproval&&(e.settlementApproval.vendorId!==vendorId||e.settlementApproval.currency!==currency)||e.financialCorrectionAuthority&&(e.financialCorrectionAuthority.vendorId!==vendorId||e.financialCorrectionAuthority.currency!==currency)))throw Error('DEBT_HISTORY_RELATED_OWNER_CONFLICT');
   let balanceMinor = 0;
   let totalDebtCreatedMinor = 0;
   let totalDebtOffsetMinor = 0;
@@ -532,6 +540,16 @@ export async function getVendorDebtHistory(
       remainingDebtMinor: outstandingDebtMinor,
       lastDebtActivityAt,
     },
-    events: rows.slice(0, 100),
+    events: complete?rows:rows.slice(0,100),
   };
 }
+
+export async function getDebtHistoryPage(scope:import('./finance.types.js').FinanceHistoryScope,input:unknown,view:'events'|'offsets'){
+ const protocol=historyQuery(view==='events'?'debt-events':'debt-offsets',input,scope);
+ return prisma.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;const data=await getVendorDebtHistory(scope.vendorId,'TRY',tx,true);const linked=await tx.vendorBalanceEvent.findMany({where:{id:{in:data.events.map(e=>e.id)}},select:{id:true,settlementApprovalId:true,financialCorrectionAuthorityId:true}});const refs=(e:typeof data.events[number])=>[e.id,e.sourceReference,e.orderNumber,e.shopifyOrderId,e.refundReference,e.refundRecordId,e.payoutBatchId,e.financeLedgerEntryId,linked.find(x=>x.id===e.id)?.settlementApprovalId,linked.find(x=>x.id===e.id)?.financialCorrectionAuthorityId];
+ const events=data.events.map(({offsetHistory,...e})=>e),offsets=data.events[0]?.offsetHistory??[],[clock]=await tx.$queryRaw<Array<{at:Date}>>`SELECT transaction_timestamp() AS at`;
+ if(view==='events'){const matching=events.filter(e=>referenceMatch(protocol.query.q,refs({...e,offsetHistory:[]})));const r=historyWindow(events,matching,protocol);return {scope:{vendorId:scope.vendorId,audience:scope.audience},asOf:clock.at.toISOString(),page:r.page,summary:data.summary,events:r.rows};}
+ const matching=offsets.filter(o=>referenceMatch(protocol.query.q,[o.id,o.payoutBatchId]));const r=historyWindow(offsets,matching,protocol);return {scope:{vendorId:scope.vendorId,audience:scope.audience},asOf:clock.at.toISOString(),page:r.page,summary:data.summary,offsets:r.rows};
+ },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+}
+export async function getDebtHistoryEvent(scope:import('./finance.types.js').FinanceHistoryScope,id:string){return prisma.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;const data=await getVendorDebtHistory(scope.vendorId,'TRY',tx,true),event=data.events.find(e=>e.id===id);if(!event)return null;const {offsetHistory,...detail}=event;return {scope:{vendorId:scope.vendorId,audience:scope.audience},summary:data.summary,event:detail};},{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});}

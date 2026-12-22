@@ -1,0 +1,876 @@
+{
+  "vendor": "r04d-original-16",
+  "records": 601,
+  "expected": [
+    {
+      "value": "2029-03-02",
+      "label": "Through Mar 2, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-03-01",
+      "label": "Through Mar 1, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-28",
+      "label": "Through Feb 28, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-27",
+      "label": "Through Feb 27, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-26",
+      "label": "Through Feb 26, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-25",
+      "label": "Through Feb 25, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-24",
+      "label": "Through Feb 24, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-23",
+      "label": "Through Feb 23, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-22",
+      "label": "Through Feb 22, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-21",
+      "label": "Through Feb 21, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-20",
+      "label": "Through Feb 20, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-19",
+      "label": "Through Feb 19, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-18",
+      "label": "Through Feb 18, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-17",
+      "label": "Through Feb 17, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-16",
+      "label": "Through Feb 16, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-15",
+      "label": "Through Feb 15, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-14",
+      "label": "Through Feb 14, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-13",
+      "label": "Through Feb 13, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-12",
+      "label": "Through Feb 12, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-11",
+      "label": "Through Feb 11, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-10",
+      "label": "Through Feb 10, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-09",
+      "label": "Through Feb 9, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-08",
+      "label": "Through Feb 8, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-07",
+      "label": "Through Feb 7, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-06",
+      "label": "Through Feb 6, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-05",
+      "label": "Through Feb 5, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-04",
+      "label": "Through Feb 4, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-03",
+      "label": "Through Feb 3, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-02",
+      "label": "Through Feb 2, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-01",
+      "label": "Through Feb 1, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-31",
+      "label": "Through Jan 31, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-30",
+      "label": "Through Jan 30, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-29",
+      "label": "Through Jan 29, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-28",
+      "label": "Through Jan 28, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-27",
+      "label": "Through Jan 27, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-26",
+      "label": "Through Jan 26, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-25",
+      "label": "Through Jan 25, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-24",
+      "label": "Through Jan 24, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-23",
+      "label": "Through Jan 23, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-22",
+      "label": "Through Jan 22, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-21",
+      "label": "Through Jan 21, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-20",
+      "label": "Through Jan 20, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-19",
+      "label": "Through Jan 19, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-18",
+      "label": "Through Jan 18, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-17",
+      "label": "Through Jan 17, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-16",
+      "label": "Through Jan 16, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-15",
+      "label": "Through Jan 15, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-14",
+      "label": "Through Jan 14, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-13",
+      "label": "Through Jan 13, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-12",
+      "label": "Through Jan 12, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-11",
+      "label": "Through Jan 11, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-10",
+      "label": "Through Jan 10, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-09",
+      "label": "Through Jan 9, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-08",
+      "label": "Through Jan 8, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-07",
+      "label": "Through Jan 7, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-06",
+      "label": "Through Jan 6, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-05",
+      "label": "Through Jan 5, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-04",
+      "label": "Through Jan 4, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-03",
+      "label": "Through Jan 3, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-02",
+      "label": "Through Jan 2, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-01",
+      "label": "Through Jan 1, 2029, 12:00 AM"
+    }
+  ],
+  "actual": [
+    {
+      "value": "2029-03-02",
+      "label": "Through Mar 2, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-03-01",
+      "label": "Through Mar 1, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-28",
+      "label": "Through Feb 28, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-27",
+      "label": "Through Feb 27, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-26",
+      "label": "Through Feb 26, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-25",
+      "label": "Through Feb 25, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-24",
+      "label": "Through Feb 24, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-23",
+      "label": "Through Feb 23, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-22",
+      "label": "Through Feb 22, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-21",
+      "label": "Through Feb 21, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-20",
+      "label": "Through Feb 20, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-19",
+      "label": "Through Feb 19, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-18",
+      "label": "Through Feb 18, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-17",
+      "label": "Through Feb 17, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-16",
+      "label": "Through Feb 16, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-15",
+      "label": "Through Feb 15, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-14",
+      "label": "Through Feb 14, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-13",
+      "label": "Through Feb 13, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-12",
+      "label": "Through Feb 12, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-11",
+      "label": "Through Feb 11, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-10",
+      "label": "Through Feb 10, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-09",
+      "label": "Through Feb 9, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-08",
+      "label": "Through Feb 8, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-07",
+      "label": "Through Feb 7, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-06",
+      "label": "Through Feb 6, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-05",
+      "label": "Through Feb 5, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-04",
+      "label": "Through Feb 4, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-03",
+      "label": "Through Feb 3, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-02",
+      "label": "Through Feb 2, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-02-01",
+      "label": "Through Feb 1, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-31",
+      "label": "Through Jan 31, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-30",
+      "label": "Through Jan 30, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-29",
+      "label": "Through Jan 29, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-28",
+      "label": "Through Jan 28, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-27",
+      "label": "Through Jan 27, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-26",
+      "label": "Through Jan 26, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-25",
+      "label": "Through Jan 25, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-24",
+      "label": "Through Jan 24, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-23",
+      "label": "Through Jan 23, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-22",
+      "label": "Through Jan 22, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-21",
+      "label": "Through Jan 21, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-20",
+      "label": "Through Jan 20, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-19",
+      "label": "Through Jan 19, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-18",
+      "label": "Through Jan 18, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-17",
+      "label": "Through Jan 17, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-16",
+      "label": "Through Jan 16, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-15",
+      "label": "Through Jan 15, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-14",
+      "label": "Through Jan 14, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-13",
+      "label": "Through Jan 13, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-12",
+      "label": "Through Jan 12, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-11",
+      "label": "Through Jan 11, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-10",
+      "label": "Through Jan 10, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-09",
+      "label": "Through Jan 9, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-08",
+      "label": "Through Jan 8, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-07",
+      "label": "Through Jan 7, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-06",
+      "label": "Through Jan 6, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-05",
+      "label": "Through Jan 5, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-04",
+      "label": "Through Jan 4, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-03",
+      "label": "Through Jan 3, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-02",
+      "label": "Through Jan 2, 2029, 12:00 AM"
+    },
+    {
+      "value": "2029-01-01",
+      "label": "Through Jan 1, 2029, 12:00 AM"
+    }
+  ],
+  "trace": [
+    {
+      "request": {
+        "limit": 7
+      },
+      "response": {
+        "ok": true,
+        "writesPerformed": false,
+        "vendorId": "r04d-original-16",
+        "periods": [
+          {
+            "value": "2029-03-02",
+            "label": "Through Mar 2, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-03-01",
+            "label": "Through Mar 1, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-28",
+            "label": "Through Feb 28, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-27",
+            "label": "Through Feb 27, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-26",
+            "label": "Through Feb 26, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-25",
+            "label": "Through Feb 25, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-24",
+            "label": "Through Feb 24, 2029, 12:00 AM"
+          }
+        ],
+        "hasMore": true,
+        "nextCursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAxOjE4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDU0OSJ9"
+      }
+    },
+    {
+      "request": {
+        "limit": 7,
+        "cursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAxOjE4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDU0OSJ9"
+      },
+      "response": {
+        "ok": true,
+        "writesPerformed": false,
+        "vendorId": "r04d-original-16",
+        "periods": [
+          {
+            "value": "2029-02-23",
+            "label": "Through Feb 23, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-22",
+            "label": "Through Feb 22, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-21",
+            "label": "Through Feb 21, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-20",
+            "label": "Through Feb 20, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-19",
+            "label": "Through Feb 19, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-18",
+            "label": "Through Feb 18, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-17",
+            "label": "Through Feb 17, 2029, 12:00 AM"
+          }
+        ],
+        "hasMore": true,
+        "nextCursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAxOjA4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDQ3OSJ9"
+      }
+    },
+    {
+      "request": {
+        "limit": 7,
+        "cursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAxOjA4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDQ3OSJ9"
+      },
+      "response": {
+        "ok": true,
+        "writesPerformed": false,
+        "vendorId": "r04d-original-16",
+        "periods": [
+          {
+            "value": "2029-02-16",
+            "label": "Through Feb 16, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-15",
+            "label": "Through Feb 15, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-14",
+            "label": "Through Feb 14, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-13",
+            "label": "Through Feb 13, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-12",
+            "label": "Through Feb 12, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-11",
+            "label": "Through Feb 11, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-10",
+            "label": "Through Feb 10, 2029, 12:00 AM"
+          }
+        ],
+        "hasMore": true,
+        "nextCursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAwOjU4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDQwOSJ9"
+      }
+    },
+    {
+      "request": {
+        "limit": 7,
+        "cursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAwOjU4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDQwOSJ9"
+      },
+      "response": {
+        "ok": true,
+        "writesPerformed": false,
+        "vendorId": "r04d-original-16",
+        "periods": [
+          {
+            "value": "2029-02-09",
+            "label": "Through Feb 9, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-08",
+            "label": "Through Feb 8, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-07",
+            "label": "Through Feb 7, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-06",
+            "label": "Through Feb 6, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-05",
+            "label": "Through Feb 5, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-04",
+            "label": "Through Feb 4, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-03",
+            "label": "Through Feb 3, 2029, 12:00 AM"
+          }
+        ],
+        "hasMore": true,
+        "nextCursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAwOjQ4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDMzOSJ9"
+      }
+    },
+    {
+      "request": {
+        "limit": 7,
+        "cursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAwOjQ4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDMzOSJ9"
+      },
+      "response": {
+        "ok": true,
+        "writesPerformed": false,
+        "vendorId": "r04d-original-16",
+        "periods": [
+          {
+            "value": "2029-02-02",
+            "label": "Through Feb 2, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-02-01",
+            "label": "Through Feb 1, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-31",
+            "label": "Through Jan 31, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-30",
+            "label": "Through Jan 30, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-29",
+            "label": "Through Jan 29, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-28",
+            "label": "Through Jan 28, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-27",
+            "label": "Through Jan 27, 2029, 12:00 AM"
+          }
+        ],
+        "hasMore": true,
+        "nextCursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAwOjM4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDI2OSJ9"
+      }
+    },
+    {
+      "request": {
+        "limit": 7,
+        "cursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAwOjM4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDI2OSJ9"
+      },
+      "response": {
+        "ok": true,
+        "writesPerformed": false,
+        "vendorId": "r04d-original-16",
+        "periods": [
+          {
+            "value": "2029-01-26",
+            "label": "Through Jan 26, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-25",
+            "label": "Through Jan 25, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-24",
+            "label": "Through Jan 24, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-23",
+            "label": "Through Jan 23, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-22",
+            "label": "Through Jan 22, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-21",
+            "label": "Through Jan 21, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-20",
+            "label": "Through Jan 20, 2029, 12:00 AM"
+          }
+        ],
+        "hasMore": true,
+        "nextCursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAwOjI4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDE5OSJ9"
+      }
+    },
+    {
+      "request": {
+        "limit": 7,
+        "cursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAwOjI4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDE5OSJ9"
+      },
+      "response": {
+        "ok": true,
+        "writesPerformed": false,
+        "vendorId": "r04d-original-16",
+        "periods": [
+          {
+            "value": "2029-01-19",
+            "label": "Through Jan 19, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-18",
+            "label": "Through Jan 18, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-17",
+            "label": "Through Jan 17, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-16",
+            "label": "Through Jan 16, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-15",
+            "label": "Through Jan 15, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-14",
+            "label": "Through Jan 14, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-13",
+            "label": "Through Jan 13, 2029, 12:00 AM"
+          }
+        ],
+        "hasMore": true,
+        "nextCursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAwOjE4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDEyOSJ9"
+      }
+    },
+    {
+      "request": {
+        "limit": 7,
+        "cursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAwOjE4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDEyOSJ9"
+      },
+      "response": {
+        "ok": true,
+        "writesPerformed": false,
+        "vendorId": "r04d-original-16",
+        "periods": [
+          {
+            "value": "2029-01-12",
+            "label": "Through Jan 12, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-11",
+            "label": "Through Jan 11, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-10",
+            "label": "Through Jan 10, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-09",
+            "label": "Through Jan 9, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-08",
+            "label": "Through Jan 8, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-07",
+            "label": "Through Jan 7, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-06",
+            "label": "Through Jan 6, 2029, 12:00 AM"
+          }
+        ],
+        "hasMore": true,
+        "nextCursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAwOjA4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDA1OSJ9"
+      }
+    },
+    {
+      "request": {
+        "limit": 7,
+        "cursor": "eyJ2IjoxLCJraW5kIjoicGVyaW9kcyIsInZlbmRvcklkIjoicjA0ZC1vcmlnaW5hbC0xNiIsImxpbWl0Ijo3LCJjcmVhdGVkQXQiOiIyMDMwLTAxLTAxVDAwOjAwOjA4LjAwMFoiLCJpZCI6InIwNGQtb3JpZ2luYWwtMTYtMDA1OSJ9"
+      },
+      "response": {
+        "ok": true,
+        "writesPerformed": false,
+        "vendorId": "r04d-original-16",
+        "periods": [
+          {
+            "value": "2029-01-05",
+            "label": "Through Jan 5, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-04",
+            "label": "Through Jan 4, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-03",
+            "label": "Through Jan 3, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-02",
+            "label": "Through Jan 2, 2029, 12:00 AM"
+          },
+          {
+            "value": "2029-01-01",
+            "label": "Through Jan 1, 2029, 12:00 AM"
+          }
+        ],
+        "hasMore": false,
+        "nextCursor": null
+      }
+    }
+  ]
+}

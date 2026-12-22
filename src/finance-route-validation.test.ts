@@ -239,6 +239,10 @@ vi.mock('../backend/src/modules/vendor-access/vendor-access.middleware.js', () =
   requireVendorAccess: vi.fn(),
 }));
 
+const scopeReview = vi.hoisted(() => ({list:vi.fn(), detail:vi.fn(), acknowledge:vi.fn(), resolve:vi.fn(), reopen:vi.fn(), sync:vi.fn()}));
+vi.mock('../backend/src/modules/finance/admin-refund-review-projection.service.js',()=>({listAdminRefundReviews:scopeReview.list}));
+vi.mock('../backend/src/modules/finance/admin-legacy-refund-review.service.js',()=>({getAdminLegacyRefundReviewDetail:scopeReview.detail,acknowledgeAdminLegacyRefundReview:scopeReview.acknowledge,resolveAdminLegacyRefundReview:scopeReview.resolve,reopenAdminLegacyRefundReview:scopeReview.reopen,syncLegacyRefundFinanceReviews:scopeReview.sync,AdminLegacyRefundReviewError:class extends Error{statusCode=400;}}));
+
 type PutHandler = (
   request: {
     authUser?: { role?: string };
@@ -2252,5 +2256,41 @@ describe('finance route validation', () => {
       active: true,
       source: 'configured',
     });
+  });
+});
+
+describe('Correction05 explicit review scope and exact legacy Admin contracts',()=>{
+  async function appWithRealAuthentication(){
+    const {default:Fastify}=await import('../backend/node_modules/fastify/fastify.js');
+    const actual=await vi.importActual<typeof import('../backend/src/modules/auth/auth.middleware.js')>('../backend/src/modules/auth/auth.middleware.js');
+    const {createAuthMiddleware}=await import('../backend/src/modules/auth/auth.middleware.js');
+    const {createAuthService}=await import('../backend/src/modules/auth/auth.service.js');
+    const service={inspectToken:vi.fn(async(token:string)=>({jwtVerifySuccess:token!=='invalid',userLookupSuccess:token!=='invalid',authFailureStage:token==='invalid'?'jwt_verify_failed':null,authFailureReason:token==='invalid'?'invalid_token':undefined,user:token==='invalid'?null:{id:token==='vendor'?'verified-vendor-actor':'verified-admin-actor',email:'synthetic@example.test',name:'Synthetic',role:token==='vendor'?'vendor':'admin',status:'active'}})),verifyCsrfToken:vi.fn((_token:string,csrf:string)=>csrf==='synthetic-csrf')};
+    vi.mocked(createAuthService).mockReturnValueOnce(service as unknown as ReturnType<typeof createAuthService>);
+    vi.mocked(createAuthMiddleware).mockImplementationOnce(auth=>actual.createAuthMiddleware(auth,{exposeAuthDiagnostics:false}));
+    const app=Fastify();registerFinanceRoutes(app,{} as never);return app;
+  }
+  beforeEach(()=>{scopeReview.list.mockReset();scopeReview.detail.mockReset();scopeReview.acknowledge.mockReset();scopeReview.resolve.mockReset();scopeReview.reopen.mockReset();scopeReview.list.mockResolvedValue({ok:true,writesPerformed:false,terminalReviews:{items:[],count:0,limit:25,offset:0,error:null},legacyCandidates:{items:[],count:0,limit:1,offset:0,error:null}});scopeReview.detail.mockResolvedValue({id:'exact-review',observedVendorId:null});scopeReview.acknowledge.mockResolvedValue({id:'exact-review',observedVendorId:null,status:'ACKNOWLEDGED'});scopeReview.resolve.mockResolvedValue({id:'exact-review',observedVendorId:null,status:'RESOLVED'});scopeReview.reopen.mockResolvedValue({id:'exact-review',observedVendorId:null,status:'ACTIVE'});});
+  it('accepts supported limit1 and independent branch offsets/count contracts without incidental Vendor header',async()=>{
+    const app=await appWithRealAuthentication();try{
+      const res=await app.inject({url:'/admin/finance/refund-reviews?vendorId=vendor-a&terminalLimit=25&terminalOffset=50&legacyLimit=1&legacyOffset=7',headers:{authorization:'Bearer admin'}});expect(res.statusCode).toBe(200);expect(scopeReview.list).toHaveBeenLastCalledWith(expect.objectContaining({vendorId:'vendor-a',terminal:{limit:25,offset:50},legacy:{limit:1,offset:7}}));
+      await app.inject({url:'/admin/finance/refund-reviews?terminalLimit=1&legacyLimit=25&legacyOffset=50',headers:{authorization:'Bearer admin','x-vendor-id':'incidental-b'}});expect(scopeReview.list).toHaveBeenLastCalledWith(expect.objectContaining({vendorId:null,terminal:{limit:1,offset:0},legacy:{limit:25,offset:50}}));
+      await app.inject({url:'/admin/finance/refund-reviews?vendorId=vendor-a&terminalLimit=0&terminalOffset=-2&legacyLimit=999',headers:{authorization:'Bearer admin','x-vendor-id':'incidental-b'}});expect(scopeReview.list).toHaveBeenLastCalledWith(expect.objectContaining({vendorId:'vendor-a',terminal:{limit:1,offset:0},legacy:{limit:250,offset:0}}));
+    }finally{await app.close();}
+  });
+  it.each(['','invalid','vendor'])('does not bypass authentication/Admin authorization without Vendor header (%s)',async token=>{
+    const app=await appWithRealAuthentication();try{const headers=token?{authorization:'Bearer '+token}:{};
+      for(const path of ['/admin/finance/refund-reviews','/admin/finance/legacy-refund-reviews/exact-review']){const res=await app.inject({url:path,headers});expect(res.statusCode).toBe(token==='vendor'?403:401);}
+      const res=await app.inject({url:'/admin/finance/legacy-refund-reviews/exact-review/acknowledge',method:'POST',headers,payload:{expectedStatus:'ACTIVE',expectedUpdatedAt:'2026-07-04T00:00:00Z',expectedOccurrenceCount:1}});expect(res.statusCode).toBe(token==='vendor'?403:401);expect(scopeReview.list).not.toHaveBeenCalled();expect(scopeReview.detail).not.toHaveBeenCalled();expect(scopeReview.acknowledge).not.toHaveBeenCalled();
+    }finally{await app.close();}
+  });
+  it('preserves exact legacy identity, server actor, freshness and cookie CSRF without selected Vendor header',async()=>{
+    const app=await appWithRealAuthentication();try{
+      const get=await app.inject({url:'/admin/finance/legacy-refund-reviews/exact-review',headers:{cookie:'sporgym_session=admin'}});expect(get.statusCode).toBe(200);expect(scopeReview.detail).toHaveBeenCalledExactlyOnceWith('exact-review');
+      const freshness={expectedStatus:'ACTIVE',expectedUpdatedAt:'2026-07-04T00:00:00Z',expectedOccurrenceCount:1,note:'Existing note'};
+      const rejected=await app.inject({url:'/admin/finance/legacy-refund-reviews/exact-review/acknowledge',method:'POST',headers:{cookie:'sporgym_session=admin'},payload:freshness});expect(rejected.statusCode).toBe(403);expect(scopeReview.acknowledge).not.toHaveBeenCalled();
+      for(const action of ['acknowledge','resolve','reopen']){const res=await app.inject({url:'/admin/finance/legacy-refund-reviews/exact-review/'+action,method:'POST',headers:{cookie:'sporgym_session=admin','x-csrf-token':'synthetic-csrf'},payload:{...freshness,expectedStatus:action==='resolve'?'ACKNOWLEDGED':action==='reopen'?'RESOLVED':'ACTIVE',...(action==='resolve'?{resolutionOutcome:'INSUFFICIENT_EVIDENCE'}:{}),actorUserId:'untrusted-body-actor'}});expect(res.statusCode).toBe(200);}
+      expect(scopeReview.acknowledge).toHaveBeenCalledWith(expect.objectContaining({reviewId:'exact-review',actorUserId:'verified-admin-actor',note:'Existing note',freshness:expect.objectContaining({expectedStatus:'ACTIVE',expectedOccurrenceCount:1})}));expect(scopeReview.resolve).toHaveBeenCalledWith(expect.objectContaining({reviewId:'exact-review',actorUserId:'verified-admin-actor',resolutionOutcome:'INSUFFICIENT_EVIDENCE'}));expect(scopeReview.reopen).toHaveBeenCalledWith(expect.objectContaining({reviewId:'exact-review',actorUserId:'verified-admin-actor'}));
+    }finally{await app.close();}
   });
 });

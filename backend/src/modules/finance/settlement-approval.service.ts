@@ -1,3 +1,8 @@
+import {copyDraftSaleQuantities} from './sale-quantity-evidence.service.js';
+import { assertHistoricalMonetaryPreparation, reserveSettlementMonetaryApplications, validateSettlementMonetaryApplications, finalizeSettlementMonetaryApplications, releaseSettlementMonetaryApplications, readMonetaryCalculation } from './settlement-monetary-application.service.js';
+import { coordinateFinancialVendor } from './financial-vendor-coordination.service.js';
+import {assertPresentServerOwner,rejectStaleExecutionOwner,assertCanonicalManagedOwner} from './settlement-execution-ownership.js';
+import { observePostgresOperation, observeReplacementBridge } from '../../db/postgres-operation.js';
 import { matchesSettlementSearch, settlementSummaryPeriodLabel } from './settlement-search-presentation.js';
 import {
   Prisma,
@@ -42,6 +47,7 @@ import { activeFinanceLedgerWhere, isLedgerVoided } from './active-ledger-policy
 import { findBlockingFinanceIntegrityAlerts } from './finance-integrity-alert.service.js';
 import { createSettlementRefundAdjustmentForRefundLedger } from './settlement-refund-adjustment.service.js';
 import { reconcilePayoutOffsetAuthorityInTransaction } from './payout-offset-authority-diagnostics.service.js';
+import { lockAvailableRefundAdjustmentAuthority, assertRefundAdjustmentAuthorityConserved } from './refund-adjustment-authority.service.js';
 import { verifyReplacementLateRefundBridges } from './settlement-replacement-late-refund.service.js';
 import {
   CANCEL_REFUND_REVIEW_HOLD_REASON,
@@ -314,6 +320,7 @@ export type SettlementApprovalPreviewDto = {
 export type SettlementApprovalDto = {
   ok: true;
   writesPerformed: boolean;
+  orderSummary?: import('./finance.types.js').SettlementOrderDetail | null;
   id: string;
   createdAt: string;
   vendorId: string;
@@ -2041,15 +2048,9 @@ function filterRowsByCandidateSelection(rows: SettlementApprovalLedgerRow[], inp
   };
 }
 
-async function buildApprovalPreview(
-  input: SettlementApprovalInput,
-  tx: SettlementApprovalTransaction = prisma,
-): Promise<SettlementApprovalPreviewDto> {
-  if (!input.vendorId) {
-    throw new Error('vendorId is required.');
-  }
-
-  const rows = await tx.financeLedgerEntry.findMany({
+/** Shared candidate query only; caller owns the snapshot. No locks, writes or provider calls. */
+async function readApprovalCandidateRows(input: SettlementApprovalInput, tx: SettlementApprovalTransaction) {
+  return await tx.financeLedgerEntry.findMany({
     where: {
       vendorId: input.vendorId,
       ...activeFinanceLedgerWhere,
@@ -2060,6 +2061,8 @@ async function buildApprovalPreview(
     },
     select: {
       id: true,
+      voidedAt: true,
+      supersededByLedgerId: true,
       vendorId: true,
       entryType: true,
       amount: true,
@@ -2207,6 +2210,53 @@ async function buildApprovalPreview(
       createdAt: 'asc',
     },
   });
+
+}
+
+/** Read-only estimate composition. Missing frozen authority is explicitly unknown;
+ * neither current profile defaults nor bank readiness establish a financial fact.
+ * Selection and money reuse the canonical validators/calculator above.
+ */
+export async function readSettlementPipelineInTransaction(tx: Prisma.TransactionClient, vendorId: string, asOfDate: Date) {
+  const rows = await readApprovalCandidateRows({vendorId, asOfDate}, tx);
+  const result: Array<{ledgerId:string;vendorId:string;currency:'TRY';position:'PENDING_MATURITY'|'ELIGIBLE_UNAPPROVED'|'UNKNOWN';netMinor:number|null;reason:string|null}> = [];
+  for (const row of rows) {
+    if (rowHasActiveApproval(row) || normalizeStatus(row.payoutStatus)==='paid') continue;
+    if (row.supersededByLedgerId) {
+      result.push({ledgerId:row.id,vendorId,currency:'TRY',position:'UNKNOWN',netMinor:null,reason:'CONTRADICTORY_SUPERSESSION'}); continue;
+    }
+    if (row.commissionPercentSnapshot==null || row.commissionVatPercentSnapshot==null ||
+        (normalizeType(row.entryType)==='sale' && (row.settlementDelayDaysSnapshot==null || row.deductShippingEnabledSnapshot==null ||
+          (row.deductShippingEnabledSnapshot && (row.shippingModeSnapshot==null ||
+            (row.shippingModeSnapshot==='FIXED' && row.fixedShippingFeeSnapshot==null) ||
+            (row.shippingModeSnapshot==='EXTERNAL_PROVIDER' && (row.shippingCostSnapshot==null || row.shippingVatAmountSnapshot==null))))))) {
+      result.push({ledgerId:row.id,vendorId,currency:'TRY',position:'UNKNOWN',netMinor:null,reason:'FROZEN_AUTHORITY_MISSING'}); continue;
+    }
+    const delay=evaluateSaleSettlementDelay(row,asOfDate);
+    const pending=normalizeType(row.entryType)==='sale' && delay.blockerReason===SETTLEMENT_DELAY_PENDING_REASON;
+    const eligibilityTime=pending ? delay.eligibleAt : asOfDate;
+    if (!rowIsEligible(row,undefined,eligibilityTime)) {
+      if(delay.blockerReason===MISSING_DELIVERY_DATE_REASON)
+        result.push({ledgerId:row.id,vendorId,currency:'TRY',position:'UNKNOWN',netMinor:null,reason:'DELIVERY_AUTHORITY_MISSING'});
+      continue;
+    }
+    if((await getBlockingIntegrityAlertsForRow(tx,row)).length) continue;
+    const line=buildLine(row,eligibilityTime);
+    result.push({ledgerId:row.id,vendorId,currency:'TRY',position:pending?'PENDING_MATURITY':'ELIGIBLE_UNAPPROVED',netMinor:line.payableImpactMinor,reason:null});
+  }
+  return result;
+}
+
+async function buildApprovalPreview(
+  input: SettlementApprovalInput,
+  tx: SettlementApprovalTransaction = prisma,
+  targetCutoff?: Date,
+): Promise<SettlementApprovalPreviewDto> {
+  if (!input.vendorId) {
+    throw new Error('vendorId is required.');
+  }
+
+  const rows = await readApprovalCandidateRows(input, tx);
   const requestedOrders = normalizeSelectionValues([
     ...(input.selectedOrderIds ?? []),
     ...(input.selectedShopifyOrderIds ?? []),
@@ -2407,10 +2457,15 @@ async function buildApprovalPreview(
   const lines = unapprovedRows.map((row) => buildLine(row, input.asOfDate));
   const finalLineIds = new Set(lines.map((line) => line.financeLedgerEntryId));
   // Explicit order/allocation/date scopes must not silently pull in an unrelated credit.
-  const correctionCredits = candidateSelection.candidateScope === 'vendor_wide'
-    ? await getAvailableFinancialCorrectionCredits(tx, input.vendorId)
+  const correctionCredits = (candidateSelection.candidateScope === 'vendor_wide' ||
+    (!!targetCutoff && candidateSelection.candidateScope === 'date_range'))
+    ? (await getAvailableFinancialCorrectionCredits(tx, input.vendorId)).filter(c => !targetCutoff || c.authority.appliedAt <= targetCutoff)
     : [];
-  const correctionDeductions = await getAvailableFinancialCorrectionDeductions(tx, input.vendorId);
+  if(targetCutoff && ['selected_orders','selected_allocations'].includes(candidateSelection.candidateScope) &&
+      (await getAvailableFinancialCorrectionDeductions(tx,input.vendorId)).length) {
+    throw new Error('A pending Financial Correction deduction requires a vendor-wide settlement draft.');
+  }
+  const correctionDeductions = targetCutoff ? [] : await getAvailableFinancialCorrectionDeductions(tx, input.vendorId);
   if (candidateSelection.candidateScope !== 'vendor_wide' && correctionDeductions.length > 0) {
     throw new Error('A pending Financial Correction deduction requires a vendor-wide settlement draft.');
   }
@@ -2629,8 +2684,30 @@ async function createDraftApprovalWithOrigin(
 ): Promise<SettlementApprovalDto> {
   assertScheduledDraftMetadata(input);
   return prisma.$transaction((tx) => createDraftApprovalInTransaction(input, tx, undefined, origin), {
-    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
   });
+}
+
+/** Inactive target contract. Not routed or scheduled. Reuses current calculator,
+ * financial eligibility and canonical Approval; no caller-supplied amounts. */
+export async function createSettlementMonetaryDraft(input: SettlementApprovalInput) {
+  assertScheduledDraftMetadata(input);
+  return prisma.$transaction(async tx => {
+    await coordinateFinancialVendor(tx,input.vendorId);
+    const selectionTimestamp = new Date();
+    const cutoff = input.periodEnd ?? selectionTimestamp;
+    if(!Number.isFinite(cutoff.getTime())) throw new Error('SETTLEMENT_MONETARY_CUTOFF_INVALID');
+    const origin = input.scheduledPeriodEnd ? 'SCHEDULED' : input.periodEnd ? 'MANUAL_EXPLICIT' : 'MANUAL_CAPTURED';
+    if(input.scheduledPeriodEnd && input.scheduledPeriodEnd.getTime()!==cutoff.getTime()) throw new Error('SETTLEMENT_MONETARY_SCHEDULED_CUTOFF_INVALID');
+    // Manual maturity retains the existing current/asOf evaluation; only source
+    // eligibility uses the financial cutoff. Scheduled asOf remains its UTC cutoff.
+    const evaluationAt=input.scheduledPeriodEnd?cutoff:input.asOfDate??selectionTimestamp;
+    const draft = await createDraftApprovalInTransaction({...input,asOfDate:evaluationAt},tx,undefined,
+      input.scheduledPeriodEnd ? SettlementDraftCreationOrigin.ADMIN_SCHEDULED : SettlementDraftCreationOrigin.ADMIN_MANUAL,cutoff);
+    await reserveSettlementMonetaryApplications(tx,{id:draft.id,vendorId:input.vendorId,cutoff,cutoffOrigin:origin,baseNetMinor:draft.netPayableMinor});
+    const header=await tx.settlementApproval.findUniqueOrThrow({where:{id:draft.id},include:{lines:true,correctionCreditLines:true,correctionDeductionLines:true}});
+    return mapApproval(header,true);
+  },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
 }
 
 /** Only the guarded internal replacement writer may call this with its locked Serializable transaction. */
@@ -2648,6 +2725,12 @@ export async function createReplacementDraftApprovalInTransaction(
       !audit.reason.trim() || Number.isNaN(audit.requestedAt.getTime())) {
     throw new Error('Replacement draft requires complete audit evidence.');
   }
+  const predecessor=await readMonetaryCalculation(tx,audit.originalSettlementApprovalId);
+  if(predecessor){
+    const draft=await createDraftApprovalInTransaction(input,tx,audit,SettlementDraftCreationOrigin.CONTROLLED_REPLACEMENT,predecessor.effectiveCutoff);
+    await reserveSettlementMonetaryApplications(tx,{id:draft.id,vendorId:input.vendorId,cutoff:predecessor.effectiveCutoff,cutoffOrigin:'SCHEDULED',baseNetMinor:draft.netPayableMinor,frozenFromSettlementId:audit.originalSettlementApprovalId});
+    return mapApproval(await tx.settlementApproval.findUniqueOrThrow({where:{id:draft.id},include:{lines:true,correctionCreditLines:true,correctionDeductionLines:true}}),true);
+  }
   return createDraftApprovalInTransaction(input, tx, audit, SettlementDraftCreationOrigin.CONTROLLED_REPLACEMENT);
 }
 
@@ -2656,13 +2739,15 @@ async function createDraftApprovalInTransaction(
   tx: SettlementApprovalTransaction,
   replacementAudit?: SettlementReplacementAudit,
   creationOrigin: SettlementDraftCreationOrigin | null = null,
+  targetCutoff?: Date,
 ): Promise<SettlementApprovalDto> {
       // Serialize draft snapshots with before-settlement credit authorization for this vendor.
       // Normal drafts lock first; the replacement writer already locked this same vendor first.
-      await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        SELECT "id" FROM "Vendor" WHERE "id" = ${input.vendorId} FOR UPDATE
-      `);
-      const preview = await buildApprovalPreview(input, tx);
+      if(!targetCutoff) await coordinateFinancialVendor(tx, input.vendorId);
+      await lockAvailableRefundAdjustmentAuthority(tx, input.vendorId, !!targetCutoff);
+      if (!targetCutoff) await assertHistoricalMonetaryPreparation(tx, input.vendorId);
+      const preview = await buildApprovalPreview(input, tx, targetCutoff);
+      if(targetCutoff) preview.pendingRefundAdjustments.records = [];
       if (preview.lines.length === 0 && preview.correctionCredits.length === 0) {
         if (preview.pendingRefundAdjustments.pendingAdjustmentCount > 0) {
           throw new Error('Adjustment-only settlement drafts are not supported yet.');
@@ -2752,7 +2837,7 @@ async function createDraftApprovalInTransaction(
       const adjustmentLines = appliedAdjustmentPlans.map((plan) =>
         buildRefundAdjustmentLine(plan.record, plan.applyAmountMinor),
       );
-      const settlementLines = [...preview.lines, ...adjustmentLines];
+      const settlementLines = await copyDraftSaleQuantities(tx,[...preview.lines, ...adjustmentLines],input.vendorId,'TRY',replacementAudit?.originalSettlementApprovalId);
       const settlementTotals = summarizeSettlementTotals(
         settlementLines, preview.correctionCredits, preview.correctionDeductions,
       );
@@ -2949,6 +3034,9 @@ async function createDraftApprovalInTransaction(
         });
       }
 
+      await assertRefundAdjustmentAuthorityConserved(tx, input.vendorId,
+        preview.pendingRefundAdjustments.records.map((record) => record.adjustmentId));
+
       const refreshedApproval = await tx.settlementApproval.findUnique({
         where: { id: approval.id },
         include: { lines: true, correctionCreditLines: true, correctionDeductionLines: true },
@@ -2973,6 +3061,7 @@ export async function approveSettlementApprovalAsTrustedSystem(input: {
   if (!input.settlementApprovalId?.trim() || !input.expectedVendorId?.trim() || !input.attemptId?.trim()) {
     throw new Error('System settlement approval requires exact settlement, vendor and attempt identities.');
   }
+  await assertCanonicalManagedOwner(prisma,input.attemptId,input.expectedVendorId);
   return executeCanonicalSettlementApproval({
     id: input.settlementApprovalId,
     expectedVendorId: input.expectedVendorId,
@@ -2991,12 +3080,10 @@ async function executeCanonicalSettlementApproval(input: {
   const replacementLocator = await prisma.settlementApproval.findUnique({
     where: { id }, select: { vendorId: true, replacesSettlementApprovalId: true },
   });
-  return prisma.$transaction(
+  return observePostgresOperation({ owner: 'settlement-approval', operationId: id, vendorId: expectedVendorId ?? replacementLocator?.vendorId, attemptId: systemAttemptId }, () => prisma.$transaction(
     async (tx) => {
-      if (replacementLocator?.replacesSettlementApprovalId) {
-        await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-          SELECT "id" FROM "Vendor" WHERE "id" = ${replacementLocator.vendorId} FOR UPDATE
-        `);
+      if (replacementLocator) {
+        await coordinateFinancialVendor(tx, replacementLocator.vendorId);
       }
       const existing = await tx.settlementApproval.findUnique({
         where: {
@@ -3090,10 +3177,10 @@ async function executeCanonicalSettlementApproval(input: {
         // A Serializable transaction can retain the snapshot taken while waiting
         // for the Vendor row lock. Re-run the same authority check in a fresh
         // transaction after the lock is held; a mismatch must fail closed.
-        const fresh = await prisma.$transaction((freshTx) => verifyReplacementLateRefundBridges(freshTx, {
+        const fresh = await observeReplacementBridge(() => prisma.$transaction((freshTx) => verifyReplacementLateRefundBridges(freshTx, {
           vendorId: existing.vendorId, cutoff: frozenCutoff, saleLedgerIds: saleIds,
           allocationIds: [...new Set(saleLedgers.map((row) => row.vendorAllocationId as string))],
-        }), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        }), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
         const bridgeKeys = (result: typeof checked) => result.bridges
           .map((bridge) => JSON.stringify([bridge.refundFinanceLedgerEntryId, bridge.refundRecordId,
             bridge.historicalSaleFinanceLedgerEntryId])).sort();
@@ -3140,6 +3227,11 @@ async function executeCanonicalSettlementApproval(input: {
       const expectedTotals = summarizeSettlementTotals(
         existing.lines, existing.correctionCreditLines, existing.correctionDeductionLines,
       );
+      const monetaryCalculation = await validateSettlementMonetaryApplications(tx,existing);
+      if(monetaryCalculation) {
+        if(expectedTotals.netPayableMinor!==monetaryCalculation.baseNetMinor) throw new Error('SETTLEMENT_MONETARY_BASE_CHANGED');
+        expectedTotals.netPayableMinor -= monetaryCalculation.negativeAppliedMinor;
+      }
       const monetaryFields = [
         'grossSalesMinor', 'refundTotalMinor', 'commissionMinor', 'commissionVatMinor',
         'netPayableMinor', 'correctionCreditMinor', 'correctionDeductionMinor',
@@ -3150,6 +3242,7 @@ async function executeCanonicalSettlementApproval(input: {
         }
       }
 
+      await finalizeSettlementMonetaryApplications(tx,id);
       const approved = await tx.settlementApproval.update({
         where: {
           id,
@@ -3182,6 +3275,8 @@ async function executeCanonicalSettlementApproval(input: {
       }
 
       if (systemAttemptId) {
+        rejectStaleExecutionOwner();
+        await assertPresentServerOwner(tx);
         await tx.settlementAutoApprovalAttempt.update({
           where: { id: systemAttemptId },
           data: { outcome: 'APPROVED', completedAt: new Date() },
@@ -3189,6 +3284,8 @@ async function executeCanonicalSettlementApproval(input: {
         await tx.settlementAutoApprovalAttemptEvent.create({
           data: { attemptId: systemAttemptId, outcome: 'APPROVED', reasonCode: 'CANONICAL_APPROVAL_COMMITTED' },
         });
+        rejectStaleExecutionOwner();
+        await assertPresentServerOwner(tx);
       }
 
       return mapApproval(approved, true);
@@ -3196,7 +3293,7 @@ async function executeCanonicalSettlementApproval(input: {
     {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
     },
-  );
+  ));
 }
 
 type CancellationGuardApproval = {
@@ -3385,9 +3482,7 @@ export async function cancelSettlementApproval(
   return prisma.$transaction(
     async (tx) => {
       // Preserve the vendor-first lock order used by settlement creation.
-      await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        SELECT "id" FROM "Vendor" WHERE "id" = ${locator.vendorId} FOR UPDATE
-      `);
+      await coordinateFinancialVendor(tx, locator.vendorId);
       await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT "id" FROM "SettlementApproval" WHERE "id" = ${id} FOR UPDATE
       `);
@@ -3410,6 +3505,7 @@ export async function cancelSettlementApproval(
       const guard = await findFirstCancellationGuard(tx, existing, id, true);
       if (guard) throw new Error(guard.message);
 
+      await releaseSettlementMonetaryApplications(tx,id);
       const cancelled = await tx.settlementApproval.update({
         where: {
           id,
@@ -3529,7 +3625,15 @@ export async function cancelSettlementApproval(
   );
 }
 
-export async function getSettlementApproval(id: string): Promise<SettlementApprovalDto | null> {
+export async function getSettlementApproval(id: string, includeOrders = false): Promise<SettlementApprovalDto | null> {
+  if(includeOrders)return prisma.$transaction(async tx=>{
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+    const approval=await tx.settlementApproval.findUnique({where:{id},include:{lines:true,correctionCreditLines:true,correctionDeductionLines:true}});
+    if(!approval)return null;
+    const {readSettlementOrdersInTransaction}=await import('./finance-read-model.service.js');
+    const orderSummary=await readSettlementOrdersInTransaction(tx,{audience:'ADMIN',vendorId:approval.vendorId},id);
+    return {...mapApproval(approval,false),orderSummary};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   const approval = await prisma.settlementApproval.findUnique({
     where: {
       id,
@@ -3565,6 +3669,8 @@ export async function getSettlementWorkflowCounts(
 
 type PeriodMetadataBoundary = { createdAt: string; id: string };
 export function buildSettlementPeriodMetadataQuery(vendorId: string, limit: number, boundary: PeriodMetadataBoundary | null = null) {
+  // Bind the validated ISO cursor string, including Z: adapter-bound Date values lose
+  // the offset before a timestamptz cast and otherwise depend on the session timezone.
   // DateTime columns are UTC timestamp(3) WITHOUT time zone: to_char has no session timezone conversion.
   return Prisma.sql`WITH keyed AS (
     SELECT "id", "createdAt", "scheduledCycleKey", "scheduledPeriodEnd", "scheduledRunDate",
@@ -3578,8 +3684,8 @@ export function buildSettlementPeriodMetadataQuery(vendorId: string, limit: numb
     FROM keyed
   ) SELECT value, "id", "createdAt", "scheduledCycleKey", "scheduledPeriodEnd", "scheduledRunDate", first_created, first_id
     FROM ranked WHERE oldest = 1
-      ${boundary ? Prisma.sql`AND (first_created < (${new Date(boundary.createdAt)}::timestamptz AT TIME ZONE 'UTC') OR
-        (first_created = (${new Date(boundary.createdAt)}::timestamptz AT TIME ZONE 'UTC') AND first_id < ${boundary.id}))` : Prisma.empty}
+      ${boundary ? Prisma.sql`AND (first_created < (${boundary.createdAt}::timestamptz AT TIME ZONE 'UTC') OR
+        (first_created = (${boundary.createdAt}::timestamptz AT TIME ZONE 'UTC') AND first_id < ${boundary.id}))` : Prisma.empty}
     ORDER BY first_created DESC, first_id DESC LIMIT ${limit + 1}`;
 }
 

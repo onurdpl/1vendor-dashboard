@@ -1,3 +1,5 @@
+import {readSaleQuantityEvidence,validateSaleQuantityEvidence,quantityMetadata} from './sale-quantity-evidence.service.js';
+import { coordinateAllocationFinancialVendors } from './financial-vendor-coordination.service.js';
 import {
   AllocationStatus,
   FinanceEventType,
@@ -87,6 +89,7 @@ type EconomicTransferDb = Pick<
   | 'financeEvent'
   | 'financeIntegrityAlert'
   | '$queryRaw'
+  | '$executeRaw'
 > & {
   $transaction?: <T>(callback: (tx: Prisma.TransactionClient) => Promise<T>) => Promise<T>;
 };
@@ -440,6 +443,7 @@ async function createTargetSaleLedger(input: {
   toVendorId: string;
   transferId: string;
   reason: string;
+  quantityRetry?: boolean;
 }) {
   const { tx, allocation, sourceLedger, toVendorId, transferId, reason } = input;
   const targetLedgerId = buildSaleLedgerEntryId(toVendorId, allocation.order.sourceShopifyOrderId, allocation.id);
@@ -542,10 +546,14 @@ async function createTargetSaleLedger(input: {
     },
   };
 
+  const sourceQuantity=await readSaleQuantityEvidence(tx,{financeLedgerEntryId:sourceLedger.id,economicVendorId:sourceLedger.vendorId,localOrderId:allocation.order.id,sourceShopifyOrderId:allocation.order.sourceShopifyOrderId,vendorAllocationId:allocation.id,currency:baseEvent.currency,frozenGrossMinor:String(grossMinor)});
+  const targetIdentity={financeLedgerEntryId:targetLedgerId,economicVendorId:toVendorId,localOrderId:allocation.order.id,sourceShopifyOrderId:allocation.order.sourceShopifyOrderId,vendorAllocationId:allocation.id,currency:baseEvent.currency,frozenGrossMinor:String(grossMinor)};
+  const targetQuantity=sourceQuantity.evidence?validateSaleQuantityEvidence({...sourceQuantity.evidence,...targetIdentity,producer:input.quantityRetry?'ECONOMIC_TRANSFER_RETRY':'ECONOMIC_TRANSFER',capturedAt:new Date().toISOString(),lineage:{predecessorLedgerId:sourceLedger.id,transferId}},targetIdentity):null;
   await createEventsIdempotently(
     [
       {
         ...baseEvent,
+        metadataJson:{...baseEvent.metadataJson,...quantityMetadata(targetQuantity)},
         eventType: FinanceEventType.SALE_RECORDED,
         amountMinor: grossMinor,
         idempotencyKey: `${targetLedgerId}:SALE_RECORDED`,
@@ -754,6 +762,7 @@ export async function transferAllocationEconomics(
   });
   const transfer = await db.$transaction?.(async (tx) => {
     await assertAllocationActionable(tx, vendorAllocationId);
+    await coordinateAllocationFinancialVendors(tx,[vendorAllocationId],[preflight.sourceLedger.vendorId,toVendorId]);
 
     const currentAllocation = await loadAllocationForTransfer(tx, vendorAllocationId);
     if (!currentAllocation) {
@@ -820,6 +829,7 @@ export async function transferAllocationEconomics(
   try {
     const completed = await db.$transaction?.(async (tx) => {
       await assertAllocationActionable(tx, vendorAllocationId);
+      await coordinateAllocationFinancialVendors(tx,[vendorAllocationId],[preflight.sourceLedger.vendorId,toVendorId]);
 
       const allocation = await loadAllocationForTransfer(tx, vendorAllocationId);
       if (!allocation) {
@@ -1029,6 +1039,8 @@ export async function retryFailedEconomicTransfer(
       }
 
       await assertAllocationActionable(tx, currentTransfer.vendorAllocationId);
+      await coordinateAllocationFinancialVendors(tx,[transfer.vendorAllocationId],[transfer.fromVendorId,transfer.toVendorId]);
+      if(currentTransfer.fromVendorId!==transfer.fromVendorId || currentTransfer.toVendorId!==transfer.toVendorId) throw new EconomicTransferValidationError('Transfer ownership changed.',409);
 
       const currentAllocation = await loadAllocationForTransfer(tx, currentTransfer.vendorAllocationId);
       if (!currentAllocation) {
@@ -1072,6 +1084,7 @@ export async function retryFailedEconomicTransfer(
         toVendorId: currentTransfer.toVendorId,
         transferId: currentTransfer.id,
         reason: note,
+        quantityRetry:true,
       });
       affectedLedgerIds.push(targetLedger.id);
 

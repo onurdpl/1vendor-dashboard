@@ -1,3 +1,6 @@
+import { matchesFinanceLegacyReferences } from '../../backend/src/modules/finance/financePresentation';
+import type { FinanceLegacyReference } from '../../backend/src/modules/finance/financePresentation';
+import {registryRequest} from '../lib/api/contracts';
 import { runtimeConfig } from '../config/runtime';
 import {
   createMockSession,
@@ -10,7 +13,7 @@ import {
 import { getCurrentVendorContext } from '../lib/auth/vendorContext';
 import { ApiError } from '../lib/api/errors';
 import { sameOrderNumber, sameShopifyIdentifier } from '../lib/shopifyIdentifiers';
-import { getMockFinanceDashboard, getMockVendorDebtHistory } from '../lib/api/mockFinance';
+import { getMockFinancePosition, getMockFinanceDashboard, getMockVendorDebtHistory } from '../lib/api/mockFinance';
 import { getFinanceSearchableText, getPayoutActivityStatusLabel, getVendorFinanceScenario } from '../lib/financePresentation';
 import { getSupportOperationalStory, ticketMatchesSupportActionBucket, type SupportActionBucket } from '../lib/supportOperationalStory';
 import { getMockAutomationDashboard } from '../lib/api/mockAutomation';
@@ -1901,6 +1904,23 @@ export const runtimeServices = {
     },
   },
   finance: {
+    sources: (vendorId:string,audience:'ADMIN'|'VENDOR',options:ReadRequestOptions&{query?:import('../lib/api/contracts').RegistryQuery&{cursor?:string}}={}) => runtimeConfig.apiMode==='real'
+      ? realFinance.getFinancialSources(vendorId,audience,options)
+      : Promise.resolve({version:1 as const,asOf:new Date().toISOString(),timezone:'Europe/Istanbul' as const,scope:{vendorId,audience},readOnly:true as const,page:{requestCursor:options.query?.cursor??null,nextCursor:null,totalRecords:0,matchingCount:0,query:registryRequest('sources',options.query).query},coverage:{limit:50 as const,returned:0,totalSourceRecords:0,hasMore:false,complete:!options.query?.cursor},sources:[]} as import('../lib/api/contracts').FinancialSourceRegistry),
+    source: (vendorId:string,audience:'ADMIN'|'VENDOR',type:import('../lib/api/contracts').FinancialSourceType,id:string,options:ReadRequestOptions={}) => runtimeConfig.apiMode==='real'
+      ? realFinance.getFinancialSource(vendorId,audience,type,id,options)
+      : Promise.reject(new Error('No synthetic financial source detail exists.')),
+    settlements: (vendorId:string, options:ReadRequestOptions&{query?:import('../lib/api/contracts').RegistryQuery&{cursor?:string}}={}) => runtimeConfig.apiMode==='real'
+      ? realFinance.getSettlementRegistry(vendorId,options)
+      : Promise.resolve({version:1 as const,asOf:new Date().toISOString(),vendorId,readOnly:true as const,page:{requestCursor:options.query?.cursor??null,nextCursor:null,totalRecords:0,matchingCount:0,query:registryRequest('settlements',options.query).query},coverage:{limit:50 as const,returned:0,hasMore:false,complete:!options.query?.cursor},settlements:[]}),
+    settlement: (vendorId:string,id:string,options:ReadRequestOptions={}) => runtimeConfig.apiMode==='real'
+      ? realFinance.getSettlementDetail(vendorId,id,options)
+      : Promise.reject(new Error('No synthetic Settlement detail exists.')),
+
+    position: (scope: import('../lib/api/contracts').FinancePositionScope, options: ReadRequestOptions = {}) =>
+      runtimeConfig.apiMode === 'real'
+        ? realFinance.getFinancePosition(scope, {signal:options.signal})
+        : Promise.resolve(getMockFinancePosition(scope)),
     recordById: (vendorId: string, ledgerId: string, options: ReadRequestOptions = {}) =>
       runtimeConfig.apiMode === 'real'
         ? realFinance.getFinanceRecordById({ vendorId, ledgerId, signal: options.signal })
@@ -1910,7 +1930,7 @@ export const runtimeServices = {
           }),
     transactions: (vendorId = getCurrentVendorId(), options: {
       search?: string; status?: string; category?: string; workflow?: string;
-      cursor?: string | null; reference?: FinanceTransactionReference;
+      cursor?: string | null; reference?: FinanceTransactionReference; legacyReferences?: FinanceLegacyReference[];
       signal?: AbortSignal; audience?: 'admin' | 'vendor';
     } = {}) => {
       if (runtimeConfig.apiMode === 'real') return realFinance.getFinanceTransactions({ vendorId, ...options });
@@ -1918,6 +1938,7 @@ export const runtimeServices = {
       const vendorName = getCurrentVendorContext().vendorName;
       const search = (options.search ?? '').trim().toLowerCase();
       const filtered = getMockFinanceDashboard(vendorId).transactions.filter((record) => {
+        if (options.legacyReferences && !matchesFinanceLegacyReferences(record, options.legacyReferences)) return false;
         if (options.reference) {
           const { type, id } = options.reference;
           // The demo fixtures have external Shopify IDs, but no persisted local Order or RefundRecord keys.
@@ -1963,6 +1984,12 @@ export const runtimeServices = {
       runtimeConfig.apiMode === 'real'
         ? realFinance.getAdminVendorFinancialProfile(vendorId, { signal: options.signal })
         : Promise.resolve(getMockFinanceDashboard(vendorId).profile!),
+    debtHistoryPage:(vendorId:string,audience:'ADMIN'|'VENDOR',view:'events'|'offsets',query:import('../lib/api/contracts').HistoryReadQuery,options:ReadRequestOptions={})=>{
+      if(runtimeConfig.apiMode==='real')return realFinance.getDebtHistoryPage(vendorId,audience,view,query,options.signal);
+      const history=getMockVendorDebtHistory(vendorId),all=view==='events'?history.events.map(({offsetHistory,...e})=>e):history.events[0]?.offsetHistory??[],matching=all.filter(e=>!query.q||Object.entries(e).some(([k,v])=>['id','sourceReference','orderNumber','shopifyOrderId','refundReference','refundRecordId','payoutBatchId','financeLedgerEntryId'].includes(k)&&typeof v==='string'&&v.toLowerCase().includes(query.q))),offset=Number(query.cursor??0),rows=matching.slice(offset,offset+50);
+      return Promise.resolve({scope:{vendorId,audience},asOf:new Date().toISOString(),page:{requestCursor:query.cursor??null,nextCursor:offset+50<matching.length?String(offset+50):null,totalRecords:all.length,matchingCount:matching.length,query:{q:query.q??''}},summary:history.summary,...(view==='events'?{events:rows}:{offsets:rows})}as import('../lib/api/contracts').DebtEventHistoryPage|import('../lib/api/contracts').DebtOffsetHistoryPage);
+    },
+    debtHistoryEvent:(vendorId:string,id:string,options:ReadRequestOptions={})=>{if(runtimeConfig.apiMode==='real')return realFinance.getDebtHistoryEvent(vendorId,id,options.signal);const event=getMockVendorDebtHistory(vendorId).events.find(e=>e.id===id);if(!event)return Promise.reject(new Error('Synthetic exact Debt event not found.'));const {offsetHistory,...detail}=event;return Promise.resolve({scope:{vendorId},event:detail});},
     vendorDebtHistory: (vendorId = getCurrentVendorId(), options: ReadRequestOptions = {}) =>
       runtimeConfig.apiMode === 'real'
         ? realFinance.getVendorDebtHistory({ vendorId, signal: options.signal, headers: options.headers })
@@ -2128,6 +2155,12 @@ export const runtimeServices = {
       runtimeConfig.apiMode === 'real'
         ? realFinance.createSettlementReplacementDraft(originalId, input)
         : Promise.reject(new Error('Controlled settlement replacement requires the real Admin API.')),
+    scheduledJobHistory:(options:{cursor?:string;signal?:AbortSignal}={})=>runtimeConfig.apiMode==='real'
+      ?realFinance.getScheduledJobHistory(options):Promise.resolve({readOnly:true as const,asOf:new Date().toISOString(),records:[],coverage:{available:true,totalRecords:0,knownRecords:0,returnedRecords:0,pageSize:50 as const,hasNextPage:false,nextCursor:null}}),
+    scheduledJobHistoryDetail:(id:string,options:ReadRequestOptions={})=>runtimeConfig.apiMode==='real'
+      ?realFinance.getScheduledJobHistoryDetail(id,options):Promise.reject(new Error('No recorded JobRun in demo history.')),
+    scheduledJobEvidence:(id:string,kind:import('../lib/api/contracts').ScheduledJobEvidenceKind,options:{cursor?:string;signal?:AbortSignal}={})=>runtimeConfig.apiMode==='real'
+      ?realFinance.getScheduledJobEvidence(id,kind,options):Promise.reject(new Error('No recorded JobRun evidence in demo history.')),
     settlementScheduleAutoDraftJobStatus: (options: ReadRequestOptions = {}) =>
       runtimeConfig.apiMode === 'real'
         ? realFinance.getSettlementScheduleAutoDraftJobStatus({
@@ -2855,9 +2888,13 @@ export const runtimeServices = {
     },
   },
   diagnostics: {
-    webhooks: (options: ReadRequestOptions = {}) =>
+    processingReviewHistory: (offset: number, status: realDiagnostics.ProcessingReviewHistoryStatus, signalId: string, options: ReadRequestOptions = {}) => runtimeConfig.apiMode === 'real' ? realDiagnostics.getProcessingReviewSignalHistory(offset, status, signalId, options) : Promise.reject(new Error('No recorded processing-review history in demo mode.')),
+    reconciliationHistory: (offset: number, options: ReadRequestOptions = {}) => runtimeConfig.apiMode === 'real' ? realDiagnostics.getReconciliationHistory(offset, options) : Promise.resolve({ items: [], matchingCount: 0, offset, pageSize: 50, hasMore: false }),
+    orderHistory: (orderId: string, kind: realDiagnostics.DiagnosticHistoryKind, offset: number, options: ReadRequestOptions = {}) =>
+      runtimeConfig.apiMode === 'real' ? realDiagnostics.getOrderDiagnosticHistory(orderId, kind, offset, options) : Promise.resolve({ orderId, kind, records: [], matchingCount: 0, offset, pageSize: 50, hasMore: false } as realDiagnostics.DiagnosticHistoryPage),
+    webhooks: (options: ReadRequestOptions & { limit?: number; offset?: number; search?: string; topic?: string; status?: string; payload?: string; eligibility?: string } = {}) =>
       runtimeConfig.apiMode === 'real'
-        ? realDiagnostics.listWebhookDiagnostics({ signal: options.signal })
+        ? realDiagnostics.listWebhookDiagnostics(options)
         : Promise.resolve({
             summary: {
               total: 0,

@@ -800,13 +800,21 @@ BEGIN
   SELECT "applicationRoute", "economicDirection", "vendorId", "currency", "vendorPayableDifferenceMinor"
     INTO authority_route, authority_direction, authority_vendor, authority_currency, authority_delta
     FROM "FinancialCorrectionAuthority" WHERE "id" = NEW."authorityId";
-  IF authority_route NOT IN ('BEFORE_SETTLEMENT_VENDOR_DEDUCTION', 'APPROVED_SETTLEMENT_VENDOR_DEDUCTION', 'DRAFT_PAYOUT_VENDOR_DEDUCTION', 'REVIEW_PAYOUT_VENDOR_DEDUCTION') OR
+  IF authority_route NOT IN ('BEFORE_SETTLEMENT_VENDOR_DEDUCTION', 'APPROVED_SETTLEMENT_VENDOR_DEDUCTION', 'DRAFT_PAYOUT_VENDOR_DEDUCTION', 'REVIEW_PAYOUT_VENDOR_DEDUCTION', 'SETTLEMENT_CARRY_FORWARD_VENDOR_DEDUCTION_V1') OR
      authority_direction IS DISTINCT FROM 'VENDOR_DEDUCTION' OR
      authority_vendor IS DISTINCT FROM NEW."vendorId" OR
      authority_currency IS DISTINCT FROM NEW."currency" OR
      authority_delta IS DISTINCT FROM NEW."amountMinor" THEN
     RAISE EXCEPTION 'Financial correction deduction requires matching deduction authority';
   END IF;
+  IF authority_route = 'SETTLEMENT_CARRY_FORWARD_VENDOR_DEDUCTION_V1' AND NOT EXISTS (
+    SELECT 1 FROM "FinancialCorrectionAuthority" a
+      JOIN "SettlementApproval" s ON s."id"=a."historicalApprovedSettlementId"
+      JOIN "SettlementMonetaryCalculation" c ON c."settlementApprovalId"=s."id"
+    WHERE a."id"=NEW."authorityId" AND c."contractVersion"='SETTLEMENT_SOURCES_V1'
+      AND c."status"='FINALIZED' AND s."status"='APPROVED'
+      AND s."vendorId"=NEW."vendorId" AND s."currency"=NEW."currency"
+  ) THEN RAISE EXCEPTION 'Target correction requires finalized target origin'; END IF;
   IF EXISTS (SELECT 1 FROM "VendorBalanceEvent" WHERE "financialCorrectionAuthorityId" = NEW."authorityId") OR
      EXISTS (SELECT 1 FROM "FinancialCorrectionCredit" WHERE "authorityId" = NEW."authorityId") THEN
     RAISE EXCEPTION 'Financial correction cannot have multiple economic effects';
@@ -847,6 +855,36 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+
+--
+-- Name: guard_settlement_payment_allocation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.guard_settlement_payment_allocation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+ IF TG_OP='INSERT' THEN
+  IF NOT EXISTS(SELECT 1 FROM "PayoutBatch" b JOIN "SettlementApproval" s ON s."id"=NEW."settlementApprovalId"
+    WHERE b."id"=NEW."payoutBatchId" AND b."vendorId"=NEW."vendorId" AND s."vendorId"=NEW."vendorId"
+      AND b."currency"=NEW."currency" AND s."currency"=NEW."currency" AND s."status"='APPROVED'
+      AND b."status"='DRAFT' AND b."netAmount"*100=NEW."paymentAmountMinor" AND s."netPayableMinor"=NEW."approvedAmountMinor") THEN
+   RAISE EXCEPTION 'SETTLEMENT_PAYMENT_INSERT_AUTHORITY_INVALID';
+  END IF;
+  RETURN NEW;
+ END IF;
+ IF ROW(NEW."payoutBatchId",NEW."settlementApprovalId",NEW."vendorId",NEW."currency",NEW."financialContract",NEW."approvedAmountMinor",NEW."paymentAmountMinor",NEW."membershipJson") IS DISTINCT FROM
+    ROW(OLD."payoutBatchId",OLD."settlementApprovalId",OLD."vendorId",OLD."currency",OLD."financialContract",OLD."approvedAmountMinor",OLD."paymentAmountMinor",OLD."membershipJson") THEN
+  RAISE EXCEPTION 'SETTLEMENT_PAYMENT_FROZEN_AUTHORITY_CHANGED';
+ END IF;
+ IF OLD."destinationCapturedAt" IS NOT NULL AND ROW(NEW."destinationIban",NEW."destinationBeneficiary",NEW."destinationProfileId",NEW."destinationVersion",NEW."destinationRecordedBy",NEW."destinationRecordedAt",NEW."destinationCapturedBy",NEW."destinationCapturedAt") IS DISTINCT FROM
+ ROW(OLD."destinationIban",OLD."destinationBeneficiary",OLD."destinationProfileId",OLD."destinationVersion",OLD."destinationRecordedBy",OLD."destinationRecordedAt",OLD."destinationCapturedBy",OLD."destinationCapturedAt") THEN
+  RAISE EXCEPTION 'SETTLEMENT_PAYMENT_FROZEN_DESTINATION_CHANGED';
+ END IF;
+ IF OLD."status" IN ('RELEASED','COMPLETED') AND NEW IS DISTINCT FROM OLD THEN RAISE EXCEPTION 'SETTLEMENT_PAYMENT_TERMINAL'; END IF;
+ RETURN NEW;
+END $$;
 
 
 --
@@ -1644,7 +1682,7 @@ CREATE TABLE public."FinancialCorrectionAuthority" (
     "reviewEftNotSentConfirmationVersion" text,
     "reviewPayoutObservedStatus" text,
     CONSTRAINT "FinancialCorrectionAuthority_review_attestation_check" CHECK ((("applicationRoute" = ANY (ARRAY['REVIEW_PAYOUT_VENDOR_CREDIT'::text, 'REVIEW_PAYOUT_VENDOR_DEDUCTION'::text])) OR (("historicalReviewPayoutGrossMinor" IS NULL) AND ("historicalReviewPayoutNetMinor" IS NULL) AND ("historicalReviewPayoutDebtOffsetMinor" IS NULL) AND ("historicalReviewPayoutSourceFingerprint" IS NULL) AND ("historicalReviewPayoutCancelledAt" IS NULL) AND ("reviewEftNotSentConfirmedAt" IS NULL) AND ("reviewEftNotSentConfirmationVersion" IS NULL) AND ("reviewPayoutObservedStatus" IS NULL)))),
-    CONSTRAINT "FinancialCorrectionAuthority_route_check" CHECK (((currency = 'TRY'::text) AND ((length(TRIM(BOTH FROM reason)) >= 1) AND (length(TRIM(BOTH FROM reason)) <= 500)) AND ((("economicDirection" = 'VENDOR_DEDUCTION'::text) AND ("vendorPayableDifferenceMinor" > 0) AND ("applicationRoute" = 'PAID_VENDOR_DEBT'::text) AND ("historicalPayoutBatchId" IS NOT NULL) AND ("historicalPayoutPaidAt" IS NOT NULL) AND ("historicalApprovedSettlementId" IS NULL) AND ("historicalApprovedSettlementAt" IS NULL) AND ("historicalApprovedSettlementNetMinor" IS NULL)) OR (("economicDirection" = 'VENDOR_CREDIT'::text) AND ("vendorPayableDifferenceMinor" < 0) AND ("applicationRoute" = 'PAID_VENDOR_CREDIT'::text) AND ("historicalPayoutBatchId" IS NOT NULL) AND ("historicalPayoutPaidAt" IS NOT NULL) AND ("historicalApprovedSettlementId" IS NULL) AND ("historicalApprovedSettlementAt" IS NULL) AND ("historicalApprovedSettlementNetMinor" IS NULL)) OR (("economicDirection" = 'VENDOR_CREDIT'::text) AND ("vendorPayableDifferenceMinor" < 0) AND ("applicationRoute" = 'BEFORE_SETTLEMENT_VENDOR_CREDIT'::text) AND ("historicalPayoutBatchId" IS NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NULL) AND ("historicalApprovedSettlementAt" IS NULL) AND ("historicalApprovedSettlementNetMinor" IS NULL)) OR (("economicDirection" = 'VENDOR_DEDUCTION'::text) AND ("vendorPayableDifferenceMinor" > 0) AND ("applicationRoute" = 'BEFORE_SETTLEMENT_VENDOR_DEDUCTION'::text) AND ("historicalPayoutBatchId" IS NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NULL) AND ("historicalApprovedSettlementAt" IS NULL) AND ("historicalApprovedSettlementNetMinor" IS NULL)) OR (("economicDirection" = 'VENDOR_CREDIT'::text) AND ("vendorPayableDifferenceMinor" < 0) AND ("applicationRoute" = 'APPROVED_SETTLEMENT_VENDOR_CREDIT'::text) AND ("historicalPayoutBatchId" IS NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NOT NULL) AND ("historicalApprovedSettlementAt" IS NOT NULL) AND ("historicalApprovedSettlementNetMinor" IS NOT NULL)) OR (("economicDirection" = 'VENDOR_DEDUCTION'::text) AND ("vendorPayableDifferenceMinor" > 0) AND ("applicationRoute" = 'APPROVED_SETTLEMENT_VENDOR_DEDUCTION'::text) AND ("historicalPayoutBatchId" IS NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NOT NULL) AND ("historicalApprovedSettlementAt" IS NOT NULL) AND ("historicalApprovedSettlementNetMinor" IS NOT NULL)) OR (("economicDirection" = 'VENDOR_CREDIT'::text) AND ("vendorPayableDifferenceMinor" < 0) AND ("applicationRoute" = 'DRAFT_PAYOUT_VENDOR_CREDIT'::text) AND ("historicalPayoutBatchId" IS NOT NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NOT NULL) AND ("historicalApprovedSettlementAt" IS NOT NULL) AND ("historicalApprovedSettlementNetMinor" IS NOT NULL) AND ("historicalDraftPayoutGrossMinor" IS NOT NULL) AND ("historicalDraftPayoutNetMinor" IS NOT NULL) AND ("historicalDraftPayoutDebtOffsetMinor" IS NOT NULL) AND ("historicalDraftPayoutSourceFingerprint" IS NOT NULL) AND ("historicalDraftPayoutCancelledAt" IS NOT NULL)) OR (("economicDirection" = 'VENDOR_DEDUCTION'::text) AND ("vendorPayableDifferenceMinor" > 0) AND ("applicationRoute" = 'DRAFT_PAYOUT_VENDOR_DEDUCTION'::text) AND ("historicalPayoutBatchId" IS NOT NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NOT NULL) AND ("historicalApprovedSettlementAt" IS NOT NULL) AND ("historicalApprovedSettlementNetMinor" IS NOT NULL) AND ("historicalDraftPayoutGrossMinor" IS NOT NULL) AND ("historicalDraftPayoutNetMinor" IS NOT NULL) AND ("historicalDraftPayoutDebtOffsetMinor" IS NOT NULL) AND ("historicalDraftPayoutSourceFingerprint" IS NOT NULL) AND ("historicalDraftPayoutCancelledAt" IS NOT NULL)) OR (("economicDirection" = 'VENDOR_CREDIT'::text) AND ("vendorPayableDifferenceMinor" < 0) AND ("applicationRoute" = 'REVIEW_PAYOUT_VENDOR_CREDIT'::text) AND ("historicalPayoutBatchId" IS NOT NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NOT NULL) AND ("historicalApprovedSettlementAt" IS NOT NULL) AND ("historicalApprovedSettlementNetMinor" IS NOT NULL) AND ("historicalReviewPayoutGrossMinor" IS NOT NULL) AND ("historicalReviewPayoutNetMinor" IS NOT NULL) AND ("historicalReviewPayoutDebtOffsetMinor" IS NOT NULL) AND ("historicalReviewPayoutSourceFingerprint" IS NOT NULL) AND ("historicalReviewPayoutCancelledAt" IS NOT NULL) AND ("reviewEftNotSentConfirmedAt" IS NOT NULL) AND ("reviewEftNotSentConfirmationVersion" = 'review-eft-not-sent-v1'::text) AND ("reviewPayoutObservedStatus" = 'REVIEW'::text)) OR (("economicDirection" = 'VENDOR_DEDUCTION'::text) AND ("vendorPayableDifferenceMinor" > 0) AND ("applicationRoute" = 'REVIEW_PAYOUT_VENDOR_DEDUCTION'::text) AND ("historicalPayoutBatchId" IS NOT NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NOT NULL) AND ("historicalApprovedSettlementAt" IS NOT NULL) AND ("historicalApprovedSettlementNetMinor" IS NOT NULL) AND ("historicalReviewPayoutGrossMinor" IS NOT NULL) AND ("historicalReviewPayoutNetMinor" IS NOT NULL) AND ("historicalReviewPayoutDebtOffsetMinor" IS NOT NULL) AND ("historicalReviewPayoutSourceFingerprint" IS NOT NULL) AND ("historicalReviewPayoutCancelledAt" IS NOT NULL) AND ("reviewEftNotSentConfirmedAt" IS NOT NULL) AND ("reviewEftNotSentConfirmationVersion" = 'review-eft-not-sent-v1'::text) AND ("reviewPayoutObservedStatus" = 'REVIEW'::text)))))
+    CONSTRAINT "FinancialCorrectionAuthority_route_check" CHECK (((currency = 'TRY'::text) AND ((length(TRIM(BOTH FROM reason)) >= 1) AND (length(TRIM(BOTH FROM reason)) <= 500)) AND ((("economicDirection" = 'VENDOR_DEDUCTION'::text) AND ("vendorPayableDifferenceMinor" > 0) AND ("applicationRoute" = 'PAID_VENDOR_DEBT'::text) AND ("historicalPayoutBatchId" IS NOT NULL) AND ("historicalPayoutPaidAt" IS NOT NULL) AND ("historicalApprovedSettlementId" IS NULL) AND ("historicalApprovedSettlementAt" IS NULL) AND ("historicalApprovedSettlementNetMinor" IS NULL)) OR (("economicDirection" = 'VENDOR_CREDIT'::text) AND ("vendorPayableDifferenceMinor" < 0) AND ("applicationRoute" = 'PAID_VENDOR_CREDIT'::text) AND ("historicalPayoutBatchId" IS NOT NULL) AND ("historicalPayoutPaidAt" IS NOT NULL) AND ("historicalApprovedSettlementId" IS NULL) AND ("historicalApprovedSettlementAt" IS NULL) AND ("historicalApprovedSettlementNetMinor" IS NULL)) OR (("economicDirection" = 'VENDOR_CREDIT'::text) AND ("vendorPayableDifferenceMinor" < 0) AND ("applicationRoute" = 'BEFORE_SETTLEMENT_VENDOR_CREDIT'::text) AND ("historicalPayoutBatchId" IS NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NULL) AND ("historicalApprovedSettlementAt" IS NULL) AND ("historicalApprovedSettlementNetMinor" IS NULL)) OR (("economicDirection" = 'VENDOR_DEDUCTION'::text) AND ("vendorPayableDifferenceMinor" > 0) AND ("applicationRoute" = 'BEFORE_SETTLEMENT_VENDOR_DEDUCTION'::text) AND ("historicalPayoutBatchId" IS NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NULL) AND ("historicalApprovedSettlementAt" IS NULL) AND ("historicalApprovedSettlementNetMinor" IS NULL)) OR (("economicDirection" = 'VENDOR_CREDIT'::text) AND ("vendorPayableDifferenceMinor" < 0) AND ("applicationRoute" = 'APPROVED_SETTLEMENT_VENDOR_CREDIT'::text) AND ("historicalPayoutBatchId" IS NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NOT NULL) AND ("historicalApprovedSettlementAt" IS NOT NULL) AND ("historicalApprovedSettlementNetMinor" IS NOT NULL)) OR (("economicDirection" = 'VENDOR_DEDUCTION'::text) AND ("vendorPayableDifferenceMinor" > 0) AND ("applicationRoute" = ANY (ARRAY['APPROVED_SETTLEMENT_VENDOR_DEDUCTION'::text, 'SETTLEMENT_CARRY_FORWARD_VENDOR_DEDUCTION_V1'::text])) AND ("historicalPayoutBatchId" IS NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NOT NULL) AND ("historicalApprovedSettlementAt" IS NOT NULL) AND ("historicalApprovedSettlementNetMinor" IS NOT NULL)) OR (("economicDirection" = 'VENDOR_CREDIT'::text) AND ("vendorPayableDifferenceMinor" < 0) AND ("applicationRoute" = 'DRAFT_PAYOUT_VENDOR_CREDIT'::text) AND ("historicalPayoutBatchId" IS NOT NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NOT NULL) AND ("historicalApprovedSettlementAt" IS NOT NULL) AND ("historicalApprovedSettlementNetMinor" IS NOT NULL) AND ("historicalDraftPayoutGrossMinor" IS NOT NULL) AND ("historicalDraftPayoutNetMinor" IS NOT NULL) AND ("historicalDraftPayoutDebtOffsetMinor" IS NOT NULL) AND ("historicalDraftPayoutSourceFingerprint" IS NOT NULL) AND ("historicalDraftPayoutCancelledAt" IS NOT NULL)) OR (("economicDirection" = 'VENDOR_DEDUCTION'::text) AND ("vendorPayableDifferenceMinor" > 0) AND ("applicationRoute" = 'DRAFT_PAYOUT_VENDOR_DEDUCTION'::text) AND ("historicalPayoutBatchId" IS NOT NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NOT NULL) AND ("historicalApprovedSettlementAt" IS NOT NULL) AND ("historicalApprovedSettlementNetMinor" IS NOT NULL) AND ("historicalDraftPayoutGrossMinor" IS NOT NULL) AND ("historicalDraftPayoutNetMinor" IS NOT NULL) AND ("historicalDraftPayoutDebtOffsetMinor" IS NOT NULL) AND ("historicalDraftPayoutSourceFingerprint" IS NOT NULL) AND ("historicalDraftPayoutCancelledAt" IS NOT NULL)) OR (("economicDirection" = 'VENDOR_CREDIT'::text) AND ("vendorPayableDifferenceMinor" < 0) AND ("applicationRoute" = 'REVIEW_PAYOUT_VENDOR_CREDIT'::text) AND ("historicalPayoutBatchId" IS NOT NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NOT NULL) AND ("historicalApprovedSettlementAt" IS NOT NULL) AND ("historicalApprovedSettlementNetMinor" IS NOT NULL) AND ("historicalReviewPayoutGrossMinor" IS NOT NULL) AND ("historicalReviewPayoutNetMinor" IS NOT NULL) AND ("historicalReviewPayoutDebtOffsetMinor" IS NOT NULL) AND ("historicalReviewPayoutSourceFingerprint" IS NOT NULL) AND ("historicalReviewPayoutCancelledAt" IS NOT NULL) AND ("reviewEftNotSentConfirmedAt" IS NOT NULL) AND ("reviewEftNotSentConfirmationVersion" = 'review-eft-not-sent-v1'::text) AND ("reviewPayoutObservedStatus" = 'REVIEW'::text)) OR (("economicDirection" = 'VENDOR_DEDUCTION'::text) AND ("vendorPayableDifferenceMinor" > 0) AND ("applicationRoute" = 'REVIEW_PAYOUT_VENDOR_DEDUCTION'::text) AND ("historicalPayoutBatchId" IS NOT NULL) AND ("historicalPayoutPaidAt" IS NULL) AND ("historicalApprovedSettlementId" IS NOT NULL) AND ("historicalApprovedSettlementAt" IS NOT NULL) AND ("historicalApprovedSettlementNetMinor" IS NOT NULL) AND ("historicalReviewPayoutGrossMinor" IS NOT NULL) AND ("historicalReviewPayoutNetMinor" IS NOT NULL) AND ("historicalReviewPayoutDebtOffsetMinor" IS NOT NULL) AND ("historicalReviewPayoutSourceFingerprint" IS NOT NULL) AND ("historicalReviewPayoutCancelledAt" IS NOT NULL) AND ("reviewEftNotSentConfirmedAt" IS NOT NULL) AND ("reviewEftNotSentConfirmationVersion" = 'review-eft-not-sent-v1'::text) AND ("reviewPayoutObservedStatus" = 'REVIEW'::text)))))
 );
 
 
@@ -2579,6 +2617,108 @@ CREATE TABLE public."SettlementCommissionInvoice" (
 
 
 --
+-- Name: SettlementMonetaryApplication; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."SettlementMonetaryApplication" (
+    id text NOT NULL,
+    "settlementApprovalId" text NOT NULL,
+    "sourceType" text NOT NULL,
+    "sourceKey" text NOT NULL,
+    "vendorId" text NOT NULL,
+    currency text NOT NULL,
+    "originalAmountMinor" integer NOT NULL,
+    "amountMinor" integer NOT NULL,
+    "signedEffectMinor" integer NOT NULL,
+    "establishedAt" timestamp(3) without time zone NOT NULL,
+    "orderingKey" text NOT NULL,
+    status text NOT NULL,
+    "sourceSnapshotJson" jsonb NOT NULL,
+    "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "finalizedAt" timestamp(3) without time zone,
+    "releasedAt" timestamp(3) without time zone,
+    "refundAdjustmentId" text,
+    "debtEventId" text,
+    "correctionCreditId" text,
+    "correctionDeductionId" text,
+    CONSTRAINT "SettlementMonetaryApplication_check" CHECK ((("amountMinor" > 0) AND ("amountMinor" <= "originalAmountMinor"))),
+    CONSTRAINT "SettlementMonetaryApplication_check1" CHECK (((("sourceType" = 'CORRECTION_CREDIT'::text) AND ("signedEffectMinor" = "amountMinor")) OR (("sourceType" <> 'CORRECTION_CREDIT'::text) AND ("signedEffectMinor" = (- "amountMinor"))))),
+    CONSTRAINT "SettlementMonetaryApplication_check2" CHECK ((num_nonnulls("refundAdjustmentId", "debtEventId", "correctionCreditId", "correctionDeductionId") = 1)),
+    CONSTRAINT "SettlementMonetaryApplication_check3" CHECK (((("sourceType" = 'REFUND_ADJUSTMENT'::text) AND ("refundAdjustmentId" IS NOT NULL)) OR (("sourceType" = 'VENDOR_DEBT'::text) AND ("debtEventId" IS NOT NULL)) OR (("sourceType" = 'CORRECTION_CREDIT'::text) AND ("correctionCreditId" IS NOT NULL)) OR (("sourceType" = 'CORRECTION_DEDUCTION'::text) AND ("correctionDeductionId" IS NOT NULL)))),
+    CONSTRAINT "SettlementMonetaryApplication_check4" CHECK ((((status = 'PROVISIONAL'::text) AND ("finalizedAt" IS NULL) AND ("releasedAt" IS NULL)) OR ((status = 'FINALIZED'::text) AND ("finalizedAt" IS NOT NULL) AND ("releasedAt" IS NULL)) OR ((status = 'RELEASED'::text) AND ("finalizedAt" IS NULL) AND ("releasedAt" IS NOT NULL)))),
+    CONSTRAINT "SettlementMonetaryApplication_originalAmountMinor_check" CHECK (("originalAmountMinor" > 0)),
+    CONSTRAINT "SettlementMonetaryApplication_sourceType_check" CHECK (("sourceType" = ANY (ARRAY['REFUND_ADJUSTMENT'::text, 'VENDOR_DEBT'::text, 'CORRECTION_CREDIT'::text, 'CORRECTION_DEDUCTION'::text]))),
+    CONSTRAINT "SettlementMonetaryApplication_status_check" CHECK ((status = ANY (ARRAY['PROVISIONAL'::text, 'FINALIZED'::text, 'RELEASED'::text])))
+);
+
+
+--
+-- Name: SettlementMonetaryCalculation; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."SettlementMonetaryCalculation" (
+    "settlementApprovalId" text NOT NULL,
+    "contractVersion" text NOT NULL,
+    "effectiveCutoff" timestamp(3) without time zone NOT NULL,
+    "cutoffOrigin" text NOT NULL,
+    status text NOT NULL,
+    "baseNetMinor" integer NOT NULL,
+    "negativeAppliedMinor" integer NOT NULL,
+    "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "finalizedAt" timestamp(3) without time zone,
+    "releasedAt" timestamp(3) without time zone,
+    CONSTRAINT "SettlementMonetaryCalculation_baseNetMinor_check" CHECK (("baseNetMinor" >= 0)),
+    CONSTRAINT "SettlementMonetaryCalculation_check" CHECK ((("negativeAppliedMinor" >= 0) AND ("negativeAppliedMinor" <= "baseNetMinor"))),
+    CONSTRAINT "SettlementMonetaryCalculation_check1" CHECK ((((status = 'PROVISIONAL'::text) AND ("finalizedAt" IS NULL) AND ("releasedAt" IS NULL)) OR ((status = 'FINALIZED'::text) AND ("finalizedAt" IS NOT NULL) AND ("releasedAt" IS NULL)) OR ((status = 'RELEASED'::text) AND ("finalizedAt" IS NULL) AND ("releasedAt" IS NOT NULL)))),
+    CONSTRAINT "SettlementMonetaryCalculation_contractVersion_check" CHECK (("contractVersion" = 'SETTLEMENT_SOURCES_V1'::text)),
+    CONSTRAINT "SettlementMonetaryCalculation_cutoffOrigin_check" CHECK (("cutoffOrigin" = ANY (ARRAY['MANUAL_EXPLICIT'::text, 'MANUAL_CAPTURED'::text, 'SCHEDULED'::text]))),
+    CONSTRAINT "SettlementMonetaryCalculation_status_check" CHECK ((status = ANY (ARRAY['PROVISIONAL'::text, 'FINALIZED'::text, 'RELEASED'::text])))
+);
+
+
+--
+-- Name: SettlementPaymentAllocation; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."SettlementPaymentAllocation" (
+    id text NOT NULL,
+    "payoutBatchId" text NOT NULL,
+    "settlementApprovalId" text NOT NULL,
+    "vendorId" text NOT NULL,
+    currency text NOT NULL,
+    "financialContract" text NOT NULL,
+    "approvedAmountMinor" integer NOT NULL,
+    "paymentAmountMinor" integer NOT NULL,
+    status text NOT NULL,
+    "membershipJson" jsonb NOT NULL,
+    "destinationIban" text,
+    "destinationBeneficiary" text,
+    "destinationProfileId" text,
+    "destinationVersion" integer,
+    "destinationRecordedBy" text,
+    "destinationRecordedAt" timestamp(3) without time zone,
+    "destinationCapturedBy" text,
+    "destinationCapturedAt" timestamp(3) without time zone,
+    "paymentReference" text,
+    "cancellationReason" text,
+    "cancelledBy" text,
+    "confirmedEftNotSent" boolean DEFAULT false NOT NULL,
+    "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "releasedAt" timestamp(3) without time zone,
+    "completedAt" timestamp(3) without time zone,
+    CONSTRAINT "SettlementPaymentAllocation_approvedAmountMinor_check" CHECK (("approvedAmountMinor" >= 0)),
+    CONSTRAINT "SettlementPaymentAllocation_check" CHECK (((status <> 'COMPLETED'::text) OR (("destinationIban" IS NOT NULL) AND ("destinationBeneficiary" IS NOT NULL) AND ("paymentReference" IS NOT NULL)))),
+    CONSTRAINT "SettlementPaymentAllocation_check1" CHECK (((("destinationCapturedAt" IS NULL) AND ("destinationIban" IS NULL) AND ("destinationBeneficiary" IS NULL) AND ("destinationProfileId" IS NULL) AND ("destinationVersion" IS NULL) AND ("destinationRecordedBy" IS NULL) AND ("destinationRecordedAt" IS NULL) AND ("destinationCapturedBy" IS NULL)) OR (("destinationCapturedAt" IS NOT NULL) AND ("destinationIban" IS NOT NULL) AND ("destinationBeneficiary" IS NOT NULL) AND ("destinationProfileId" IS NOT NULL) AND ("destinationVersion" IS NOT NULL) AND ("destinationVersion" > 0) AND ("destinationRecordedBy" IS NOT NULL) AND ("destinationRecordedAt" IS NOT NULL) AND ("destinationCapturedBy" IS NOT NULL)))),
+    CONSTRAINT "SettlementPaymentAllocation_check2" CHECK ((((status = 'ACTIVE'::text) AND ("releasedAt" IS NULL) AND ("completedAt" IS NULL)) OR ((status = 'RELEASED'::text) AND ("releasedAt" IS NOT NULL) AND ("completedAt" IS NULL)) OR ((status = 'COMPLETED'::text) AND ("completedAt" IS NOT NULL) AND ("releasedAt" IS NULL)))),
+    CONSTRAINT "SettlementPaymentAllocation_check3" CHECK ((("financialContract" <> 'SETTLEMENT_SOURCES_V1'::text) OR ("paymentAmountMinor" = "approvedAmountMinor"))),
+    CONSTRAINT "SettlementPaymentAllocation_financialContract_check" CHECK (("financialContract" = ANY (ARRAY['HISTORICAL'::text, 'SETTLEMENT_SOURCES_V1'::text]))),
+    CONSTRAINT "SettlementPaymentAllocation_paymentAmountMinor_check" CHECK (("paymentAmountMinor" >= 0)),
+    CONSTRAINT "SettlementPaymentAllocation_paymentReference_check" CHECK ((("paymentReference" IS NULL) OR (length(btrim("paymentReference")) > 0))),
+    CONSTRAINT "SettlementPaymentAllocation_status_check" CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'RELEASED'::text, 'COMPLETED'::text])))
+);
+
+
+--
 -- Name: SettlementRefundAdjustment; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3129,7 +3269,12 @@ CREATE TABLE public."VendorBillingProfile" (
     "logoIsbasiEinvoiceEligible" boolean,
     "logoIsbasiLastCheckedAt" timestamp(3) without time zone,
     "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    "updatedAt" timestamp(3) without time zone NOT NULL
+    "updatedAt" timestamp(3) without time zone NOT NULL,
+    "bankBeneficiaryName" text,
+    "bankRecordedByUserId" text,
+    "bankRecordedAt" timestamp(3) without time zone,
+    "bankVersion" integer DEFAULT 0 NOT NULL,
+    CONSTRAINT "VendorBillingProfile_bankVersion_check" CHECK (("bankVersion" >= 0))
 );
 
 
@@ -3807,6 +3952,46 @@ ALTER TABLE ONLY public."SettlementAutoApprovalOperationalError"
 
 ALTER TABLE ONLY public."SettlementCommissionInvoice"
     ADD CONSTRAINT "SettlementCommissionInvoice_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: SettlementMonetaryApplication SettlementMonetaryApplication_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementMonetaryApplication"
+    ADD CONSTRAINT "SettlementMonetaryApplication_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: SettlementMonetaryCalculation SettlementMonetaryCalculation_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementMonetaryCalculation"
+    ADD CONSTRAINT "SettlementMonetaryCalculation_pkey" PRIMARY KEY ("settlementApprovalId");
+
+
+--
+-- Name: SettlementPaymentAllocation SettlementPaymentAllocation_paymentReference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementPaymentAllocation"
+    ADD CONSTRAINT "SettlementPaymentAllocation_paymentReference_key" UNIQUE ("paymentReference");
+
+
+--
+-- Name: SettlementPaymentAllocation SettlementPaymentAllocation_payoutBatchId_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementPaymentAllocation"
+    ADD CONSTRAINT "SettlementPaymentAllocation_payoutBatchId_key" UNIQUE ("payoutBatchId");
+
+
+--
+-- Name: SettlementPaymentAllocation SettlementPaymentAllocation_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementPaymentAllocation"
+    ADD CONSTRAINT "SettlementPaymentAllocation_pkey" PRIMARY KEY (id);
 
 
 --
@@ -5492,6 +5677,34 @@ CREATE INDEX "SettlementCommissionInvoice_vendorId_idx" ON public."SettlementCom
 
 
 --
+-- Name: SettlementMonetaryApplication_settlementApprovalId_sourceKey_ke; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "SettlementMonetaryApplication_settlementApprovalId_sourceKey_ke" ON public."SettlementMonetaryApplication" USING btree ("settlementApprovalId", "sourceKey");
+
+
+--
+-- Name: SettlementMonetaryApplication_vendorId_currency_sourceKey_statu; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "SettlementMonetaryApplication_vendorId_currency_sourceKey_statu" ON public."SettlementMonetaryApplication" USING btree ("vendorId", currency, "sourceKey", status);
+
+
+--
+-- Name: SettlementPaymentAllocation_one_live_settlement; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "SettlementPaymentAllocation_one_live_settlement" ON public."SettlementPaymentAllocation" USING btree ("settlementApprovalId") WHERE (status = ANY (ARRAY['ACTIVE'::text, 'COMPLETED'::text]));
+
+
+--
+-- Name: SettlementPaymentAllocation_vendorId_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "SettlementPaymentAllocation_vendorId_status_idx" ON public."SettlementPaymentAllocation" USING btree ("vendorId", status);
+
+
+--
 -- Name: SettlementRefundAdjustmentApplication_createdAt_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6392,6 +6605,13 @@ CREATE TRIGGER "PayoutR1ReviewCancellationAttestation_immutable" BEFORE DELETE O
 --
 
 CREATE TRIGGER "SettlementApproval_creationOrigin_immutable" BEFORE UPDATE ON public."SettlementApproval" FOR EACH ROW EXECUTE FUNCTION public."protectSettlementDraftCreationOrigin"();
+
+
+--
+-- Name: SettlementPaymentAllocation SettlementPaymentAllocation_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "SettlementPaymentAllocation_immutable" BEFORE INSERT OR UPDATE ON public."SettlementPaymentAllocation" FOR EACH ROW EXECUTE FUNCTION public.guard_settlement_payment_allocation();
 
 
 --
@@ -7599,6 +7819,78 @@ ALTER TABLE ONLY public."SettlementCommissionInvoice"
 
 ALTER TABLE ONLY public."SettlementCommissionInvoice"
     ADD CONSTRAINT "SettlementCommissionInvoice_vendorId_fkey" FOREIGN KEY ("vendorId") REFERENCES public."Vendor"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: SettlementMonetaryApplication SettlementMonetaryApplication_correctionCreditId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementMonetaryApplication"
+    ADD CONSTRAINT "SettlementMonetaryApplication_correctionCreditId_fkey" FOREIGN KEY ("correctionCreditId") REFERENCES public."FinancialCorrectionCredit"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: SettlementMonetaryApplication SettlementMonetaryApplication_correctionDeductionId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementMonetaryApplication"
+    ADD CONSTRAINT "SettlementMonetaryApplication_correctionDeductionId_fkey" FOREIGN KEY ("correctionDeductionId") REFERENCES public."FinancialCorrectionDeduction"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: SettlementMonetaryApplication SettlementMonetaryApplication_debtEventId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementMonetaryApplication"
+    ADD CONSTRAINT "SettlementMonetaryApplication_debtEventId_fkey" FOREIGN KEY ("debtEventId") REFERENCES public."VendorBalanceEvent"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: SettlementMonetaryApplication SettlementMonetaryApplication_refundAdjustmentId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementMonetaryApplication"
+    ADD CONSTRAINT "SettlementMonetaryApplication_refundAdjustmentId_fkey" FOREIGN KEY ("refundAdjustmentId") REFERENCES public."SettlementRefundAdjustment"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: SettlementMonetaryApplication SettlementMonetaryApplication_settlementApprovalId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementMonetaryApplication"
+    ADD CONSTRAINT "SettlementMonetaryApplication_settlementApprovalId_fkey" FOREIGN KEY ("settlementApprovalId") REFERENCES public."SettlementMonetaryCalculation"("settlementApprovalId") ON DELETE RESTRICT;
+
+
+--
+-- Name: SettlementMonetaryApplication SettlementMonetaryApplication_vendorId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementMonetaryApplication"
+    ADD CONSTRAINT "SettlementMonetaryApplication_vendorId_fkey" FOREIGN KEY ("vendorId") REFERENCES public."Vendor"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: SettlementMonetaryCalculation SettlementMonetaryCalculation_settlementApprovalId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementMonetaryCalculation"
+    ADD CONSTRAINT "SettlementMonetaryCalculation_settlementApprovalId_fkey" FOREIGN KEY ("settlementApprovalId") REFERENCES public."SettlementApproval"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: SettlementPaymentAllocation SettlementPaymentAllocation_payoutBatchId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementPaymentAllocation"
+    ADD CONSTRAINT "SettlementPaymentAllocation_payoutBatchId_fkey" FOREIGN KEY ("payoutBatchId") REFERENCES public."PayoutBatch"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: SettlementPaymentAllocation SettlementPaymentAllocation_settlementApprovalId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementPaymentAllocation"
+    ADD CONSTRAINT "SettlementPaymentAllocation_settlementApprovalId_fkey" FOREIGN KEY ("settlementApprovalId") REFERENCES public."SettlementApproval"(id) ON DELETE RESTRICT;
 
 
 --

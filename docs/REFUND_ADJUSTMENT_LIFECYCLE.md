@@ -276,3 +276,18 @@ Diagnostics:
 
 - eligibility diagnostics show missing linkage, vendor debt required, already existing adjustment, and invalid amount reasons,
 - application preview diagnostics show currency mismatch, zero/invalid, already applied, blocked, cancelled, pending, and partially applied counts.
+
+
+## R04E2 diagnostic discovery clarification
+
+The Phase3.5 eligibility/classification and controlled-backfill rules above remain unchanged. The retained legacy GET and backfill selector still inspect their bounded work window; legacy response summaries are explicitly sampled. A separate opt-in Admin read-only cursor mode now provides complete refund-ledger discovery,action filtering,complete classification counts and exact ledger inspection. It does not create an Adjustment or authorize Correction. Existing application-preview financial candidates stay complete as accepted by R01B; original exclusion counts remain labelled samples and a separate explicit complete diagnostic count is available. See API_CONTRACTS.md for actual query/response fields.
+
+This change does not make backfill exhaustive or change any mutation batch. Ineligible/already-existing rows can still occupy the backfill window; progression remains open for separate review. No UI,automatic action,new eligibility rule or historical source reconstruction is introduced.
+
+## R04E4 — Owner-approved exact-ledger historical reachability
+
+The existing Admin backfill POST supports explicit `mode: "exact_ledger"` with mandatory Vendor, exact refundFinanceLedgerEntryId and confirmRefundAdjustmentBackfill=true. The confirmation addresses one target only. Discover/inspect it using R04E2 complete diagnostics, then submit a separate confirmation; a diagnostic recommendation does not authorize creation. Invalid or conflicting exact requests never fall back to bounded bulk selection.
+
+The existing Vendor coordination precedes current exact financial classification inside the per-record transaction. The unchanged creator preserves accepted evidence, economic SALE authority, unpaid approved/invoiced eligibility, amounts, commission/VAT and unique ledger ownership. Current paid-SALE Debt/Correction or other ineligible cases are skipped under existing recommendations. Missing/foreign/non-refund identities fail safely. Repetition and overlapping participating writers preserve one Adjustment and CREATED event; a writer exception rolls back the one-target operation and is not automatically retried.
+
+Legacy backfill remains unchanged and bounded. Complete history reachability uses separately confirmed exact requests, not automatic traversal or a larger mutation limit. No new UI, scheduler or worker. Local PostgreSQL16.15/18.3 acceptance and independently reconciled original/corrected1000-ledger examples are in FIN_HOTFIX_01B3_6_R04E4_EXACT_LEDGER_BACKFILL_IMPLEMENTATION. Legacy consumer migration, operational adoption, production exposure/performance and earlier release obligations remain; this is not complete F07 or production acceptance.

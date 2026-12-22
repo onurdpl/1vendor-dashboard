@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const signalWrites = vi.hoisted(() => vi.fn());
+const resolutionWrites = vi.hoisted(() => vi.fn());
+
 const prismaMock = vi.hoisted(() => ({
+  $queryRaw: vi.fn(),
   webhookEvent: {
     findMany: vi.fn(),
     findUnique: vi.fn(),
@@ -118,8 +122,10 @@ function event(input: {
 
 function localOrder(allocationCount: number, saleLedgerCounts: number[]) {
   return {
+    id: 'local-9001',
     sourceShopifyOrderId: '9001',
     allocations: Array.from({ length: allocationCount }, (_, index) => ({
+      id: `allocation-${index}`,
       financeEntries: Array.from({ length: saleLedgerCounts[index] ?? 0 }, (__, ledgerIndex) => ({
         id: `ledger-${index}-${ledgerIndex}`,
       })),
@@ -129,10 +135,28 @@ function localOrder(allocationCount: number, saleLedgerCounts: number[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Unit projection of parameterized write intents; actual predicates and affected-row
+  // concurrency behavior are exercised by the companion PostgreSQL suite.
+  prismaMock.$queryRaw.mockImplementation(async (statement: { sql: string; values: unknown[] }) => {
+    const values = statement.values;
+    const metadataText = values.find((value) => typeof value === 'string' && value.startsWith('{') && value.includes('firstDetectedAt')) as string | undefined;
+    const metadata = metadataText ? JSON.parse(metadataText) : {};
+    const id = values.find((value) => typeof value === 'string' && value.startsWith('signal-diagnostics-shopify-orders-create-processing-review-'));
+    const status = values.find((value) => ['ACTIVE', 'ACKNOWLEDGED', 'RESOLVED', 'IGNORED'].includes(value as string));
+    const data = { status, metadata, severity: values.find((value) => value === 'HIGH' || value === 'WARNING'),
+      type: values.find((value) => value === 'shopify_orders_create_processing_review_required'),
+      ruleKey: values.find((value) => value === 'diagnostics.shopify_orders_create_processing_review_required'),
+      sourceArea: statement.sql.includes("'DIAGNOSTICS'") ? 'DIAGNOSTICS' : undefined };
+    if (statement.sql.startsWith('INSERT') || statement.sql.startsWith('UPDATE')) {
+      if (status === 'RESOLVED') resolutionWrites({ where: { id }, data });
+      else signalWrites({ where: { id }, create: data, update: data });
+    }
+    return [{ id }];
+  });
   prismaMock.operationalSignal.findMany.mockResolvedValue([]);
   prismaMock.operationalSignal.findUnique.mockResolvedValue(null);
-  prismaMock.operationalSignal.upsert.mockResolvedValue({});
-  prismaMock.operationalSignal.updateMany.mockResolvedValue({ count: 1 });
+  signalWrites.mockResolvedValue({});
+  resolutionWrites.mockResolvedValue({ count: 1 });
   prismaMock.webhookEvent.findUnique.mockResolvedValue({ status: 'PROCESSING' });
   prismaMock.webhookEvent.findMany.mockResolvedValue([event()]);
   prismaMock.shopifyOrder.findMany.mockResolvedValue([]);
@@ -158,7 +182,7 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
         saleLedgerCount: 0,
       }),
     ]);
-    expect(prismaMock.operationalSignal.upsert).toHaveBeenCalledWith(expect.objectContaining({
+    expect(signalWrites).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'signal-diagnostics-shopify-orders-create-processing-review-event-processing-1' },
       create: expect.objectContaining({
         type: 'shopify_orders_create_processing_review_required',
@@ -188,7 +212,7 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
     })]);
 
     expect(await evaluateProcessingReviewSignals({ now, executorEnabled: false })).toEqual([]);
-    expect(prismaMock.operationalSignal.upsert).not.toHaveBeenCalled();
+    expect(signalWrites).not.toHaveBeenCalled();
   });
 
   it('surfaces expired takeover-eligible ownership with safe generation and lease evidence', async () => {
@@ -234,7 +258,7 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
         receivedAt: { lte: new Date('2026-08-26T11:45:00.000Z') },
       }),
     }));
-    expect(prismaMock.operationalSignal.upsert).not.toHaveBeenCalled();
+    expect(signalWrites).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -286,7 +310,7 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
     await evaluateProcessingReviewSignals({ now });
     await evaluateProcessingReviewSignals({ now: new Date('2026-08-26T12:05:00.000Z') });
 
-    const calls = prismaMock.operationalSignal.upsert.mock.calls;
+    const calls = signalWrites.mock.calls;
     expect(new Set(calls.map(([input]) => input.where.id))).toEqual(new Set([
       'signal-diagnostics-shopify-orders-create-processing-review-event-processing-1',
     ]));
@@ -303,7 +327,7 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
 
     await evaluateProcessingReviewSignals({ now });
 
-    expect(prismaMock.operationalSignal.upsert).toHaveBeenCalledWith(expect.objectContaining({
+    expect(signalWrites).toHaveBeenCalledWith(expect.objectContaining({
       update: expect.objectContaining({ status: 'ACKNOWLEDGED' }),
     }));
   });
@@ -311,6 +335,7 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
   it('resolves an existing signal when the webhook event leaves PROCESSING', async () => {
     prismaMock.operationalSignal.findMany.mockResolvedValue([{
       id: 'signal-diagnostics-shopify-orders-create-processing-review-event-processing-1',
+      triggeredAt: now,
       metadata: { webhookEventId: 'event-processing-1' },
     }]);
     prismaMock.webhookEvent.findUnique.mockResolvedValue({ status: 'PROCESSED' });
@@ -318,7 +343,7 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
 
     await evaluateProcessingReviewSignals({ now });
 
-    expect(prismaMock.operationalSignal.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    expect(resolutionWrites).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: 'RESOLVED', metadata: expect.objectContaining({ resolutionReason: 'event_left_processing' }) }),
     }));
     expect(prismaMock.webhookEvent.update).not.toHaveBeenCalled();
@@ -333,7 +358,7 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
     const items = await evaluateProcessingReviewSignals({ now });
 
     expect(items).toHaveLength(1);
-    expect(prismaMock.operationalSignal.upsert).toHaveBeenCalledWith(expect.objectContaining({
+    expect(signalWrites).toHaveBeenCalledWith(expect.objectContaining({
       update: expect.objectContaining({ status: 'ACTIVE', severity: 'WARNING' }),
     }));
   });
@@ -375,7 +400,7 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
         completedAt: { gte: new Date('2026-08-26T11:30:00.000Z') },
       }),
     }));
-    expect(prismaMock.operationalSignal.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    expect(resolutionWrites).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         status: 'RESOLVED',
         metadata: expect.objectContaining({
@@ -384,7 +409,7 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
         }),
       }),
     }));
-    expect(prismaMock.operationalSignal.upsert).not.toHaveBeenCalled();
+    expect(signalWrites).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -399,7 +424,7 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
     prismaMock.operationalJob.findMany.mockResolvedValue([job(status, { payload })]);
 
     expect(await evaluateProcessingReviewSignals({ now })).toHaveLength(1);
-    expect(prismaMock.operationalSignal.upsert).toHaveBeenCalled();
+    expect(signalWrites).toHaveBeenCalled();
   });
 
   it('does not rewrite an already resolved signal on repeated repair-aware evaluation', async () => {
@@ -419,8 +444,8 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
     ]);
 
     expect(await evaluateProcessingReviewSignals({ now })).toEqual([]);
-    expect(prismaMock.operationalSignal.updateMany).not.toHaveBeenCalled();
-    expect(prismaMock.operationalSignal.upsert).not.toHaveBeenCalled();
+    expect(resolutionWrites).not.toHaveBeenCalled();
+    expect(signalWrites).not.toHaveBeenCalled();
   });
 
   it('mutates only OperationalSignal diagnostic state', async () => {
@@ -498,4 +523,19 @@ describe('Shopify orders/create PROCESSING supervised review diagnostics', () =>
     });
     expect(JSON.stringify(terminal)).not.toContain('not-returned@example.com');
   });
+  it('rejects a zero-row verification without silently retrying or returning a review item', async () => {
+    prismaMock.$queryRaw.mockResolvedValueOnce([]);
+    await expect(evaluateProcessingReviewSignals({ now })).rejects.toThrow('Unable to verify processing-review signal after a concurrent change');
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('verifies a legitimate resolved-repair no-op through the same statement contract', async () => {
+    prismaMock.operationalSignal.findUnique.mockResolvedValue({ triggeredAt: now, status: 'RESOLVED', metadata: { webhookEventId: 'event-processing-1' } });
+    prismaMock.operationalJob.findMany.mockResolvedValue([job('COMPLETED', { id: 'existing-repair', completedAt: now, payload: { operation: 'shopify_current_state_order_repair', executed: true, dryRun: false } })]);
+    expect(await evaluateProcessingReviewSignals({ now })).toEqual([]);
+    expect(prismaMock.$queryRaw.mock.calls[0][0].sql).toMatch(/^SELECT/);
+    expect(signalWrites).not.toHaveBeenCalled();
+    expect(resolutionWrites).not.toHaveBeenCalled();
+  });
+
 });

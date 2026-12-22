@@ -1,3 +1,4 @@
+import { coordinateFinancialVendor } from './financial-vendor-coordination.service.js';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
@@ -139,9 +140,7 @@ export async function applyBeforeSettlementFinancialCorrectionDeduction(input: {
   try {
     return await db.$transaction(async (tx) => {
       // Settlement drafting takes this same vendor lock before it snapshots candidate rows or deductions.
-      const vendorRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        SELECT "id" FROM "Vendor" WHERE "id" = ${lockKey.economicVendorId} FOR UPDATE
-      `);
+      const vendorRows = await coordinateFinancialVendor(tx, lockKey.economicVendorId);
       if (vendorRows.length !== 1) return fail('HISTORICAL_FINANCE_MISMATCH');
       await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT "id" FROM "RefundTerminalEvidenceReview" WHERE "id" = ${input.reviewId} FOR UPDATE

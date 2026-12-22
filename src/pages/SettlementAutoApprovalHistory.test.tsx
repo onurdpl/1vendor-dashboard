@@ -264,7 +264,7 @@ describe('Admin automatic approval history', () => {
         await userEvent.setup().click(screen.getByRole('button', { name: 'View 2 events' }));
         await screen.findByText(/a-event/);
       }
-      const label = channel === 'attempts' ? 'Older attempts' : channel === 'operational' ? 'Older operational errors' : 'Older events';
+      const label = channel === 'attempts' ? 'Older attempts' : channel === 'operational' ? 'Older operational errors' : 'More events';
       await userEvent.setup().click(screen.getByRole('button', { name: label }));
       view.switchVendor('sporjinal'); await openHistory(); await screen.findByText(b.id);
       await act(async () => {
@@ -363,7 +363,7 @@ describe('Admin automatic approval history', () => {
     expect(await screen.findByText('yalispor-older-safe-code')).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'View 2 events' }));
     await screen.findByText(/first-event/);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Older events' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'More events' }));
     expect(await screen.findByText(/second-event/)).toBeInTheDocument();
     expect(screen.getByText(/first-event/)).toBeInTheDocument();
     expect(screen.getByText('Loading automatic approval attempts…')).toBeInTheDocument();
@@ -439,7 +439,7 @@ describe('Admin automatic approval history', () => {
         await screen.findByText(/valid-event/);
       }
       await userEvent.setup().click(screen.getByRole('button', { name: channel === 'attempts' ? 'Older attempts' :
-        channel === 'operational' ? 'Older operational errors' : 'Older events' }));
+        channel === 'operational' ? 'Older operational errors' : 'More events' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded');
       expect(screen.getByText(a.id)).toBeInTheDocument();
       expect(screen.queryByText(foreign.id)).not.toBeInTheDocument();
@@ -508,6 +508,22 @@ describe('Admin automatic approval history', () => {
     await act(async () => {});
     expect(listMock).toHaveBeenCalledTimes(1); expect(operationalMock).toHaveBeenCalledTimes(1);
     expect(eventsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows allocation,unknown execution count,due consideration and separate retirement without mutation controls',async()=>{
+    const recovery:any={financialStatus:'DRAFT',financialResult:'UNRESOLVED',evidenceStatus:'COMPLETE',chainStatus:'Supported technical recovery',rootId:'root',parentId:'parent',successorId:null,position:2,eligibility:'NOT_DUE',nextEligibleAt:'2026-10-15T10:05:00.000Z',technicalExpiresAt:'2026-10-15T11:00:00.000Z',executionTimeKnown:false,allocation:{maximum:9,allocated:6,remaining:3,authorized:4,observed:null,successful:0},errors:[],retired:true,continuationGranted:false,originalCauseAvailable:false,asOf:'2026-10-15T10:01:00.000Z'};
+    listMock.mockResolvedValue(attemptPage([{...attempt,recovery}]));renderHistory();await openHistory();expect(await screen.findByText('6 of 9 execution slots allocated. 3 slots remain allocatable.')).toBeInTheDocument();expect(screen.getByText(/Execution time is not guaranteed/)).toBeInTheDocument();await userEvent.setup().click(screen.getByText('Recovery evidence'));expect(screen.getByText(/Actual executions: unavailable/)).toBeInTheDocument();expect(screen.getByText(/Old authority retired — this does not permit replay/)).toBeInTheDocument();expect(screen.getByText(/unavailable or unclassified/)).toBeInTheDocument();expect(screen.queryByRole('button',{name:/force|reset|replay|approve/i})).not.toBeInTheDocument();
+  });
+  it('labels events by durable semantics rather than timeline position',async()=>{
+    eventsMock.mockResolvedValue({...eventPage(attempt),events:[{id:'slot',outcome:'STARTED',reasonCode:'CANONICAL_EXECUTION_AUTHORIZED_V1',createdAt:attempt.createdAt,authorizationNumber:2},{id:'retire',outcome:'TECHNICAL_FAILURE',reasonCode:'EXACT_ATTEMPT_AUTHORITY_RETIRED_V1',createdAt:attempt.createdAt},{id:'continue',outcome:'STARTED',reasonCode:'INTERRUPTION_CONTINUATION_V1',createdAt:attempt.createdAt}]});renderHistory();await openHistory();await userEvent.setup().click(await screen.findByRole('button',{name:'View 2 events'}));expect(await screen.findByText(/Immediate retry authorized/)).toBeInTheDocument();expect(screen.getByText(/Old authority retired — no replay permission/)).toBeInTheDocument();expect(screen.getByText(/Separate automatic continuation authorized/)).toBeInTheDocument();
+  });
+
+  it.each(['null','failure','changed','missing','conflict'] as const)('clears obsolete Recovery summary during exact refresh and handles %s',async(mode)=>{
+    const recovery:any={financialStatus:'APPROVED',financialResult:'CONFIRMED_AUTOMATIC_SUCCESS',evidenceStatus:'COMPLETE',chainStatus:'Old verified assessment',rootId:'root',parentId:null,successorId:null,position:1,eligibility:'NO_FURTHER_APPROVAL',nextEligibleAt:null,technicalExpiresAt:null,executionTimeKnown:false,allocation:{maximum:9,allocated:3,remaining:6,authorized:1,observed:null,successful:1},errors:[],retired:false,continuationGranted:false,originalCauseAvailable:false,asOf:attempt.createdAt,evidenceCoverage:{complete:true,attempts:201,events:2001,frozenReferences:201,adjustments:201,refundEvidenceSnapshots:201}};
+    listMock.mockResolvedValue(attemptPage([{...attempt,recovery}]));const pending=deferred<any>();eventsMock.mockReturnValue(pending.promise);renderHistory();await openHistory();await screen.findByText('Old verified assessment');await userEvent.setup().click(screen.getByText('Recovery evidence'));expect(screen.getByText(/All applicable persisted evidence evaluated/)).toBeInTheDocument();await userEvent.setup().click(screen.getByRole('button',{name:'View 2 events'}));expect(screen.queryByText('Old verified assessment')).not.toBeInTheDocument();expect(screen.getByText('Recovery details unavailable.')).toBeInTheDocument();
+    if(mode==='failure')await act(async()=>pending.reject(new Error('Read failed')));
+    else {const next=mode==='null'?null:{...recovery,chainStatus:'New verified response',financialResult:'UNRESOLVED',evidenceStatus:mode==='missing'?'UNSUPPORTED':mode==='conflict'?'CONTRADICTORY':'COMPLETE'};await act(async()=>pending.resolve({...eventPage(attempt),attempt:{...attempt,recovery:next}}));}
+    expect(screen.queryByText('Old verified assessment')).not.toBeInTheDocument();if(mode==='null'||mode==='failure')expect(screen.getByText('Recovery details unavailable.')).toBeInTheDocument();else expect(screen.getByText('New verified response')).toBeInTheDocument();
   });
 
 });

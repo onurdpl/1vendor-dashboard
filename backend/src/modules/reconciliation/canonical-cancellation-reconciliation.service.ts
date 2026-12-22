@@ -1,3 +1,5 @@
+import {coordinateOrderFinancialVendors} from '../finance/financial-vendor-coordination.service.js';
+import {acquireShopifyOrderTransactionLock} from '../shopify/orders-create-ownership.service.js';
 import {
   CancellationReason,
   OperationalSignalSeverity,
@@ -299,6 +301,8 @@ export async function applyCanonicalCancellationInTransaction(input: {
     throw new Error('Partial Shopify order cancellation requires manual review and cannot be repaired automatically.');
   }
 
+  await acquireShopifyOrderTransactionLock(input.tx,input.canonicalOrder.sourceShopifyOrderId);
+  await coordinateOrderFinancialVendors(input.tx,input.canonicalOrder.sourceShopifyOrderId);
   const localOrder = await input.tx.shopifyOrder.findUnique({
     where: {
       sourceShopifyOrderId: input.canonicalOrder.sourceShopifyOrderId,
@@ -554,6 +558,8 @@ export function createCanonicalCancellationReconciliationService(env: AppEnv) {
     const voidedAt = canonicalOrder.cancelledAt ? new Date(canonicalOrder.cancelledAt) : new Date();
     const voidReason = `canonical_order_cancelled:${classification.reason ?? 'shopify'}`;
     await prisma.$transaction(async (tx) => {
+      await acquireShopifyOrderTransactionLock(tx,sourceShopifyOrderId);
+      await coordinateOrderFinancialVendors(tx,sourceShopifyOrderId);
       await tx.vendorAllocation.updateMany({
         where: {
           id: {

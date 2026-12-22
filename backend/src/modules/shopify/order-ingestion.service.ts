@@ -1,3 +1,4 @@
+import { coordinateOrderFinancialVendors } from '../finance/financial-vendor-coordination.service.js';
 import { VendorIntegrationProviderCode, VendorOutboundMethod } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import { upsertSaleLedgerForAllocation } from '../finance/sale-ledger.service.js';
@@ -832,6 +833,7 @@ export async function ingestShopifyOrderWebhook(input: OrderIngestionInput): Pro
         imageUrl: resolveImageUrl(lineItem),
       }));
 
+      await coordinateOrderFinancialVendors(tx,parsedOrder.sourceShopifyOrderId,resolvedLineItems.map(line=>line.vendorId));
       const existingOwnedLines = await tx.shopifyOrderLineItem.findMany({
         where: { order: { sourceShopifyOrderId: parsedOrder.sourceShopifyOrderId } },
         select: { sourceLineItemId: true, originalVendorId: true },
@@ -1005,7 +1007,7 @@ export async function ingestShopifyOrderWebhook(input: OrderIngestionInput): Pro
       }
 
       for (const allocationId of allocationIds) {
-        await upsertSaleLedgerForAllocation(tx, allocationId);
+        await upsertSaleLedgerForAllocation(tx, allocationId, 'ORDER_INGESTION');
       }
 
       if (newSopyoAllocations.size > 0) {

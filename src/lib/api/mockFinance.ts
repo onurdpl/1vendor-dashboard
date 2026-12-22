@@ -287,3 +287,12 @@ export function getMockVendorDebtHistory(vendorId?: VendorId): VendorDebtHistory
     ],
   };
 }
+
+/** Explicit demonstration data only. Never a real-request failure fallback. */
+export function getMockFinancePosition(scope:import('./contracts').FinancePositionScope):import('./contracts').FinancePositionResponse {
+  const coverage={vendors:scope.vendorId?1:0,settlements:0,sources:0,unknown:0};
+  return {version:1,asOf:'2026-12-11T00:00:00.000Z',timezone:'Europe/Istanbul',scope,readOnly:true,executionPermission:false,
+    amounts:[],settlements:[],sources:[],payments:[],pipeline:[],coverage,subsetsMayOverlap:true,
+    ...(scope.audience==='ADMIN'?{vendorBreakdown:scope.vendorId?[{vendorId:scope.vendorId,vendorName:scope.vendorId,amounts:[],coverage}]:[]}:{}),
+  };
+}

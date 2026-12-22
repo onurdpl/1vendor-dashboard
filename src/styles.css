@@ -6160,9 +6160,25 @@ h3 {
 }
 
 .diagnostics-control-center .op-event-row {
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: 8px;
   padding: 8px;
   border-radius: 7px;
+}
+
+.diagnostics-control-center .op-event-row > * {
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .diagnostics-control-center .op-event-row:not(.reconciliation-event-row) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .diagnostics-control-center .op-event-row:not(.reconciliation-event-row) > span:last-child {
+    grid-column: 2;
+  }
 }
 
 .diagnostics-control-center .op-event-row strong {
@@ -18829,4 +18845,41 @@ summary.provider-response-heading::-webkit-details-marker {
 .vendor-selector__pagination button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+/* Authoritative Finance Overview: isolated from existing transaction/detail UI. */
+.finance-position { display:grid; gap:var(--space-4); }
+.finance-position-meta,.finance-position-scope { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3); }
+.finance-position-scope { margin-bottom:var(--space-4); }
+.finance-position-currency,.finance-position-group { display:grid; gap:var(--space-2); }
+.finance-position-group .op-kpi-row { grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); }
+.finance-position-group p,.finance-position-footnote { color:var(--op-muted); }
+.finance-position-notice { padding:var(--space-3); border-left:3px solid var(--op-warning,#b7791f); background:var(--op-surface); }
+.finance-position-breakdown summary { cursor:pointer; padding:var(--space-3) 0; font-weight:600; }
+.finance-position-table { overflow-x:auto; }
+.finance-position-table table { width:100%; border-collapse:collapse; }
+.finance-position-table th,.finance-position-table td { text-align:left; padding:var(--space-3); border-bottom:1px solid var(--op-border); vertical-align:top; }
+.finance-position-table small { display:block; margin-top:4px; }
+.finance-position-table button { text-align:left; }
+
+.finance-position .op-kpi { min-width:0; }
+.finance-position .op-kpi strong { overflow-wrap:anywhere; }
+
+
+/* R04G2: only system inspection, never the selected-Vendor working tables. */
+.scheduled-settlements-page [aria-label="System-wide scheduled job inspection"],
+.scheduled-settlements-page [aria-label="System-wide scheduled job inspection"] * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.scheduled-settlements-page [aria-label="System-wide scheduled job inspection"] .scheduled-result-list details {
+  grid-column: 1 / -1;
+}
+.scheduled-settlements-page [aria-label="System-wide scheduled job inspection"] input {
+  max-width: 100%;
+}
+@media (max-width: 640px) {
+  .scheduled-settlements-page [aria-label="System-wide scheduled job inspection"] .scheduled-result-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

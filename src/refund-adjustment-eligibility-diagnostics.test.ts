@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   backfillPendingRefundAdjustments,
+  backfillExactRefundAdjustment,
+  discoverRefundAdjustmentEligibility,
   classifyRefundAdjustmentEligibility,
   previewPendingRefundAdjustmentApplication,
   previewRefundAdjustmentEligibility,
@@ -412,6 +414,8 @@ describe('refund adjustment eligibility diagnostics', () => {
       createdBy: 'admin-user',
     };
     const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{id:'yalispor'}]),
+      $executeRaw: vi.fn().mockResolvedValue(1),
       financeLedgerEntry: {
         findUnique: vi.fn().mockResolvedValue(refundLedgerRow()),
       },
@@ -468,7 +472,9 @@ describe('refund adjustment eligibility diagnostics', () => {
   it('rechecks snapshot authority inside confirmed backfill and fails closed when it disappears', async () => {
     const row = refundLedgerRow();
     const tx = {
-      financeLedgerEntry: { findUnique: vi.fn() },
+      $queryRaw: vi.fn().mockResolvedValue([{id:'yalispor'}]),
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      financeLedgerEntry: { findUnique: vi.fn().mockResolvedValue({vendorId:'yalispor'}) },
       refundEvidenceSnapshot: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() },
       settlementRefundAdjustment: { upsert: vi.fn() },
       vendorBalanceEvent: { create: vi.fn() },
@@ -486,7 +492,7 @@ describe('refund adjustment eligibility diagnostics', () => {
     expect(result.summary).toEqual({ eligible: 1, created: 0, alreadyExisting: 0, skipped: 1, failed: 1 });
     expect(result.skippedRecords[0].reason).toContain('no accepted evidence snapshot');
     expect(tx.refundEvidenceSnapshot.findUnique).toHaveBeenCalledTimes(1);
-    expect(tx.financeLedgerEntry.findUnique).not.toHaveBeenCalled();
+    expect(tx.financeLedgerEntry.findUnique).toHaveBeenCalledWith({where:{id:row.id},select:{vendorId:true}});
     expect(tx.settlementRefundAdjustment.upsert).not.toHaveBeenCalled();
     expect(tx.refundEvidenceSnapshot.create).not.toHaveBeenCalled();
     expect(tx.vendorBalanceEvent.create).not.toHaveBeenCalled();
@@ -786,8 +792,11 @@ describe('refund adjustment eligibility diagnostics', () => {
     expect(result.pendingAdjustmentCount).toBe(0);
     expect(result.pendingAdjustmentTotalMinor).toBe(0);
     expect(result.netAfterPendingRefundAdjustmentsMinor).toBe(0);
-    expect(db.settlementRefundAdjustment.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      take: 25,
+    const [financialQuery, diagnosticQuery] = db.settlementRefundAdjustment.findMany.mock.calls.map(([query]) => query);
+    expect(financialQuery).not.toHaveProperty('take');
+    expect(financialQuery).not.toHaveProperty('skip');
+    expect(financialQuery).toEqual(expect.objectContaining({
+      orderBy: { createdAt: 'asc' },
       where: {
         vendorId: 'sporjinal',
         status: {
@@ -797,5 +806,73 @@ describe('refund adjustment eligibility diagnostics', () => {
         currencyCode: 'TRY',
       },
     }));
+    expect(diagnosticQuery).toEqual(expect.objectContaining({ take: 25, where: { vendorId: 'sporjinal' } }));
+  });
+
+  it('R01A keeps complete financial aggregates even when the diagnostic sample limit is one', async () => {
+    const records = Array.from({ length: 151 }, (_, index) => ({
+      id: `authority-${index}`, originalOrderId: `order-${index}`,
+      refundRecordId: `refund-${index}`, refundFinanceLedgerEntryId: `ledger-${index}`,
+      originalSettlementApprovalId: null, originalSettlementCommissionInvoiceId: null,
+      amountMinor: 10000, originalAmountMinor: 10000, appliedAmountMinor: 0,
+      remainingAmountMinor: 10000, status: 'PENDING', currencyCode: 'TRY', reason: 'Existing pending authority',
+    }));
+    const findMany = vi.fn().mockResolvedValueOnce(records).mockResolvedValueOnce(records.slice(0, 1));
+    const result = await previewPendingRefundAdjustmentApplication({
+      vendorId: 'own', currencyCode: 'TRY', currentCandidateNetPayableMinor: 2000000,
+      limit: 1, db: { settlementRefundAdjustment: { findMany } } as never,
+    });
+    expect(result.pendingAdjustmentCount).toBe(151);
+    expect(result.pendingAdjustmentTotalMinor).toBe(1510000);
+    expect(result.netAfterPendingRefundAdjustmentsMinor).toBe(490000);
+    expect(result.records.map(record => record.adjustmentId)).toEqual(records.map(record => record.id));
+    expect(findMany.mock.calls[0][0]).not.toHaveProperty('take');
+    expect(findMany.mock.calls[1][0]).toMatchObject({ take: 1 });
+    expect(result.diagnosticExclusions.eligiblePending).toBe(1);
+    expect(result.writesPerformed).toBe(false);
+  });
+});
+
+
+describe('R04E2 read-only query validation', () => {
+  it('rejects malformed or out-of-scope opt-in input before querying', async () => {
+    for (const query of [
+      { pagination: 'cursor', limit: '0' }, { pagination: 'cursor', limit: '251' },
+      { pagination: 'cursor', limit: '1.2' }, { pagination: 'cursor', offset: '250' },
+      { pagination: 'cursor', cursor: 'bad!' }, { pagination: 'cursor', recommendedAction: 'INVENTED' },
+      { pagination: 'cursor', refundFinanceLedgerEntryId: 'ledger', cursor: 'opaque' },
+    ]) await expect(discoverRefundAdjustmentEligibility('actor', query)).rejects.toThrow('Invalid diagnostic');
+  });
+});
+
+
+describe('R04E4 exact-ledger transactional selection', () => {
+  it('coordinates the requested Vendor before exact unbounded lookup and skips current ineligible authority', async () => {
+    let coordinated = false;
+    const row = refundLedgerRow({ refundEvidenceSnapshot: null });
+    const findMany = vi.fn(async (query: any) => {
+      expect(coordinated).toBe(true);
+      expect(query.where).toMatchObject({ id: row.id, vendorId: 'yalispor', entryType: 'refund' });
+      expect(query).not.toHaveProperty('take');
+      return [row];
+    });
+    const upsert = vi.fn();
+    const tx = { $queryRaw: vi.fn().mockResolvedValue([{ id: 'yalispor' }]),
+      $executeRaw: vi.fn(async () => { coordinated = true; return 1; }),
+      financeLedgerEntry: { findMany }, settlementRefundAdjustment: { upsert } };
+    const transaction = vi.fn(async (callback: any) => callback(tx));
+    const result = await backfillExactRefundAdjustment({ vendorId: 'yalispor', refundFinanceLedgerEntryId: row.id,
+      createdBy: 'admin', db: { $transaction: transaction } as never });
+    expect(result.summary).toEqual({ eligible: 0, created: 0, alreadyExisting: 0, skipped: 1, failed: 0 });
+    expect(result.exactTarget).toEqual({ vendorId: 'yalispor', refundFinanceLedgerEntryId: row.id, inspected: 1, writerAttempted: false });
+    expect(result.skippedRecords[0].recommendedAction).toBe('UNKNOWN');expect(upsert).not.toHaveBeenCalled();
+    expect(transaction).toHaveBeenCalledTimes(1);expect(transaction.mock.calls[0]).toHaveLength(1);
+  });
+  it('rejects absent targets without querying another window', async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const tx = { $queryRaw: vi.fn().mockResolvedValue([{ id: 'own' }]), $executeRaw: vi.fn().mockResolvedValue(1), financeLedgerEntry: { findMany } };
+    await expect(backfillExactRefundAdjustment({ vendorId: 'own', refundFinanceLedgerEntryId: 'absent', createdBy: 'admin',
+      db: { $transaction: async (cb: any) => cb(tx) } as never })).rejects.toMatchObject({ statusCode: 404 });
+    expect(findMany).toHaveBeenCalledTimes(1);
   });
 });

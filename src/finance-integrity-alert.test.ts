@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('../backend/src/modules/finance/financial-vendor-coordination.service.js',()=>({coordinateAllocationFinancialVendors:vi.fn(async()=>{})}));
 
 import {
   acknowledgeFinanceIntegrityAlert,
@@ -58,8 +59,10 @@ function buildDb(allocations: AllocationInput[] = []) {
 
   return {
     __alerts: alerts,
+    financeLedgerEntry:{findMany:async()=>[]},
+    allocationEconomicTransfer:{findUnique:async()=>null},
     financeIntegrityAlert: {
-      findUnique: async (args: { where: { id: string } }) => alerts.find((alert) => alert.id === args.where.id) ?? null,
+      findUnique: async (args: { where: { id?: string;dedupeKey?:string } }) => alerts.find((alert) => args.where.id ? alert.id===args.where.id : alert.dedupeKey===args.where.dedupeKey) ?? null,
       upsert: async (args: { where: { dedupeKey: string }; create: Record<string, unknown>; update: Record<string, unknown> }) => {
         const existing = alerts.find((alert) => alert.dedupeKey === args.where.dedupeKey);
         if (existing) {
@@ -143,6 +146,7 @@ function buildDb(allocations: AllocationInput[] = []) {
       },
     },
     vendorAllocation: {
+      findMany:async()=>[],
       findUnique: async (args: { where: { id: string } }) => {
         const allocation = allocations.find((item) => item.id === args.where.id);
         if (!allocation) {

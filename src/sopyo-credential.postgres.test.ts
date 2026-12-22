@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -26,7 +27,7 @@ describeWithPostgres('Sopyo credential storage on isolated PostgreSQL', () => {
     process.env.DATABASE_URL = databaseUrl;
     ({ saveOrReplaceSopyoCredential: save, hasSopyoCredential: has,
       getDecryptedSopyoCredentialForInternalUse: get } = await import('../backend/src/modules/vendor-integration/sopyo-credential.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
   });
 

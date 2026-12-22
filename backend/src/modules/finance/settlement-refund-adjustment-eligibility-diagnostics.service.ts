@@ -1,3 +1,4 @@
+import { coordinateFinancialVendor } from './financial-vendor-coordination.service.js';
 import { Prisma, SettlementRefundAdjustmentStatus, VendorBalanceEventType } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import { isLedgerVoided } from './active-ledger-policy.service.js';
@@ -72,12 +73,13 @@ export type RefundAdjustmentEligibilityPreview = {
     unknown: number;
   };
   records: RefundAdjustmentEligibilityRecord[];
+  diagnosticCoverage?: { mode: 'SAMPLED'; complete: false; limit: number; returnedRecords: number; recommendedActionFilterAfterRetrieval: true };
 };
 
 type RefundAdjustmentEligibilityDbClient = Pick<Prisma.TransactionClient, 'financeLedgerEntry'>;
 type RefundAdjustmentBackfillTransaction = Pick<
   Prisma.TransactionClient,
-  'financeLedgerEntry' | 'refundEvidenceSnapshot' | 'settlementRefundAdjustment'
+  'financeLedgerEntry' | 'refundEvidenceSnapshot' | 'settlementRefundAdjustment' | '$queryRaw' | '$executeRaw'
 >;
 type RefundAdjustmentBackfillDbClient = RefundAdjustmentBackfillTransaction & {
   $transaction<T>(callback: (tx: RefundAdjustmentBackfillTransaction) => Promise<T>): Promise<T>;
@@ -149,6 +151,7 @@ export type PendingRefundAdjustmentApplicationPreview = {
     cancelled: number;
   };
   notes: string[];
+  diagnosticCoverage?: { mode: 'SAMPLED'; complete: false; limit: number; recordsExamined: number };
 };
 
 type RefundLedgerRow = Prisma.PromiseReturnType<typeof findRefundLedgerRows>[number];
@@ -412,6 +415,7 @@ async function findRefundLedgerRows(
     orderNumber?: string | null;
     limit?: number;
   },
+  discovery?: { complete: true; refundFinanceLedgerEntryId?: string },
 ) {
   const orderNumber = input.orderNumber?.trim();
   const normalizedOrderNumber = orderNumber ? normalizeOrderNumber(orderNumber) : null;
@@ -419,6 +423,7 @@ async function findRefundLedgerRows(
   return db.financeLedgerEntry.findMany({
     where: {
       entryType: 'refund',
+      ...(discovery?.refundFinanceLedgerEntryId ? { id: discovery.refundFinanceLedgerEntryId } : {}),
       ...(input.vendorId ? { vendorId: input.vendorId } : {}),
       ...(normalizedOrderNumber
         ? {
@@ -530,7 +535,7 @@ async function findRefundLedgerRows(
     orderBy: {
       createdAt: 'desc',
     },
-    take: input.limit ?? 100,
+    ...(discovery?.complete ? {} : { take: input.limit ?? 100 }),
   });
 }
 
@@ -551,6 +556,8 @@ export async function previewRefundAdjustmentEligibility(input: {
     writesPerformed: false,
     summary: summarize(classified),
     records: classified,
+    diagnosticCoverage: { mode: 'SAMPLED', complete: false, limit: input.limit ?? 100,
+      returnedRecords: classified.length, recommendedActionFilterAfterRetrieval: true },
   };
 }
 
@@ -602,6 +609,11 @@ export async function backfillPendingRefundAdjustments(input: {
 
     try {
       const result = await db.$transaction(async (tx: RefundAdjustmentBackfillTransaction) => {
+        await coordinateFinancialVendor(tx, record.vendorId);
+        const ledger = await tx.financeLedgerEntry.findUnique({
+          where: { id: record.refundFinanceLedgerEntryId }, select: { vendorId: true },
+        });
+        if (!ledger || ledger.vendorId !== record.vendorId) throw new Error('Refund backfill economic owner changed.');
         const snapshot = await tx.refundEvidenceSnapshot.findUnique({
           where: { refundFinanceLedgerEntryId: record.refundFinanceLedgerEntryId },
           select: { refundRecordId: true },
@@ -669,6 +681,7 @@ export async function previewPendingRefundAdjustmentApplication(input: {
   vendorId: string;
   currencyCode?: string | null;
   currentCandidateNetPayableMinor?: number | null;
+  /** Bounds only the diagnostic sample; financial authority is complete. */
   limit?: number;
   db?: RefundAdjustmentApplicationPreviewDbClient;
 }): Promise<PendingRefundAdjustmentApplicationPreview> {
@@ -688,7 +701,7 @@ export async function previewPendingRefundAdjustmentApplication(input: {
     orderBy: {
       createdAt: 'asc',
     },
-    take: input.limit ?? 100,
+    // Financial selection and aggregates must include every matching source.
     select: {
       id: true,
       originalOrderId: true,
@@ -761,7 +774,34 @@ export async function previewPendingRefundAdjustmentApplication(input: {
   const currentCandidateNetPayableMinor = Number.isFinite(input.currentCandidateNetPayableMinor)
     ? Number(input.currentCandidateNetPayableMinor)
     : null;
-  const diagnosticExclusions = diagnosticRows.reduce<PendingRefundAdjustmentApplicationPreview['diagnosticExclusions']>(
+  const diagnosticExclusions = summarizeAdjustmentExclusions(diagnosticRows, currencyCode);
+
+  return {
+    ok: true,
+    writesPerformed: false,
+    vendorId: input.vendorId,
+    pendingAdjustmentCount: records.length,
+    pendingAdjustmentTotalMinor,
+    currentCandidateNetPayableMinor,
+    netAfterPendingRefundAdjustmentsMinor:
+      currentCandidateNetPayableMinor === null ? null : currentCandidateNetPayableMinor - pendingAdjustmentTotalMinor,
+    currencyCode: currencyCode ?? records[0]?.currencyCode ?? null,
+    records,
+    diagnosticExclusions,
+    diagnosticCoverage: { mode: 'SAMPLED', complete: false, limit: input.limit ?? 100, recordsExamined: diagnosticRows.length },
+    notes: [
+      'Preview only — partial applications are created only when an admin creates a settlement draft.',
+      'Existing settlement totals are unchanged by this read-only preview.',
+      'Currency mismatches are excluded; Sporgym does not convert adjustment currencies.',
+      'Already applied, blocked, cancelled, and zero-remaining adjustments are excluded from settlement draft application.',
+    ],
+  };
+}
+
+
+type AdjustmentDiagnosticRow = { status: string; amountMinor: number; remainingAmountMinor: number | null; currencyCode: string };
+function summarizeAdjustmentExclusions(diagnosticRows: AdjustmentDiagnosticRow[], currencyCode: string | null) {
+  return diagnosticRows.reduce<PendingRefundAdjustmentApplicationPreview['diagnosticExclusions']>(
     (summary, row) => {
       const remainingAmountMinor = row.remainingAmountMinor ?? row.amountMinor;
       const status = normalize(row.status);
@@ -796,24 +836,153 @@ export async function previewPendingRefundAdjustmentApplication(input: {
       cancelled: 0,
     },
   );
+}
 
-  return {
-    ok: true,
-    writesPerformed: false,
-    vendorId: input.vendorId,
-    pendingAdjustmentCount: records.length,
-    pendingAdjustmentTotalMinor,
-    currentCandidateNetPayableMinor,
-    netAfterPendingRefundAdjustmentsMinor:
-      currentCandidateNetPayableMinor === null ? null : currentCandidateNetPayableMinor - pendingAdjustmentTotalMinor,
-    currencyCode: currencyCode ?? records[0]?.currencyCode ?? null,
-    records,
-    diagnosticExclusions,
-    notes: [
-      'Preview only — partial applications are created only when an admin creates a settlement draft.',
-      'Existing settlement totals are unchanged by this read-only preview.',
-      'Currency mismatches are excluded; Sporgym does not convert adjustment currencies.',
-      'Already applied, blocked, cancelled, and zero-remaining adjustments are excluded from settlement draft application.',
-    ],
+export class RefundAdjustmentDiagnosticQueryError extends Error {
+  constructor(message: string, readonly statusCode = 400) { super(message); }
+}
+const diagnosticActions = new Set<RefundAdjustmentRecommendedAction>([
+  'CREATE_PENDING_ADJUSTMENT', 'ALREADY_HAS_ADJUSTMENT', 'VENDOR_DEBT_REQUIRED',
+  'NOT_AFTER_APPROVED_OR_INVOICED_SETTLEMENT', 'MISSING_RELATED_SALE_LEDGER',
+  'NO_ACTIVE_SALE_LEDGER', 'MULTIPLE_ACTIVE_SALE_LEDGERS', 'ECONOMIC_OWNER_MISMATCH',
+  'MISSING_APPROVED_SETTLEMENT_LINE', 'MISSING_VENDOR_ALLOCATION', 'ZERO_OR_INVALID_AMOUNT', 'UNKNOWN',
+]);
+
+/** Opt-in Admin display contract only. Never called by backfill or a financial writer. */
+export async function discoverRefundAdjustmentEligibility(actorId: string, query: Record<string, unknown>) {
+  const invalid = (): never => { throw new RefundAdjustmentDiagnosticQueryError('Invalid diagnostic query or cursor context.'); };
+  if (!actorId || query.pagination !== 'cursor' ||
+    Object.keys(query).some(key => !['pagination', 'vendorId', 'orderNumber', 'recommendedAction', 'status', 'limit', 'cursor', 'refundFinanceLedgerEntryId'].includes(key)) ||
+    Object.values(query).some(value => typeof value !== 'string')) return invalid();
+  const text = (key: string) => {
+    if (query[key] === undefined) return null;
+    const value = (query[key] as string).trim();
+    if (!value) return invalid();
+    return value;
   };
+  const vendorId = text('vendorId'), orderNumber = text('orderNumber');
+  const action = text('recommendedAction')?.toUpperCase() ?? text('status')?.toUpperCase() ?? null;
+  if (action && !diagnosticActions.has(action as RefundAdjustmentRecommendedAction)) return invalid();
+  if (query.recommendedAction !== undefined && query.status !== undefined &&
+    String(query.status).trim().toUpperCase() !== action) return invalid();
+  const exactId = text('refundFinanceLedgerEntryId');
+  if (exactId && (query.cursor !== undefined || action)) return invalid();
+  const limit = query.limit === undefined ? 100 : typeof query.limit === 'string' && /^[1-9]\d*$/.test(query.limit) ? Number(query.limit) : NaN;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 250) return invalid();
+  const binding = { actorId, vendorId, orderNumber, recommendedAction: action, refundFinanceLedgerEntryId: exactId, limit };
+  let position: { createdAt: string; id: string } | null = null;
+  const requestCursor = query.cursor === undefined ? null : query.cursor as string;
+  if (requestCursor !== null) {
+    try {
+      if (!requestCursor || !/^[A-Za-z0-9_-]+$/.test(requestCursor)) return invalid();
+      const raw = Buffer.from(requestCursor, 'base64url').toString('utf8');
+      if (Buffer.from(raw).toString('base64url') !== requestCursor) return invalid();
+      const token = JSON.parse(raw);
+      if (Object.keys(token).sort().join(',') !== 'binding,kind,position,v' || token.v !== 1 || token.kind !== 'refund-eligibility' ||
+        JSON.stringify(token.binding) !== JSON.stringify(binding) || !token.position ||
+        Object.keys(token.position).sort().join(',') !== 'createdAt,id' || typeof token.position.id !== 'string' || !token.position.id ||
+        typeof token.position.createdAt !== 'string' || !Number.isFinite(Date.parse(token.position.createdAt)) ||
+        new Date(token.position.createdAt).toISOString() !== token.position.createdAt) return invalid();
+      position = token.position;
+    } catch { return invalid(); }
+  }
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+    // Complete classification and counts share this snapshot. No candidate-count ceiling.
+    const rows = await findRefundLedgerRows(tx, { vendorId, orderNumber },
+      { complete: true, ...(exactId ? { refundFinanceLedgerEntryId: exactId } : {}) });
+    if (exactId && !rows.length) throw new RefundAdjustmentDiagnosticQueryError('Refund ledger diagnostic not found.', 404);
+    const all = rows.map(classifyRefundAdjustmentEligibility).sort((a, b) =>
+      Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.refundFinanceLedgerEntryId < b.refundFinanceLedgerEntryId ? 1 : a.refundFinanceLedgerEntryId > b.refundFinanceLedgerEntryId ? -1 : 0));
+    const matching = all.filter(record => !action || record.recommendedAction === action);
+    const remaining = position ? matching.filter(record => record.createdAt < position!.createdAt ||
+      (record.createdAt === position!.createdAt && record.refundFinanceLedgerEntryId < position!.id)) : matching;
+    const records = remaining.slice(0, limit), hasMore = remaining.length > records.length, last = records.at(-1);
+    const nextCursor = hasMore && last ? Buffer.from(JSON.stringify({ v: 1, kind: 'refund-eligibility', binding,
+      position: { createdAt: last.createdAt, id: last.refundFinanceLedgerEntryId } })).toString('base64url') : null;
+    return { ok: true, writesPerformed: false, records, summary: summarize(records),
+      page: { requestCursor, nextCursor, hasMore, limit, returnedRecords: records.length,
+        totalRecords: all.length, matchingRecords: matching.length },
+      evaluation: { complete: true, asOf: new Date().toISOString(), scope: { vendorId, orderNumber, recommendedAction: action, refundFinanceLedgerEntryId: exactId },
+        populationSummary: summarize(all), matchingSummary: summarize(matching) } };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+/** Complete exclusion diagnostics are opt-in and never participate in financial selection. */
+export async function previewCompleteRefundAdjustmentDiagnostics(input: { vendorId: string; currencyCode?: string | null; limit?: number }) {
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+    const preview = await previewPendingRefundAdjustmentApplication({ ...input, db: tx });
+    const diagnosticRows = await tx.settlementRefundAdjustment.findMany({ where: { vendorId: input.vendorId },
+      select: { status: true, amountMinor: true, remainingAmountMinor: true, currencyCode: true } });
+    return { ...preview, completeDiagnosticExclusions: summarizeAdjustmentExclusions(diagnosticRows, input.currencyCode?.trim() || null),
+      completeDiagnosticCoverage: { mode: 'COMPLETE' as const, complete: true, recordsExamined: diagnosticRows.length, asOf: new Date().toISOString() } };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+export class ExactRefundAdjustmentBackfillError extends Error {
+  constructor(message: string, readonly statusCode = 400) { super(message); }
+}
+
+/** One owner-confirmed target; the caller authenticates the Admin. No legacy window or GET transaction. */
+export async function backfillExactRefundAdjustment(input: {
+  vendorId: string;
+  refundFinanceLedgerEntryId: string;
+  createdBy: string;
+  db?: RefundAdjustmentBackfillDbClient;
+}): Promise<RefundAdjustmentBackfillResult & {
+  exactTarget: { vendorId: string; refundFinanceLedgerEntryId: string; inspected: 1; writerAttempted: boolean };
+}> {
+  if (![input.vendorId, input.refundFinanceLedgerEntryId, input.createdBy].every(value => typeof value === 'string' && value.trim())) {
+    throw new ExactRefundAdjustmentBackfillError('Vendor, refund ledger and authenticated Admin identity are required.');
+  }
+  const vendorId = input.vendorId.trim(), refundFinanceLedgerEntryId = input.refundFinanceLedgerEntryId.trim();
+  const db = (input.db ?? prisma) as RefundAdjustmentBackfillDbClient;
+  return db.$transaction(async tx => {
+    await coordinateFinancialVendor(tx, vendorId);
+    const rows = await findRefundLedgerRows(tx, { vendorId }, { complete: true, refundFinanceLedgerEntryId });
+    const row = rows[0];
+    if (!row || row.id !== refundFinanceLedgerEntryId || row.vendorId !== vendorId) {
+      throw new ExactRefundAdjustmentBackfillError('Refund ledger not found in the requested Vendor scope.', 404);
+    }
+    const record = classifyRefundAdjustmentEligibility(row);
+    const result: RefundAdjustmentBackfillResult & {
+      exactTarget: { vendorId: string; refundFinanceLedgerEntryId: string; inspected: 1; writerAttempted: boolean };
+    } = {
+      ok: true, writesPerformed: false,
+      summary: { eligible: 0, created: 0, alreadyExisting: 0, skipped: 0, failed: 0 },
+      createdRecords: [], skippedRecords: [],
+      exactTarget: { vendorId, refundFinanceLedgerEntryId, inspected: 1, writerAttempted: false },
+    };
+    if (record.recommendedAction !== 'CREATE_PENDING_ADJUSTMENT') {
+      result.summary.alreadyExisting = record.recommendedAction === 'ALREADY_HAS_ADJUSTMENT' ? 1 : 0;
+      result.summary.skipped = 1;
+      result.skippedRecords.push({ refundFinanceLedgerEntryId, refundRecordId: record.refundRecordId,
+        recommendedAction: record.recommendedAction,
+        reason: record.blockerReason ?? (record.recommendedAction === 'ALREADY_HAS_ADJUSTMENT'
+          ? 'Settlement refund adjustment already exists.' : 'Refund ledger is not eligible for backfill.') });
+      return result;
+    }
+    // Exact classification and accepted snapshot linkage were re-read after Vendor coordination.
+    if (!record.refundRecordId) throw new ExactRefundAdjustmentBackfillError('Refund evidence changed before backfill.', 409);
+    result.summary.eligible = 1;
+    result.exactTarget.writerAttempted = true;
+    const adjustment = await createSettlementRefundAdjustmentForRefundLedger(tx, {
+      refundFinanceLedgerEntryId, refundRecordId: record.refundRecordId, createdBy: input.createdBy.trim(),
+    });
+    if (!adjustment) {
+      result.summary.failed = 1; result.summary.skipped = 1;
+      result.skippedRecords.push({ refundFinanceLedgerEntryId, refundRecordId: record.refundRecordId,
+        recommendedAction: record.recommendedAction, reason: 'Eligibility changed before adjustment could be created.' });
+      return result;
+    }
+    if (adjustment.vendorId !== vendorId || adjustment.refundFinanceLedgerEntryId !== refundFinanceLedgerEntryId ||
+        adjustment.refundRecordId !== record.refundRecordId) {
+      throw new ExactRefundAdjustmentBackfillError('Refund adjustment identity changed before backfill.', 409);
+    }
+    result.writesPerformed = true; result.summary.created = 1;
+    result.createdRecords.push({ id: adjustment.id, refundFinanceLedgerEntryId: adjustment.refundFinanceLedgerEntryId,
+      refundRecordId: adjustment.refundRecordId, vendorId: adjustment.vendorId, status: adjustment.status });
+    return result;
+  });
 }

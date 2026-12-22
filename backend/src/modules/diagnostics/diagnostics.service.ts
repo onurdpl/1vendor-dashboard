@@ -641,8 +641,21 @@ function buildWebhookDiagnosticsEvent(event: {
   };
 }
 
-export async function listWebhookDiagnostics(options: { limit?: number; offset?: number } = {}): Promise<AdminWebhookDiagnosticsResponse> {
-  const webhookEvents = await prisma.webhookEvent.findMany({
+export async function listWebhookDiagnostics(options: { limit?: number; offset?: number; search?: string; topic?: string; status?: string; payload?: string; eligibility?: string } = {}): Promise<AdminWebhookDiagnosticsResponse> {
+  return prisma.$transaction(async (tx) => {
+  await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+  const events: AdminWebhookDiagnosticsEvent[] = [];
+  const topics = new Set<string>();
+  let matchingCount = 0;
+  const search = options.search?.trim().toLowerCase() ?? '';
+  const directPage = !search && [options.topic, options.status, options.payload, options.eligibility].every(value => !value || value === 'all');
+  const completeCount = directPage ? await tx.webhookEvent.count() : null;
+  if (directPage) {
+    const allTopics = await tx.webhookEvent.findMany({ select: { topic: true }, distinct: ['topic'] });
+    allTopics.forEach(row => topics.add(row.topic));
+  }
+  for (let batchOffset = directPage ? options.offset ?? 0 : 0;; batchOffset += 100) {
+  const webhookEvents = await tx.webhookEvent.findMany({
     select: {
       id: true,
       topic: true,
@@ -668,19 +681,33 @@ export async function listWebhookDiagnostics(options: { limit?: number; offset?:
         take: 5,
       },
     },
-    orderBy: {
-      receivedAt: 'desc',
-    },
-    take: options.limit ?? 100,
-    skip: options.offset ?? 0,
+    orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+    take: directPage ? options.limit ?? 100 : 100,
+    skip: batchOffset,
   });
 
-  const events = webhookEvents.map((event) => buildWebhookDiagnosticsEvent(event));
+  for (const raw of webhookEvents) {
+    const event = buildWebhookDiagnosticsEvent(raw);
+    topics.add(event.topic);
+    if (options.topic && options.topic !== 'all' && event.topic !== options.topic) continue;
+    if (options.status && options.status !== 'all' && event.status !== options.status) continue;
+    if (options.payload === 'available' && !event.payloadAvailable || options.payload === 'missing' && event.payloadAvailable) continue;
+    if (options.eligibility === 'replayable' && !event.replayEligible || options.eligibility === 'recoverable' && !event.recoverEligible || options.eligibility === 'blocked' && (event.replayEligible || event.recoverEligible)) continue;
+    const searchable = [event.id,event.topic,event.status,event.processingStatus,event.shopDomain,event.shopifyWebhookId,event.eventId,event.payloadHash,event.lastErrorSummary,event.recommendedAction,event.affectedEntities.shopifyOrderId,event.affectedEntities.shopifyOrderNumber,event.affectedEntities.shopifyReturnId,event.affectedEntities.shopifyRefundId,event.affectedEntities.shopifyFulfillmentId].filter(Boolean).join(' ').toLowerCase();
+    if (search && !searchable.includes(search)) continue;
+    const index = matchingCount++;
+    if ((directPage || index >= (options.offset ?? 0)) && events.length < (options.limit ?? 100)) events.push(event);
+  }
+  if (directPage || webhookEvents.length < 100) break;
+  }
 
   return {
     summary: buildWebhookEventSummary(events),
     events,
+    coverage: { matchingCount: completeCount ?? matchingCount, returnedCount: events.length, offset: options.offset ?? 0, pageSize: options.limit ?? 100, hasMore: (options.offset ?? 0) + events.length < (completeCount ?? matchingCount) },
+    topics: [...topics].sort(),
   };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
 export async function getWebhookDiagnosticById(webhookEventId: string): Promise<AdminWebhookDiagnosticDetail | null> {
@@ -1678,9 +1705,17 @@ export async function listShopifyWebhookSubscriptionDiagnostics(env: AppEnv) {
   };
 }
 
-export async function getOrderWebhookEventsDiagnostic(orderNumber: string, options: { limit?: number } = {}) {
+export async function getOrderWebhookEventsDiagnostic(orderNumber: string, options: { limit?: number; offset?: number } = {}, tx?: Prisma.TransactionClient, resolvedOrder?: { id: string; sourceShopifyOrderId: string; sourceShopifyOrderNumber: string }) {
+  if (tx) return readOrderWebhookEventsDiagnostic(orderNumber, options, tx, resolvedOrder);
+  return prisma.$transaction(async snapshot => {
+    await snapshot.$executeRaw`SET TRANSACTION READ ONLY`;
+    return readOrderWebhookEventsDiagnostic(orderNumber, options, snapshot, resolvedOrder);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+async function readOrderWebhookEventsDiagnostic(orderNumber: string, options: { limit?: number; offset?: number } = {}, tx: Prisma.TransactionClient = prisma, resolvedOrder?: { id: string; sourceShopifyOrderId: string; sourceShopifyOrderNumber: string }) {
   const normalized = normalizeDiagnosticOrderNumber(orderNumber);
-  const order = await prisma.shopifyOrder.findFirst({
+  const order = resolvedOrder ?? await tx.shopifyOrder.findFirst({
     where: {
       OR: [
         {
@@ -1704,7 +1739,13 @@ export async function getOrderWebhookEventsDiagnostic(orderNumber: string, optio
     return null;
   }
 
-  const events = await prisma.webhookEvent.findMany({
+  const webhookEvents = [];
+  const eventLimit = Math.min(Math.max(options.limit ?? 100, 1), 100);
+  let matchingCount = 0;
+  let ordersUpdatedStored = false;
+  let ordersUpdatedProcessed = false;
+  for (let offset = 0;; offset += 100) {
+  const batch = await tx.webhookEvent.findMany({
     where: {
       OR: [
         { shopifyOrderId: order.id },
@@ -1716,9 +1757,10 @@ export async function getOrderWebhookEventsDiagnostic(orderNumber: string, optio
     orderBy: [
       {
         receivedAt: 'asc',
-      },
+      }, { id: 'asc' },
     ],
-    take: Math.min(Math.max(options.limit ?? 100, 1), 100),
+    take: 100,
+    skip: offset,
     select: {
       id: true,
       topic: true,
@@ -1732,14 +1774,19 @@ export async function getOrderWebhookEventsDiagnostic(orderNumber: string, optio
     },
   });
 
-  const eventLimit = Math.min(Math.max(options.limit ?? 100, 1), 100);
-  const webhookEvents = events
-    .map((event) => {
+  for (const event of batch) {
       const payload = parseDiagnosticPayload(event.rawPayload);
       const affected = inferAffectedEntities({ topic: event.topic, rawPayload: event.rawPayload });
       const payloadOrderHint = getPayloadOrderHint(payload);
       const payloadMatches = payloadMatchesOrder(payload, order);
-      return {
+      if (event.shopifyOrderId !== order.id && !payloadMatches) continue;
+      if (event.topic === 'orders/updated') {
+        ordersUpdatedStored = true;
+        ordersUpdatedProcessed ||= Boolean(event.processedAt && event.status === 'PROCESSED');
+      }
+      const index = matchingCount++;
+      if (index < (options.offset ?? 0) || webhookEvents.length >= eventLimit) continue;
+      webhookEvents.push({
         webhookEventId: event.id,
         webhookId: event.webhookId,
         topic: event.topic,
@@ -1756,36 +1803,153 @@ export async function getOrderWebhookEventsDiagnostic(orderNumber: string, optio
         },
         shipping_address: readSafeAddressHistoryFields(readDiagnosticRecord(payload?.shipping_address)),
         billing_address: readSafeAddressHistoryFields(readDiagnosticRecord(payload?.billing_address)),
-      };
-    })
-    .filter((event) => event.linkedToOrder || event.payloadMatchesOrder)
-    .slice(0, eventLimit);
-
-  const ordersUpdatedEvents = webhookEvents.filter((event) => event.topic === 'orders/updated');
+      });
+    }
+    if (batch.length < 100) break;
+  }
 
   return {
     ok: true,
     orderNumber: order.sourceShopifyOrderNumber,
     orderId: order.id,
     shopifyOrderId: order.sourceShopifyOrderId,
+    coverage: { matchingCount, offset: options.offset ?? 0, pageSize: eventLimit, hasMore: (options.offset ?? 0) + eventLimit < matchingCount },
     webhookEvents: webhookEvents.map(({ linkedToOrder, payloadMatchesOrder: _payloadMatchesOrder, ...event }) => event),
     derived: {
-      ordersUpdatedStored: ordersUpdatedEvents.length > 0,
-      ordersUpdatedProcessed: ordersUpdatedEvents.some((event) => event.processedAt && event.status === 'PROCESSED'),
-      likelyRootCause: ordersUpdatedEvents.length === 0
-        ? 'unknown'
-        : ordersUpdatedEvents.some((event) => event.processedAt && event.status === 'PROCESSED')
-          ? 'unknown'
-          : 'orders_updated_stored_but_not_processed',
+      ordersUpdatedStored,
+      ordersUpdatedProcessed,
+      likelyRootCause: ordersUpdatedStored && !ordersUpdatedProcessed ? 'orders_updated_stored_but_not_processed' : 'unknown',
     },
   };
+}
+
+export type DiagnosticHistoryKind = 'finance-events' | 'signals' | 'repairs' | 'webhooks';
+
+// Historical discovery only: never assign scope or feed these rows into evaluation.
+async function readVerifiedProcessingReviewSignalIds(
+  tx: Prisma.TransactionClient,
+  order: { id: string; sourceShopifyOrderId: string },
+) {
+  const externalId = safeShopifyOrderId(order.sourceShopifyOrderId);
+  if (!externalId) return [] as string[];
+  const candidates = await tx.$queryRaw<Array<{
+    id: string; rawPayload: string | null; sourceShopifyOrderId: string | null;
+    recordedOrderId: string | null; recordedTopic: string | null;
+  }>>(Prisma.sql`
+    SELECT s.id, w."rawPayload", w."sourceShopifyOrderId",
+      s.metadata->>'sourceShopifyOrderId' AS "recordedOrderId", s.metadata->>'topic' AS "recordedTopic"
+    FROM "OperationalSignal" s JOIN "WebhookEvent" w ON w.id=s.metadata->>'webhookEventId'
+    WHERE s.type=${PROCESSING_REVIEW_SIGNAL_TYPE} AND s."ruleKey"=${PROCESSING_REVIEW_SIGNAL_RULE_KEY}
+      AND s."sourceArea"='DIAGNOSTICS' AND s."vendorId" IS NULL
+      AND s."allocationId" IS NULL AND s."financeLedgerEntryId" IS NULL
+      AND jsonb_typeof(s.metadata)='object' AND jsonb_typeof(s.metadata->'webhookEventId')='string'
+      AND (s.metadata->'sourceShopifyOrderId' IS NULL OR jsonb_typeof(s.metadata->'sourceShopifyOrderId') IN ('null','string'))
+      AND s.id=${PROCESSING_REVIEW_SIGNAL_ID_PREFIX} || '-' || w.id
+      AND w.topic='orders/create' AND (w."shopifyOrderId" IS NULL OR w."shopifyOrderId"=${order.id})
+      AND (w."shopifyOrderId"=${order.id} OR w."sourceShopifyOrderId" IN (${externalId}, ${`gid://shopify/Order/${externalId}`}))
+  `);
+  return candidates.filter(candidate => {
+    // Canonical references must agree. Displayed Order numbers are never authority.
+    if (candidate.sourceShopifyOrderId !== null && safeShopifyOrderId(candidate.sourceShopifyOrderId) !== externalId) return false;
+    if (candidate.recordedOrderId !== null && safeShopifyOrderId(candidate.recordedOrderId) !== externalId) return false;
+    if (candidate.recordedTopic !== null && candidate.recordedTopic !== 'orders/create') return false;
+    const payloadIdentity = getProcessingReviewIdentity({ topic: 'orders/create', rawPayload: candidate.rawPayload });
+    return payloadIdentity.sourceShopifyOrderId === null || payloadIdentity.sourceShopifyOrderId === externalId;
+  }).map(candidate => candidate.id);
+}
+
+const diagnosticSignalHistorySelect = {
+  id: true, allocationId: true, financeLedgerEntryId: true, type: true, severity: true,
+  status: true, sourceArea: true, title: true, description: true, suggestedAction: true,
+  triggeredAt: true, resolvedAt: true, metadata: true,
+} as const;
+
+function mapDiagnosticSignalHistoryRow<T extends { metadata: unknown; type: string }>(row: T) {
+  const { metadata, ...record } = row;
+  const safe = sanitizeSignalMetadata(metadata);
+  if (row.type === PROCESSING_REVIEW_SIGNAL_TYPE && metadata && typeof metadata === 'object' && !Array.isArray(metadata)) {
+    const evidence = metadata as Record<string, unknown>;
+    // Recorded evidence, not inferred ownership or a new signal lifecycle.
+    for (const key of ['webhookEventId', 'firstDetectedAt', 'resolutionReason', 'resolvedAt', 'repairJobId', 'repairCompletedAt', 'resolutionSummary', 'latestJobId', 'latestJobStatus']) {
+      if (typeof evidence[key] === 'string') safe[key] = evidence[key];
+    }
+  }
+  return { ...record, metadata: safe };
+}
+
+export async function getProcessingReviewSignalHistory(options: {
+  limit: number; offset: number; status?: OperationalSignalStatus; signalId?: string;
+}) {
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+    const where: Prisma.OperationalSignalWhereInput = {
+      type: PROCESSING_REVIEW_SIGNAL_TYPE, ruleKey: PROCESSING_REVIEW_SIGNAL_RULE_KEY,
+      sourceArea: OperationalSignalSourceArea.DIAGNOSTICS,
+      status: options.status, id: options.signalId,
+    };
+    const matchingCount = await tx.operationalSignal.count({ where });
+    const rows = await tx.operationalSignal.findMany({ where,
+      orderBy: [{ triggeredAt: 'desc' }, { id: 'desc' }], skip: options.offset, take: options.limit,
+      select: diagnosticSignalHistorySelect,
+    });
+    return { records: rows.map(mapDiagnosticSignalHistoryRow), matchingCount, offset: options.offset,
+      pageSize: options.limit, hasMore: options.offset + rows.length < matchingCount,
+      status: options.status ?? 'ALL', signalId: options.signalId ?? null };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+export async function getOrderDiagnosticHistory(orderId: string, kind: DiagnosticHistoryKind, options: { limit: number; offset: number }) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+    const order = await tx.shopifyOrder.findUnique({ where: { id: orderId }, select: { id: true, sourceShopifyOrderId: true, sourceShopifyOrderNumber: true, allocations: { select: { id: true, financeEntries: { select: { id: true } } } } } });
+    if (!order) return null;
+    const { limit, offset } = options;
+    if (kind === 'webhooks') {
+      const result = await getOrderWebhookEventsDiagnostic(order.sourceShopifyOrderId, options, tx, order);
+      if (!result) return null;
+      // Address content belongs to the existing exact inspection contract, not this new metadata history.
+      return { orderId, kind, records: result.webhookEvents.map((e) => ({ id: e.webhookEventId, topic: e.topic, status: e.status, receivedAt: e.receivedAt, processedAt: e.processedAt, payloadAvailable: e.hasRawPayload })), ...result.coverage };
+    }
+    if (kind === 'finance-events') {
+      const where = { shopifyOrderId: orderId };
+      const matchingCount = await tx.financeEvent.count({ where });
+      const records = await tx.financeEvent.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], skip: offset, take: limit, select: { id: true, vendorId: true, financeLedgerEntryId: true, eventType: true, amountMinor: true, currency: true, createdAt: true } });
+      return { orderId, kind, records, matchingCount, offset, pageSize: limit, hasMore: offset + records.length < matchingCount };
+    }
+    if (kind === 'signals') {
+      const allocationIds = order.allocations.map(a => a.id);
+      const ledgerIds = order.allocations.flatMap(a => a.financeEntries.map(e => e.id));
+      const processingReviewIds = await readVerifiedProcessingReviewSignalIds(tx, order);
+      const where: Prisma.OperationalSignalWhereInput = { OR: [
+        { AND: [ { OR: [{ allocationId: { in: allocationIds } }, { financeLedgerEntryId: { in: ledgerIds } }] }, { OR: [{ allocationId: null }, { allocationId: { in: allocationIds } }] } ] },
+        { id: { in: processingReviewIds } },
+      ] };
+      const matchingCount = await tx.operationalSignal.count({ where });
+      const rows = await tx.operationalSignal.findMany({ where, orderBy: [{ triggeredAt: 'desc' }, { id: 'desc' }], skip: offset, take: limit, select: diagnosticSignalHistorySelect });
+      return { orderId, kind, records: rows.map(mapDiagnosticSignalHistoryRow), matchingCount, offset, pageSize: limit, hasMore: offset + rows.length < matchingCount };
+    }
+    const where: Prisma.OperationalJobWhereInput = { sourceShopifyOrderId: order.sourceShopifyOrderId, jobType: OperationalJobType.RECONCILIATION, payload: { path: ['operation'], equals: CURRENT_STATE_REPAIR_OPERATION } };
+    const matchingCount = await tx.operationalJob.count({ where });
+    const rows = await tx.operationalJob.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: offset, take: limit, select: { id: true, status: true, payload: true, createdAt: true, startedAt: true, completedAt: true, failedAt: true } });
+    return { orderId, kind, records: rows.map(({ payload, ...row }) => { const repair = readSafeRepairJobPayload(payload); return { ...row, repairSource: repair?.repairSource, executed: repair?.executed, dryRun: repair?.dryRun }; }), matchingCount, offset, pageSize: limit, hasMore: offset + rows.length < matchingCount };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
 export async function getOrderStateInspectorDiagnostic(
   orderIdentifier: string,
 ): Promise<OrderStateInspectorDiagnostic | null> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+    return readOrderStateInspectorDiagnostic(tx, orderIdentifier);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+async function readOrderStateInspectorDiagnostic(
+  tx: Prisma.TransactionClient,
+  orderIdentifier: string,
+): Promise<OrderStateInspectorDiagnostic | null> {
   const normalized = normalizeDiagnosticOrderNumber(orderIdentifier);
-  const order = await prisma.shopifyOrder.findFirst({
+  const order = await tx.shopifyOrder.findFirst({
     where: {
       OR: [
         { sourceShopifyOrderNumber: { in: [normalized.plain, normalized.hash] } },
@@ -1954,10 +2118,11 @@ export async function getOrderStateInspectorDiagnostic(
     return null;
   }
 
-  const repairJobs = await prisma.operationalJob.findMany({
+  const repairJobs = await tx.operationalJob.findMany({
     where: {
       sourceShopifyOrderId: order.sourceShopifyOrderId,
       jobType: OperationalJobType.RECONCILIATION,
+      payload: { path: ['operation'], equals: CURRENT_STATE_REPAIR_OPERATION },
     },
     select: {
       id: true,
@@ -1969,8 +2134,8 @@ export async function getOrderStateInspectorDiagnostic(
       createdAt: true,
       errorSummary: true,
     },
-    orderBy: { createdAt: 'desc' },
-    take: 50,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: ORDER_INSPECTOR_REPAIR_HISTORY_LIMIT,
   });
   const repairHistory = repairJobs
     .map((job) => {
@@ -1993,9 +2158,9 @@ export async function getOrderStateInspectorDiagnostic(
     .filter((job): job is NonNullable<typeof job> => Boolean(job))
     .slice(0, ORDER_INSPECTOR_REPAIR_HISTORY_LIMIT);
 
-  const webhookDiagnostic = await getOrderWebhookEventsDiagnostic(order.sourceShopifyOrderNumber, {
+  const webhookDiagnostic = await getOrderWebhookEventsDiagnostic(order.sourceShopifyOrderId, {
     limit: ORDER_INSPECTOR_WEBHOOK_LIMIT,
-  });
+  }, tx, order);
   const allocationIds = new Set(order.allocations.map((allocation) => allocation.id));
   const ledgers = order.allocations.flatMap((allocation) =>
     allocation.financeEntries.map((entry) => ({ ...entry, allocationId: allocation.id })),
@@ -2083,14 +2248,56 @@ export async function getOrderStateInspectorDiagnostic(
   const hasOperationalConflict = isCancelled && conflictReasons.length > 0;
   const saleLedgers = ledgers.filter((entry) => normalizeStateToken(entry.entryType) === 'sale');
   const cancelledSaleClosureIncomplete = isCancelled && saleLedgers.some((entry) => !entry.voidedAt);
-  const financeReviewRequired =
-    hasOperationalConflict ||
-    cancelledSaleClosureIncomplete ||
-    (!isCancelled && ledgers.some((entry) =>
-      entry.payoutStatus === 'HOLD' || ['HELD', 'DISPUTED'].includes(entry.settlementStatus))) ||
-    operationalSignals.some((signal) =>
-      signal.status === 'ACTIVE' &&
-      ['PAYOUT', 'REFUND', 'SETTLEMENT'].includes(signal.sourceArea));
+  // Complete review evidence is independent of the sampled all-status history above.
+  // Preserve the original Allocation conflict exclusion for ledger-linked signals.
+  const financialSignals = await tx.operationalSignal.findMany({
+    where: {
+      status: OperationalSignalStatus.ACTIVE,
+      sourceArea: { in: [OperationalSignalSourceArea.PAYOUT, OperationalSignalSourceArea.REFUND, OperationalSignalSourceArea.SETTLEMENT] },
+      OR: [
+        { allocationId: { in: [...allocationIds] } },
+        {
+          financeLedgerEntryId: { in: ledgers.map((entry) => entry.id) },
+          OR: [{ allocationId: null }, { allocationId: { in: [...allocationIds] } }],
+        },
+      ],
+    },
+    orderBy: [{ triggeredAt: 'desc' }, { id: 'asc' }],
+    select: {
+      id: true, allocationId: true, financeLedgerEntryId: true,
+      title: true, description: true, suggestedAction: true,
+      status: true, severity: true, sourceArea: true,
+    },
+  });
+  const reviewReasons: OrderStateInspectorDiagnostic['financeState']['reviewReasons'] = [];
+  if (hasOperationalConflict) reviewReasons.push({
+    id: 'cancellation-conflict', kind: 'CANCELLATION_CONFLICT',
+    title: 'Cancelled Order has preserved operational or financial evidence',
+    description: conflictReasons.join(', '), allocationId: null, ledgerEntryId: null,
+  });
+  if (cancelledSaleClosureIncomplete) {
+    for (const entry of saleLedgers.filter((entry) => !entry.voidedAt)) reviewReasons.push({
+      id: `unvoided-sale:${entry.id}`, kind: 'UNVOIDED_SALE',
+      title: 'Cancelled Order has an unvoided SALE ledger',
+      description: 'Scoped SALE closure is incomplete and requires Finance review.',
+      allocationId: entry.allocationId, ledgerEntryId: entry.id,
+    });
+  }
+  if (!isCancelled) {
+    for (const entry of ledgers.filter((entry) => entry.payoutStatus === 'HOLD' || ['HELD', 'DISPUTED'].includes(entry.settlementStatus))) reviewReasons.push({
+      id: `ledger-hold:${entry.id}`, kind: 'LEDGER_HOLD',
+      title: 'Existing ledger hold or dispute',
+      description: `Payout status: ${entry.payoutStatus}; Settlement status: ${entry.settlementStatus}. Existing financial guards remain authoritative.`,
+      allocationId: entry.allocationId, ledgerEntryId: entry.id,
+    });
+  }
+  for (const signal of financialSignals) reviewReasons.push({
+    id: signal.id, kind: 'SIGNAL', title: signal.title, description: signal.description,
+    allocationId: signal.allocationId, ledgerEntryId: signal.financeLedgerEntryId,
+    status: signal.status, severity: signal.severity, sourceArea: signal.sourceArea,
+    suggestedAction: signal.suggestedAction,
+  });
+  const financeReviewRequired = reviewReasons.length > 0;
 
   const shippingState = order.allocations.map((allocation) => {
     const blockingExecution = allocation.shipmentExecutions.find((execution) =>
@@ -2303,6 +2510,8 @@ export async function getOrderStateInspectorDiagnostic(
         updatedAt: entry.updatedAt.toISOString(),
       })),
       financeReviewRequired,
+      reviewEvaluation: 'COMPLETE',
+      reviewReasons,
       events: order.financeEvents.slice(0, ORDER_INSPECTOR_FINANCE_EVENT_LIMIT).map((event) => ({
         id: event.id,
         vendorId: event.vendorId,
@@ -2367,7 +2576,7 @@ export async function getOrderStateInspectorDiagnostic(
       finance: {
         label: financeReviewRequired ? 'Review required' : isCancelled ? 'Sale voided' : 'Current ledger state',
         reasons: financeReviewRequired
-          ? uniqueStrings(['Cancellation conflict is active.', ...conflictProjectionReasons])
+          ? reviewReasons.map((reason) => `${reason.title}: ${reason.description}`)
           : saleLedgers.length > 0 && saleLedgers.every((entry) => Boolean(entry.voidedAt))
             ? ['All scoped sale ledger rows are voided.']
             : ['No persisted finance review requirement was found.'],
@@ -2569,8 +2778,15 @@ function getPayloadOrderHint(payload: Record<string, unknown> | null) {
 }
 
 export async function getReturnVisibilityDiagnostic(query: string): Promise<ReturnVisibilityDiagnostic> {
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+    return readReturnVisibilityDiagnostic(tx, query);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+async function readReturnVisibilityDiagnostic(tx: Prisma.TransactionClient, query: string): Promise<ReturnVisibilityDiagnostic> {
   const lookup = normalizeOrderLookup(query);
-  const localOrder = await prisma.shopifyOrder.findFirst({
+  const localOrder = await tx.shopifyOrder.findFirst({
     where: {
       OR: [
         { sourceShopifyOrderId: lookup.raw },
@@ -2597,19 +2813,18 @@ export async function getReturnVisibilityDiagnostic(query: string): Promise<Retu
     },
   });
 
-  const webhookCandidates = await prisma.webhookEvent.findMany({
+  const matchingWebhookEvents = [];
+  for (let offset = 0;; offset += 250) {
+  const batch = await tx.webhookEvent.findMany({
     where: {
       topic: {
         startsWith: 'returns/',
       },
     },
-    orderBy: {
-      receivedAt: 'desc',
-    },
-    take: 250,
+    orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+    take: 250, skip: offset,
   });
-
-  const matchingWebhookEvents = webhookCandidates
+  matchingWebhookEvents.push(...batch
     .map((event) => {
       const payload = parsePayloadForHints(event.rawPayload);
       const payloadOrderHint = getPayloadOrderHint(payload);
@@ -2629,7 +2844,9 @@ export async function getReturnVisibilityDiagnostic(query: string): Promise<Retu
         matchesOrder,
       };
     })
-    .filter((entry) => entry.matchesOrder);
+    .filter((entry) => entry.matchesOrder));
+    if (batch.length < 250) break;
+  }
 
   const allocations = localOrder?.allocations ?? [];
   const returnRecords = allocations.flatMap((allocation) =>
@@ -3471,15 +3688,105 @@ export async function retryOperationalJob(
   };
 }
 
+// Statement-local verification only: no explicit locks, transaction owner or retries.
+function processingReviewSignalObservation(signal: Record<string, unknown>, alias = 's') {
+  const fields = ['id', 'type', 'severity', 'sourceArea', 'vendorId', 'allocationId', 'financeLedgerEntryId', 'payoutBatchId', 'operationalJobId', 'title', 'description', 'suggestedAction', 'status', 'ruleKey'];
+  const clauses = fields.filter((field) => signal[field] !== undefined).map((field) =>
+    Prisma.sql`to_jsonb(${Prisma.raw(alias)}) -> ${field} IS NOT DISTINCT FROM ${JSON.stringify(signal[field])}::jsonb`);
+  for (const field of ['triggeredAt', 'resolvedAt', 'createdAt']) {
+    if (signal[field] !== undefined) clauses.push(Prisma.sql`${Prisma.raw(`${alias}."${field}"`)} IS NOT DISTINCT FROM ${signal[field]}::timestamp`);
+  }
+  if (signal.metadata === null) clauses.push(Prisma.sql`(${Prisma.raw(alias)}.metadata IS NULL OR ${Prisma.raw(alias)}.metadata = 'null'::jsonb)`);
+  else if (signal.metadata !== undefined) clauses.push(Prisma.sql`${Prisma.raw(alias)}.metadata IS NOT DISTINCT FROM ${JSON.stringify(signal.metadata)}::jsonb`);
+  return Prisma.sql`(${Prisma.join(clauses, ' AND ')})`;
+}
+
+function processingReviewEventObservation(event: Record<string, unknown>) {
+  const clauses = ['id', 'topic', 'status', 'rawPayload', 'shopifyOrderId', 'sourceShopifyOrderId', 'processingGeneration', 'executionAttemptCount', 'executionMaxAttempts']
+    .filter((field) => event[field] !== undefined).map((field) =>
+      Prisma.sql`to_jsonb(e) -> ${field} IS NOT DISTINCT FROM ${JSON.stringify(event[field])}::jsonb`);
+  for (const field of ['receivedAt', 'processingLeaseExpiresAt']) {
+    if (event[field] !== undefined) clauses.push(Prisma.sql`e.${Prisma.raw(`"${field}"`)} IS NOT DISTINCT FROM ${event[field]}::timestamp`);
+  }
+  if ('shopifyOrder' in event) {
+    const order = event.shopifyOrder as { sourceShopifyOrderId: string; sourceShopifyOrderNumber?: string } | null;
+    clauses.push(order
+      ? Prisma.sql`EXISTS (SELECT 1 FROM "ShopifyOrder" linked WHERE linked.id=e."shopifyOrderId" AND linked."sourceShopifyOrderId"=${order.sourceShopifyOrderId} AND linked."sourceShopifyOrderNumber" IS NOT DISTINCT FROM ${order.sourceShopifyOrderNumber ?? null})`
+      : Prisma.sql`NOT EXISTS (SELECT 1 FROM "ShopifyOrder" linked WHERE linked.id=e."shopifyOrderId")`);
+  }
+  if (Array.isArray(event.operationalJobs)) {
+    const latest = event.operationalJobs[0] as OperationalJob | undefined;
+    clauses.push(latest
+      ? Prisma.sql`EXISTS (SELECT 1 FROM "OperationalJob" j WHERE j."webhookEventId"=e.id AND j.id=${latest.id} AND j.status=${latest.status}::"OperationalJobStatus" AND j."retryCount"=${latest.retryCount}
+          AND j."updatedAt"=${latest.updatedAt}::timestamp AND j."startedAt" IS NOT DISTINCT FROM ${latest.startedAt}::timestamp AND j."lastAttemptAt" IS NOT DISTINCT FROM ${latest.lastAttemptAt}::timestamp)
+          AND NOT EXISTS (SELECT 1 FROM "OperationalJob" j WHERE j."webhookEventId"=e.id AND j."updatedAt">${latest.updatedAt}::timestamp)`
+      : Prisma.sql`NOT EXISTS (SELECT 1 FROM "OperationalJob" j WHERE j."webhookEventId"=e.id)`);
+  }
+  return Prisma.sql`EXISTS (SELECT 1 FROM "WebhookEvent" e WHERE ${Prisma.join(clauses, ' AND ')})`;
+}
+
+function processingReviewRepairObservation(sourceShopifyOrderId: string | null, receivedAt: Date, repair: OperationalJob | null) {
+  if (!sourceShopifyOrderId) return Prisma.sql`TRUE`;
+  // Match readSafeRepairJobPayload exactly, including missing/non-boolean dryRun.
+  const qualifies = Prisma.sql`r."sourceShopifyOrderId"=${sourceShopifyOrderId}
+    AND r."jobType"='RECONCILIATION' AND r.status='COMPLETED'
+    AND r."completedAt">=${receivedAt}::timestamp
+    AND jsonb_typeof(r.payload)='object'
+    AND r.payload->'operation'=to_jsonb(${CURRENT_STATE_REPAIR_OPERATION}::text)
+    AND r.payload->'executed'='true'::jsonb
+    AND (r.payload->'dryRun') IS DISTINCT FROM 'true'::jsonb`;
+  if (!repair) return Prisma.sql`NOT EXISTS (SELECT 1 FROM "OperationalJob" r WHERE ${qualifies})`;
+  return Prisma.sql`EXISTS (SELECT 1 FROM "OperationalJob" r WHERE ${qualifies} AND r.id=${repair.id} AND r."completedAt"=${repair.completedAt}::timestamp)
+    AND NOT EXISTS (SELECT 1 FROM "OperationalJob" r WHERE ${qualifies} AND r."completedAt">${repair.completedAt}::timestamp)`;
+}
+
+type ProcessingReviewChange = {
+  status: OperationalSignalStatus;
+  metadata: Prisma.InputJsonObject;
+  now: Date;
+  severity?: OperationalSignalSeverity;
+  operationalJobId?: string | null;
+  title?: string;
+  description?: string;
+  suggestedAction?: string;
+};
+
+async function commitProcessingReviewDecision(signalId: string, observed: Record<string, unknown> | null, verification: Prisma.Sql, change?: ProcessingReviewChange) {
+  let statement: Prisma.Sql;
+  if (!change) {
+    const current = observed
+      ? Prisma.sql`EXISTS (SELECT 1 FROM "OperationalSignal" s WHERE s.id=${signalId} AND ${processingReviewSignalObservation(observed)})`
+      : Prisma.sql`NOT EXISTS (SELECT 1 FROM "OperationalSignal" s WHERE s.id=${signalId})`;
+    statement = Prisma.sql`SELECT ${signalId}::text AS id WHERE ${current} AND (${verification})`;
+  } else {
+    const first = observed?.triggeredAt instanceof Date ? observed.triggeredAt : change.now;
+    const metadata = { ...change.metadata, firstDetectedAt: first.toISOString() };
+    if (!observed) {
+      statement = Prisma.sql`INSERT INTO "OperationalSignal" (id,type,severity,"sourceArea","operationalJobId",title,description,"suggestedAction",status,"ruleKey","triggeredAt",metadata,"createdAt","updatedAt")
+        SELECT ${signalId},${PROCESSING_REVIEW_SIGNAL_TYPE},${change.severity}::"OperationalSignalSeverity",'DIAGNOSTICS'::"OperationalSignalSourceArea",${change.operationalJobId ?? null},${change.title},${change.description},${change.suggestedAction},${change.status}::"OperationalSignalStatus",${PROCESSING_REVIEW_SIGNAL_RULE_KEY},${first}::timestamp,${JSON.stringify(metadata)}::jsonb,CURRENT_TIMESTAMP AT TIME ZONE 'UTC',CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+        WHERE (${verification}) ON CONFLICT(id) DO NOTHING RETURNING id`;
+    } else {
+      const updates = [Prisma.sql`status=${change.status}::"OperationalSignalStatus"`,
+        Prisma.sql`"resolvedAt"=${change.status === OperationalSignalStatus.RESOLVED ? change.now : null}::timestamp`,
+        Prisma.sql`metadata=${JSON.stringify(metadata)}::jsonb`,
+        Prisma.sql`"updatedAt"=CURRENT_TIMESTAMP AT TIME ZONE 'UTC'`];
+      for (const field of ['operationalJobId', 'title', 'description', 'suggestedAction'] as const) {
+        if (change[field] !== undefined) updates.push(Prisma.sql`${Prisma.raw(`"${field}"`)}=${change[field]}`);
+      }
+      if (change.severity !== undefined) updates.push(Prisma.sql`severity=${change.severity}::"OperationalSignalSeverity"`);
+      statement = Prisma.sql`UPDATE "OperationalSignal" s SET ${Prisma.join(updates)} WHERE s.id=${signalId}
+        AND ${processingReviewSignalObservation(observed)} AND (${verification}) RETURNING s.id`;
+    }
+  }
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>(statement);
+  if (rows.length !== 1) throw new Error('Unable to verify processing-review signal after a concurrent change.');
+}
+
 async function resolveProcessingReviewSignalsForEventsNoLongerProcessing(now: Date) {
   const signals = await prisma.operationalSignal.findMany({
     where: {
       type: PROCESSING_REVIEW_SIGNAL_TYPE,
       status: { in: [OperationalSignalStatus.ACTIVE, OperationalSignalStatus.ACKNOWLEDGED] },
-    },
-    select: {
-      id: true,
-      metadata: true,
     },
   });
 
@@ -3492,22 +3799,15 @@ async function resolveProcessingReviewSignalsForEventsNoLongerProcessing(now: Da
     });
     if (!event || event.status === 'PROCESSING') continue;
 
-    await prisma.operationalSignal.updateMany({
-      where: {
-        id: signal.id,
-        status: { in: [OperationalSignalStatus.ACTIVE, OperationalSignalStatus.ACKNOWLEDGED] },
-      },
-      data: {
-        status: OperationalSignalStatus.RESOLVED,
-        resolvedAt: now,
-        metadata: {
-          ...(signal.metadata && typeof signal.metadata === 'object' && !Array.isArray(signal.metadata)
-            ? signal.metadata as Prisma.InputJsonObject
-            : {}),
-          resolutionReason: 'event_left_processing',
-          resolvedAt: now.toISOString(),
-          lastObservedWebhookStatus: event?.status ?? 'NOT_FOUND',
-        },
+    await commitProcessingReviewDecision(signal.id, signal, processingReviewEventObservation({ id: metadata.webhookEventId, status: event.status }), {
+      status: OperationalSignalStatus.RESOLVED,
+      now,
+      metadata: {
+        ...(signal.metadata && typeof signal.metadata === 'object' && !Array.isArray(signal.metadata)
+          ? signal.metadata as Prisma.InputJsonObject : {}),
+        resolutionReason: 'event_left_processing',
+        resolvedAt: now.toISOString(),
+        lastObservedWebhookStatus: event.status,
       },
     });
   }
@@ -3520,9 +3820,11 @@ async function classifyProcessingReviewCommerce(identity: ProcessingReviewIdenti
   saleLedgerCount: number;
   hasCompleteLocalCommerce: boolean;
   resolvedSourceShopifyOrderId: string | null;
+  verification: Prisma.Sql;
 }> {
   if (!identity.sourceShopifyOrderId && !identity.sourceShopifyOrderNumber) {
     return {
+      verification: Prisma.sql`TRUE`,
       classification: 'AMBIGUOUS_QUERY_FAILED',
       localOrderExists: null,
       allocationCount: 0,
@@ -3532,6 +3834,9 @@ async function classifyProcessingReviewCommerce(identity: ProcessingReviewIdenti
     };
   }
 
+  const match = Prisma.sql`(${identity.sourceShopifyOrderId
+    ? Prisma.sql`o."sourceShopifyOrderId"=${identity.sourceShopifyOrderId}` : Prisma.sql`FALSE`}
+    OR ${identity.sourceShopifyOrderNumber ? Prisma.sql`o."sourceShopifyOrderNumber"=${identity.sourceShopifyOrderNumber}` : Prisma.sql`FALSE`})`;
   try {
     const orders = await prisma.shopifyOrder.findMany({
       where: {
@@ -3545,9 +3850,11 @@ async function classifyProcessingReviewCommerce(identity: ProcessingReviewIdenti
         ],
       },
       select: {
+        id: true,
         sourceShopifyOrderId: true,
         allocations: {
           select: {
+            id: true,
             financeEntries: {
               where: { entryType: 'sale' },
               select: { id: true },
@@ -3558,8 +3865,10 @@ async function classifyProcessingReviewCommerce(identity: ProcessingReviewIdenti
       take: 2,
     });
 
+    const population = Prisma.sql`(SELECT count(*) FROM "ShopifyOrder" o WHERE ${match})`;
     if (orders.length > 1) {
       return {
+        verification: Prisma.sql`${population} >= 2`,
         classification: 'AMBIGUOUS_QUERY_FAILED',
         localOrderExists: null,
         allocationCount: 0,
@@ -3572,6 +3881,7 @@ async function classifyProcessingReviewCommerce(identity: ProcessingReviewIdenti
     const order = orders[0];
     if (!order) {
       return {
+        verification: Prisma.sql`${population} = 0`,
         classification: 'LOCAL_ORDER_ABSENT',
         localOrderExists: false,
         allocationCount: 0,
@@ -3594,7 +3904,15 @@ async function classifyProcessingReviewCommerce(identity: ProcessingReviewIdenti
         ? 'LOCAL_ORDER_EXISTS_WITH_ALLOCATIONS'
         : 'LOCAL_ORDER_EXISTS_WITH_FINANCE';
 
+    const graph = Object.fromEntries(order.allocations.map((allocation) => [allocation.id,
+      Object.fromEntries(allocation.financeEntries.map((entry) => [entry.id, true]))]));
+    const verification = Prisma.sql`${population} = 1 AND EXISTS (SELECT 1 FROM "ShopifyOrder" o WHERE ${match}
+      AND o.id=${order.id} AND o."sourceShopifyOrderId"=${order.sourceShopifyOrderId})
+      AND (SELECT coalesce(jsonb_object_agg(a.id,
+        (SELECT coalesce(jsonb_object_agg(l.id,true),'{}'::jsonb) FROM "FinanceLedgerEntry" l WHERE l."vendorAllocationId"=a.id AND l."entryType"='sale')),'{}'::jsonb)
+        FROM "VendorAllocation" a WHERE a."sourceShopifyOrderId"=${order.id}) = ${JSON.stringify(graph)}::jsonb`;
     return {
+      verification,
       classification,
       localOrderExists: true,
       allocationCount,
@@ -3604,6 +3922,7 @@ async function classifyProcessingReviewCommerce(identity: ProcessingReviewIdenti
     };
   } catch {
     return {
+      verification: Prisma.sql`TRUE`,
       classification: 'AMBIGUOUS_QUERY_FAILED',
       localOrderExists: null,
       allocationCount: 0,
@@ -3624,7 +3943,6 @@ async function findSuccessfulCurrentStateRepair(sourceShopifyOrderId: string | n
       completedAt: { gte: receivedAt },
     },
     orderBy: { completedAt: 'desc' },
-    take: 20,
   });
   return jobs.find((job) => {
     if (job.status !== OperationalJobStatus.COMPLETED) return false;
@@ -3669,8 +3987,8 @@ export async function evaluateProcessingReviewSignals(options: {
     const signalId = buildProcessingReviewSignalId(event.id);
     const existingSignal = await prisma.operationalSignal.findUnique({
       where: { id: signalId },
-      select: { triggeredAt: true, status: true, metadata: true },
     });
+    const eventVerification = processingReviewEventObservation(event);
     const leaseState = getOrdersCreateLeaseState({
       processingLeaseExpiresAt: event.processingLeaseExpiresAt ?? null,
     }, now);
@@ -3679,29 +3997,19 @@ export async function evaluateProcessingReviewSignals(options: {
         existingSignal.status === OperationalSignalStatus.ACTIVE ||
         existingSignal.status === OperationalSignalStatus.ACKNOWLEDGED
       )) {
-        await prisma.operationalSignal.updateMany({
-          where: {
-            id: signalId,
-            status: { in: [OperationalSignalStatus.ACTIVE, OperationalSignalStatus.ACKNOWLEDGED] },
-          },
-          data: {
-            status: OperationalSignalStatus.RESOLVED,
-            resolvedAt: now,
-            metadata: {
-              ...(existingSignal.metadata && typeof existingSignal.metadata === 'object' && !Array.isArray(existingSignal.metadata)
-                ? existingSignal.metadata as Prisma.InputJsonObject
-                : {}),
-              resolutionReason: 'authoritative_active_lease',
-              resolvedAt: now.toISOString(),
-              processingGeneration: event.processingGeneration,
-              executionAttemptCount: event.executionAttemptCount,
-              executionMaxAttempts: event.executionMaxAttempts,
-              processingLeaseExpiresAt: event.processingLeaseExpiresAt?.toISOString() ?? null,
-              leaseState,
-              executorEnabled,
-            },
+        await commitProcessingReviewDecision(signalId, existingSignal, eventVerification, {
+          status: OperationalSignalStatus.RESOLVED, now,
+          metadata: {
+            ...(existingSignal.metadata && typeof existingSignal.metadata === 'object' && !Array.isArray(existingSignal.metadata)
+              ? existingSignal.metadata as Prisma.InputJsonObject : {}),
+            resolutionReason: 'authoritative_active_lease', resolvedAt: now.toISOString(),
+            processingGeneration: event.processingGeneration, executionAttemptCount: event.executionAttemptCount,
+            executionMaxAttempts: event.executionMaxAttempts,
+            processingLeaseExpiresAt: event.processingLeaseExpiresAt?.toISOString() ?? null, leaseState, executorEnabled,
           },
         });
+      } else {
+        await commitProcessingReviewDecision(signalId, existingSignal, eventVerification);
       }
       continue;
     }
@@ -3715,6 +4023,8 @@ export async function evaluateProcessingReviewSignals(options: {
       resolvedIdentity.sourceShopifyOrderId,
       event.receivedAt,
     );
+    const verification = Prisma.sql`(${eventVerification}) AND (${commerce.verification})
+      AND (${processingReviewRepairObservation(resolvedIdentity.sourceShopifyOrderId, event.receivedAt, successfulRepair)})`;
     const firstDetectedAt = existingSignal?.triggeredAt ?? now;
     const latestJob = event.operationalJobs[0] ?? null;
     const metadata = processingReviewMetadata({
@@ -3741,25 +4051,16 @@ export async function evaluateProcessingReviewSignals(options: {
         existingSignal.status === OperationalSignalStatus.ACTIVE ||
         existingSignal.status === OperationalSignalStatus.ACKNOWLEDGED
       )) {
-        await prisma.operationalSignal.updateMany({
-          where: {
-            id: signalId,
-            status: { in: [OperationalSignalStatus.ACTIVE, OperationalSignalStatus.ACKNOWLEDGED] },
-          },
-          data: {
-            status: OperationalSignalStatus.RESOLVED,
-            resolvedAt: now,
-            metadata: {
-              ...metadata,
-              resolutionReason: 'commerce_repaired_from_canonical_current_state',
-              resolvedAt: now.toISOString(),
-              repairJobId: successfulRepair.id,
-              repairCompletedAt: successfulRepair.completedAt?.toISOString() ?? now.toISOString(),
-              resolutionSummary:
-                'Commerce repaired from canonical current state; original webhook execution record preserved.',
-            },
+        await commitProcessingReviewDecision(signalId, existingSignal, verification, {
+          status: OperationalSignalStatus.RESOLVED, now,
+          metadata: { ...metadata, resolutionReason: 'commerce_repaired_from_canonical_current_state',
+            resolvedAt: now.toISOString(), repairJobId: successfulRepair.id,
+            repairCompletedAt: successfulRepair.completedAt?.toISOString() ?? now.toISOString(),
+            resolutionSummary: 'Commerce repaired from canonical current state; original webhook execution record preserved.',
           },
         });
+      } else {
+        await commitProcessingReviewDecision(signalId, existingSignal, verification);
       }
       continue;
     }
@@ -3776,36 +4077,13 @@ export async function evaluateProcessingReviewSignals(options: {
       : leaseState === 'EXPIRED'
         ? 'The execution lease expired and the event remains PROCESSING beyond the supervised review threshold; executor takeover has not resolved it.'
         : PROCESSING_REVIEW_INFERENCE;
-    await prisma.operationalSignal.upsert({
-      where: { id: signalId },
-      create: {
-        id: signalId,
-        type: PROCESSING_REVIEW_SIGNAL_TYPE,
-        severity,
-        sourceArea: OperationalSignalSourceArea.DIAGNOSTICS,
-        operationalJobId: latestJob?.id ?? null,
-        title: 'Processing review required',
-        description: inference,
-        suggestedAction:
-          'Inspect the order. Use Current-State Repair dry-run only after confirming the original request can no longer still be executing.',
-        status: OperationalSignalStatus.ACTIVE,
-        ruleKey: PROCESSING_REVIEW_SIGNAL_RULE_KEY,
-        triggeredAt: firstDetectedAt,
-        metadata,
-      },
-      update: {
-        severity,
-        operationalJobId: latestJob?.id ?? null,
-        title: 'Processing review required',
-        description: inference,
-        suggestedAction:
-          'Inspect the order. Use Current-State Repair dry-run only after confirming the original request can no longer still be executing.',
-        status: existingSignal?.status === OperationalSignalStatus.ACKNOWLEDGED
-          ? OperationalSignalStatus.ACKNOWLEDGED
-          : OperationalSignalStatus.ACTIVE,
-        resolvedAt: null,
-        metadata,
-      },
+    await commitProcessingReviewDecision(signalId, existingSignal, verification, {
+      severity, operationalJobId: latestJob?.id ?? null,
+      title: 'Processing review required', description: inference,
+      suggestedAction: 'Inspect the order. Use Current-State Repair dry-run only after confirming the original request can no longer still be executing.',
+      status: existingSignal?.status === OperationalSignalStatus.ACKNOWLEDGED
+        ? OperationalSignalStatus.ACKNOWLEDGED : OperationalSignalStatus.ACTIVE,
+      metadata, now,
     });
 
     const receivedAgeMs = Math.max(0, now.getTime() - event.receivedAt.getTime());
@@ -3862,7 +4140,17 @@ export const __processingReviewTesting = {
   buildProcessingReviewSignalId,
 };
 
-export async function getReconciliationDiagnostics(options: { executorEnabled?: boolean } = {}): Promise<ReconciliationResponse> {
+export async function getReconciliationHistory(options: { limit: number; offset: number }) {
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+    const result = await getReconciliationDiagnostics({ historyOnly: true }, tx);
+    // These are current unresolved-work predicates, not an immutable attempt registry.
+    const items = result.items.sort((a,b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+    return { items: items.slice(options.offset, options.offset + options.limit), matchingCount: items.length, offset: options.offset, pageSize: options.limit, hasMore: options.offset + options.limit < items.length };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+export async function getReconciliationDiagnostics(options: { executorEnabled?: boolean; historyOnly?: boolean } = {}, reader: Prisma.TransactionClient = prisma): Promise<ReconciliationResponse> {
   const olderThan = new Date(Date.now() - 5 * 60 * 1000);
   const [
     processingReviewItems,
@@ -3874,10 +4162,10 @@ export async function getReconciliationDiagnostics(options: { executorEnabled?: 
     scheduledReconciliationJobs,
     missingShopifyOrderSignals,
   ] = await Promise.all([
-    withDashboardTiming('diagnostics.processing_review_evaluation', () => evaluateProcessingReviewSignals({
+    options.historyOnly ? Promise.resolve([] as ReconciliationItem[]) : withDashboardTiming('diagnostics.processing_review_evaluation', () => evaluateProcessingReviewSignals({
       executorEnabled: options.executorEnabled,
     })),
-    withDashboardTiming('diagnostics.stuck_received_webhooks_fetch', () => prisma.webhookEvent.findMany({
+    withDashboardTiming('diagnostics.stuck_received_webhooks_fetch', () => reader.webhookEvent.findMany({
       where: {
         status: 'RECEIVED',
         receivedAt: {
@@ -3895,7 +4183,7 @@ export async function getReconciliationDiagnostics(options: { executorEnabled?: 
         receivedAt: 'desc',
       },
     })),
-    withDashboardTiming('diagnostics.failed_webhooks_fetch', () => prisma.webhookEvent.findMany({
+    withDashboardTiming('diagnostics.failed_webhooks_fetch', () => reader.webhookEvent.findMany({
       where: {
         status: 'FAILED',
       },
@@ -3910,7 +4198,7 @@ export async function getReconciliationDiagnostics(options: { executorEnabled?: 
         receivedAt: 'desc',
       },
     })),
-    withDashboardTiming('diagnostics.fulfillment_failures_fetch', () => prisma.fulfillment.findMany({
+    withDashboardTiming('diagnostics.fulfillment_failures_fetch', () => reader.fulfillment.findMany({
       where: {
         syncStatus: 'fulfillment_sync_failed',
       },
@@ -3929,7 +4217,7 @@ export async function getReconciliationDiagnostics(options: { executorEnabled?: 
         updatedAt: 'desc',
       },
     })),
-    withDashboardTiming('diagnostics.missing_payload_webhooks_fetch', () => prisma.webhookEvent.findMany({
+    withDashboardTiming('diagnostics.missing_payload_webhooks_fetch', () => reader.webhookEvent.findMany({
       where: {
         rawPayload: null,
       },
@@ -3944,7 +4232,7 @@ export async function getReconciliationDiagnostics(options: { executorEnabled?: 
         receivedAt: 'desc',
       },
     })),
-    withDashboardTiming('diagnostics.stale_allocations_fetch', () => prisma.vendorAllocation.findMany({
+    withDashboardTiming('diagnostics.stale_allocations_fetch', () => reader.vendorAllocation.findMany({
       where: {
         OR: [
           {
@@ -3976,7 +4264,7 @@ export async function getReconciliationDiagnostics(options: { executorEnabled?: 
         updatedAt: 'desc',
       },
     })),
-    withDashboardTiming('diagnostics.scheduled_reconciliation_jobs_fetch', () => prisma.operationalJob.findMany({
+    withDashboardTiming('diagnostics.scheduled_reconciliation_jobs_fetch', () => reader.operationalJob.findMany({
       where: {
         jobType: OperationalJobType.RECONCILIATION,
         status: {
@@ -4004,15 +4292,15 @@ export async function getReconciliationDiagnostics(options: { executorEnabled?: 
       orderBy: {
         updatedAt: 'desc',
       },
-      take: 25,
+      ...(options.historyOnly ? {} : { take: 25 }),
     })),
-    withDashboardTiming('diagnostics.missing_shopify_orders_fetch', () => prisma.operationalSignal.findMany({
+    withDashboardTiming('diagnostics.missing_shopify_orders_fetch', () => reader.operationalSignal.findMany({
       where: {
         type: 'shopify_order_missing_local',
         status: { in: ['ACTIVE', 'ACKNOWLEDGED'] },
       },
       orderBy: { triggeredAt: 'desc' },
-      take: 100,
+      ...(options.historyOnly ? {} : { take: 100 }),
     })),
   ]);
   const aggregationStartedAt = startDashboardTimer();

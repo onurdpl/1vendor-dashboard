@@ -1,5 +1,7 @@
+import { freshSettlementMonetary } from '../tests/support/settlement-monetary-evidence.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const suite = databaseUrl ? describe : describe.skip;
@@ -32,7 +34,7 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     }
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = databaseUrl;
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     const [identity] = await db.$queryRaw<Array<{ version: string; name: string; owner: string; port: number }>>`
       SELECT current_setting('server_version_num') AS version, current_database() AS name,
@@ -184,6 +186,7 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     amount: string, lineAmount = amount, diagnostic?: {
       alignLedgerCreatedAt?: boolean;
       alignLedgerCreatedAtBeforeCommit?: boolean;
+      useServerLedgerClockBeforeCommit?: boolean;
       beforeAlignment?: (evidence: { refundFinanceLedgerEntryId: string; refundRecordId: string;
         capturedAt: Date }) => Promise<void>;
     }) {
@@ -218,6 +221,13 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
             subtotalAmount: lineAmount, subtotalAmountProvenance: 'OBSERVED', subtotalCurrency: 'TRY' }] },
         canonicalFinancialStatus: 'PARTIALLY_REFUNDED', targetVendorAllocationId: f.allocationId,
       });
+      if (diagnostic?.useServerLedgerClockBeforeCommit) {
+        // Prisma7 adapter @default(now()) uses the simulated application clock.
+        // This one diagnostic explicitly exercises the prior server-clock timeline.
+        await tx.$executeRaw`UPDATE "FinanceLedgerEntry" SET "createdAt" = clock_timestamp() AT TIME ZONE 'UTC'
+          WHERE "id" IN (SELECT "refundFinanceLedgerEntryId" FROM "RefundEvidenceSnapshot"
+            WHERE "sourceShopifyRefundId" = ${refundId} AND "vendorAllocationId" = ${f.allocationId})`;
+      }
       if (diagnostic?.alignLedgerCreatedAtBeforeCommit) {
         // The simulated application clock is ahead of PostgreSQL's real clock.
         // Keep the synthetic ledger and accepted snapshot coherent before either
@@ -1335,6 +1345,7 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     const attemptId = `${created.replacementSettlementApprovalId}-timeline-unaligned-sequential`;
     let approvalError: unknown;
     const evidence = await ingestAcceptedTestRefund(f, 'timeline-unaligned-sequential', '10.00', '10.00', {
+      useServerLedgerClockBeforeCommit: true,
       beforeAlignment: async (snapshot) => {
         const raw = await db.financeLedgerEntry.findUniqueOrThrow({
           where: { id: snapshot.refundFinanceLedgerEntryId }, select: { createdAt: true },
@@ -1374,47 +1385,27 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     vi.setSystemTime(new Date(f.periodEnd.getTime() + dayMs));
     const bridgeModule = await import('../backend/src/modules/finance/settlement-replacement-late-refund.service.js');
     const bridgeSpy = vi.spyOn(bridgeModule, 'verifyReplacementLateRefundBridges');
-    const held = await holdVendorLock(f.vendorId);
     const internal = await import('../backend/src/modules/finance/settlement-auto-approval.service.js');
     const attemptId = `${created.replacementSettlementApprovalId}-a1-refund-first`;
-    let approvalAttempt!: ReturnType<typeof internal.approveSettlementDraftInternally>;
-    let approvalAtRefundCommit: PromiseSettledResult<Awaited<typeof approvalAttempt>> | null = null;
-    const ingestion = ingestAcceptedTestRefund(f, 'a1-refund-first', '10.00', '10.00', {
-      alignLedgerCreatedAtBeforeCommit: true,
-      beforeAlignment: async (accepted) => {
-        const committedLedger = await db.financeLedgerEntry.findUniqueOrThrow({
-          where: { id: accepted.refundFinanceLedgerEntryId }, select: { createdAt: true },
-        });
-        expect(committedLedger.createdAt).toEqual(accepted.capturedAt);
-        expect(committedLedger.createdAt.getTime()).toBeGreaterThan(f.periodEnd.getTime());
-        approvalAtRefundCommit = (await Promise.allSettled([approvalAttempt]))[0];
-      },
+    const ingestion = ingestAcceptedTestRefund(f, 'a1-refund-first', '10.00', '10.00', {alignLedgerCreatedAtBeforeCommit:true});
+    await ingestion; // Accepted evidence is committed before actual canonical entry.
+    const approvalAttempt = internal.approveSettlementDraftInternally({
+      settlementApprovalId:created.replacementSettlementApprovalId,expectedVendorId:f.vendorId,attemptId,
     });
-    void ingestion.catch(() => undefined);
     try {
-      try {
-        await waitForCancellationLockWaits(1);
-        approvalAttempt = internal.approveSettlementDraftInternally({
-          settlementApprovalId: created.replacementSettlementApprovalId,
-          expectedVendorId: f.vendorId, attemptId,
-        });
-        void approvalAttempt.catch(() => undefined);
-        await waitForCancellationLockWaits(2);
-      } finally {
-        await held.release();
-      }
       const [ingestionResult, approvalResult] = await Promise.allSettled([ingestion, approvalAttempt]);
       expect(ingestionResult.status).toBe('fulfilled');
       if (ingestionResult.status !== 'fulfilled') return;
       const evidence = ingestionResult.value;
-      expect(approvalAtRefundCommit?.status).toBe(approvalResult.status);
+      expect(approvalResult.status).toBe('rejected');
       expect(bridgeSpy).toHaveBeenCalledTimes(2);
       const [, input] = bridgeSpy.mock.calls[0];
       const actual = await bridgeSpy.mock.results[0].value;
       const fresh = await bridgeSpy.mock.results[1].value;
       expect(input).toMatchObject({ vendorId: f.vendorId, cutoff: f.periodEnd,
         saleLedgerIds: [f.ledgerId], allocationIds: [f.allocationId] });
-      expect(actual).toEqual({ bridges: [], unverifiedRefundLedgerIds: [] });
+      expect(actual).toEqual({ bridges: [{refundFinanceLedgerEntryId:evidence.refundFinanceLedgerEntryId,
+        refundRecordId:evidence.refundRecordId,historicalSaleFinanceLedgerEntryId:f.ledgerId}],unverifiedRefundLedgerIds:[] });
       expect(fresh).toEqual({ bridges: [{ refundFinanceLedgerEntryId: evidence.refundFinanceLedgerEntryId,
         refundRecordId: evidence.refundRecordId, historicalSaleFinanceLedgerEntryId: f.ledgerId }],
       unverifiedRefundLedgerIds: [] });
@@ -1513,7 +1504,9 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     vi.setSystemTime(new Date(f.periodEnd.getTime() + dayMs));
     const bridgeModule = await import('../backend/src/modules/finance/settlement-replacement-late-refund.service.js');
     const bridgeSpy = vi.spyOn(bridgeModule, 'verifyReplacementLateRefundBridges');
-    const held = await holdVendorLock(f.vendorId);
+    const {gateSettlementWrite,waitBlocked}=await import('../tests/support/combined-writer-safety.js');
+    const gate=await gateSettlementWrite(created.replacementSettlementApprovalId,'APPROVED');
+    const held={release:async()=>gate.release()};let pid=0;
     const internal = await import('../backend/src/modules/finance/settlement-auto-approval.service.js');
     const attemptId = `${created.replacementSettlementApprovalId}-a1-approval-first`;
     const approvalAttempt = internal.approveSettlementDraftInternally({
@@ -1524,10 +1517,10 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     let ingestion!: ReturnType<typeof ingestAcceptedTestRefund>;
     try {
       try {
-        await waitForCancellationLockWaits(1);
+        pid=await gate.ready;
         ingestion = ingestAcceptedTestRefund(f, 'a1-approval-first', '10.00');
         void ingestion.catch(() => undefined);
-        await waitForCancellationLockWaits(2);
+        await waitBlocked(db,pid);
       } finally {
         await held.release();
       }
@@ -1565,6 +1558,7 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
       expect({ directLines, debtEvents, claimCount }).toEqual({
         directLines: 0, debtEvents: 0, claimCount: 0 });
     } finally {
+      gate.release();gate.restore();
       bridgeSpy.mockRestore();
     }
   });
@@ -2401,27 +2395,19 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     const created = await schedule.createAdminSettlementScheduleDrafts({ runDate: f.runDateKey, vendorId: f.vendorId,
       confirmAutoSettlementDrafts: true });
     const id = created.createdDrafts[0].settlementApprovalId;
-    const held = await holdVendorLock(f.vendorId);
-    let outcome!: PromiseSettledResult<Awaited<ReturnType<typeof approval.cancelSettlementApproval>>>;
-    try {
-      const attempt = approval.cancelSettlementApproval(id, `${f.vendorId}-canceller`);
-      const settled = Promise.allSettled([attempt]);
-      await waitForCancellationLockWaits(1);
-      const approved = actor === 'system'
-        ? await (await import('../backend/src/modules/finance/settlement-auto-approval.service.js'))
-          .approveSettlementDraftInternally({ settlementApprovalId: id, expectedVendorId: f.vendorId })
-        : await approval.approveSettlementApproval(id, `${f.vendorId}-approver`);
-      expect(approved.status).toBe('approved');
-      await held.release();
-      outcome = (await settled)[0];
-    } finally {
-      // Releasing twice is harmless if an assertion fails before the normal release.
-      await held.release();
-    }
+    const {gateSettlementWrite,waitBlocked}=await import('../tests/support/combined-writer-safety.js');
+    const gate=await gateSettlementWrite(id,'APPROVED');
+    const approving=actor==='system'
+      ? (await import('../backend/src/modules/finance/settlement-auto-approval.service.js')).approveSettlementDraftInternally({settlementApprovalId:id,expectedVendorId:f.vendorId})
+      : approval.approveSettlementApproval(id,`${f.vendorId}-approver`);
+    let cancellation:any;let outcome:any;
+    try {const pid=await gate.ready;cancellation=Promise.allSettled([approval.cancelSettlementApproval(id,`${f.vendorId}-canceller`)]);
+      await waitBlocked(db,pid);gate.release();expect((await approving).status).toBe('approved');outcome=(await cancellation)[0];
+    }finally{gate.release();gate.restore();await Promise.allSettled([approving]);if(cancellation)await cancellation;}
     const persisted = await db.settlementApproval.findUniqueOrThrow({ where: { id }, include: { lines: true } });
     expect(outcome.status).toBe('rejected');
     if (outcome.status === 'rejected') expect(outcome.reason).toMatchObject({
-      code: 'P2010', meta: { code: '40001' },
+      code: 'P2010', meta: { driverAdapterError: { cause: { kind: 'TransactionWriteConflict', originalCode: '40001' } } },
     });
     expect(persisted).toMatchObject({ status: 'APPROVED', cancelledFromStatus: null,
       cancelledBy: null, cancelledAt: null,
@@ -2462,4 +2448,28 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     expect(await db.settlementApproval.count({ where: { vendorId: f.vendorId } })).toBe(1);
     expect(await db.payoutBatch.count({ where: { vendorId: f.vendorId } })).toBe(0);
   });
+  it('01B2C refund commits before managed canonical entry: exact changed bridge rejects without lost authority',async()=>{
+    const {evidence,snapshot,outcome,waitBlocked}=await import('../tests/support/combined-writer-safety');const f=await cancelledFixture();const created=await replacementWriter.createControlledSettlementReplacementDraft(await replacementRequest(f,'b2c-refund-first'));vi.setSystemTime(new Date(f.periodEnd.getTime()+dayMs));const bridge=await import('../backend/src/modules/finance/settlement-replacement-late-refund.service.js');const spy=vi.spyOn(bridge,'verifyReplacementLateRefundBridges');const {approveSettlementDraftInternally}=await import('../backend/src/modules/finance/settlement-auto-approval.service.js');const held=await holdVendorLock(f.vendorId);const [{pid}]=await db.$queryRaw<Array<{pid:number}>>`SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND state='idle in transaction' AND query LIKE '%Vendor%FOR UPDATE%' ORDER BY xact_start DESC LIMIT 1`;const attemptId=created.replacementSettlementApprovalId+'-b2c-refund';const ingest=ingestAcceptedTestRefund(f,'b2c-refund-first','10.00','10.00',{alignLedgerCreatedAtBeforeCommit:true});let approve:any;let accepted:any;
+    let schedulingError:any;try{await waitBlocked(db,pid);approve=Promise.allSettled([approveSettlementDraftInternally({settlementApprovalId:created.replacementSettlementApprovalId,expectedVendorId:f.vendorId,attemptId})]);await waitBlocked(db,pid,2);}catch(error){schedulingError=error;}finally{await held.release();}await Promise.allSettled([ingest,...(approve?[approve]:[])]);if(schedulingError){spy.mockRestore();await snapshot('failed schedule cleanup complete');throw schedulingError;}
+    try{accepted=await ingest;const results=await approve;evidence('refund before managed canonical',{accepted,result:results.map(outcome),bridgeCalls:await Promise.all(spy.mock.results.map(r=>r.value))});await snapshot('refund before managed canonical committed');expect(results[0].status).toBe('rejected');expect(spy).toHaveBeenCalledTimes(2);for(const r of spy.mock.results)expect(await r.value).toEqual({bridges:[{refundFinanceLedgerEntryId:accepted.refundFinanceLedgerEntryId,refundRecordId:accepted.refundRecordId,historicalSaleFinanceLedgerEntryId:f.ledgerId}],unverifiedRefundLedgerIds:[]});expect(await db.settlementApproval.findUniqueOrThrow({where:{id:created.replacementSettlementApprovalId}})).toMatchObject({status:'DRAFT',netPayableMinor:17600});expect(await db.settlementRefundAdjustment.count({where:{refundFinanceLedgerEntryId:accepted.refundFinanceLedgerEntryId}})).toBe(0);expect(await db.settlementApprovalLine.count({where:{financeLedgerEntryId:accepted.refundFinanceLedgerEntryId}})).toBe(0);expect(await db.vendorBalanceEvent.count({where:{vendorId:f.vendorId}})).toBe(0);expect(await db.payoutOffsetClaim.count({where:{vendorId:f.vendorId}})).toBe(0);expect(await db.settlementAutoApprovalAttemptEvent.count({where:{attemptId,outcome:'APPROVED'}})).toBe(0);expect(await db.refundEvidenceSnapshot.findUniqueOrThrow({where:{refundFinanceLedgerEntryId:accepted.refundFinanceLedgerEntryId}})).toMatchObject({refundRecordId:accepted.refundRecordId,historicalSaleFinanceLedgerEntryId:f.ledgerId,historicalEconomicVendorId:f.vendorId});}finally{spy.mockRestore();}
+  });
+
+  it('01B2C actual Replacement canonical write precedes refund: exact 880 obligation once',async()=>{
+    const {evidence,snapshot,outcome,waitBlocked,gateSettlementWrite}=await import('../tests/support/combined-writer-safety');const f=await cancelledFixture();const created=await replacementWriter.createControlledSettlementReplacementDraft(await replacementRequest(f,'b2c-approval-first'));vi.setSystemTime(new Date(f.periodEnd.getTime()+dayMs));const bridge=await import('../backend/src/modules/finance/settlement-replacement-late-refund.service.js');const spy=vi.spyOn(bridge,'verifyReplacementLateRefundBridges');const {approveSettlementDraftInternally}=await import('../backend/src/modules/finance/settlement-auto-approval.service.js');const id=created.replacementSettlementApprovalId,attemptId=id+'-b2c-approval';const gate=await gateSettlementWrite(id,'APPROVED');const approved=Promise.allSettled([approveSettlementDraftInternally({settlementApprovalId:id,expectedVendorId:f.vendorId,attemptId})]);let ingestion:any;
+    try{const pid=await gate.ready;ingestion=Promise.allSettled([ingestAcceptedTestRefund(f,'b2c-approval-first','10.00','10.00',{alignLedgerCreatedAtBeforeCommit:true})]);await waitBlocked(db,pid);}finally{gate.release();}
+    try{const a=await approved,r=await ingestion;evidence('managed approval before refund',{approval:a.map(outcome),ingestion:r.map(outcome),bridgeCalls:await Promise.all(spy.mock.results.map(r=>r.value))});await snapshot('managed approval before refund committed');expect(a[0].status).toBe('fulfilled');expect(r[0].status).toBe('fulfilled');const accepted=r[0].value;expect(spy).toHaveBeenCalledTimes(2);for(const result of spy.mock.results)expect(await result.value).toEqual({bridges:[],unverifiedRefundLedgerIds:[]});const s=await db.settlementApproval.findUniqueOrThrow({where:{id},include:{lines:true}});expect(s).toMatchObject({status:'APPROVED',approvedBy:'system:settlement_auto_approval',successfulAutoApprovalAttemptId:attemptId,replacesSettlementApprovalId:f.originalId,periodEnd:f.periodEnd,netPayableMinor:17600});expect(s.lines.map(l=>l.financeLedgerEntryId)).toEqual([f.ledgerId]);const adjustment=await db.settlementRefundAdjustment.findUniqueOrThrow({where:{refundFinanceLedgerEntryId:accepted.refundFinanceLedgerEntryId}});expect(adjustment).toMatchObject({vendorId:f.vendorId,currencyCode:'TRY',refundRecordId:accepted.refundRecordId,originalSettlementApprovalId:id,originalAmountMinor:880,appliedAmountMinor:0,remainingAmountMinor:880,status:'PENDING'});expect(await db.settlementRefundAdjustment.count({where:{refundFinanceLedgerEntryId:accepted.refundFinanceLedgerEntryId}})).toBe(1);expect(await db.settlementRefundAdjustmentApplication.count({where:{settlementRefundAdjustmentId:adjustment.id}})).toBe(0);expect(await db.payoutOffsetClaim.count({where:{vendorId:f.vendorId}})).toBe(0);expect(await db.vendorBalanceEvent.count({where:{vendorId:f.vendorId}})).toBe(0);expect(await db.settlementAutoApprovalAttemptEvent.count({where:{attemptId,outcome:'APPROVED'}})).toBe(1);expect(await db.settlementApproval.findUniqueOrThrow({where:{id:f.originalId}})).toMatchObject({status:'CANCELLED'});}finally{gate.restore();spy.mockRestore();}
+  });
+
+  it('01B3.3 target controlled Replacement preserves cutoff lineage and exact880/1320 late sources',async()=>{
+    const base=await fixture();afterRunDate(base.runDate);
+    const original=await approval.createSettlementMonetaryDraft({vendorId:base.vendorId,periodEnd:base.periodEnd,asOfDate:base.periodEnd,scheduledRunDate:base.runDate,scheduledPeriodEnd:base.periodEnd,scheduledCycleKey:base.cycleKey,candidateScope:'date_range'});const f={...base,originalId:original.id};
+    const before=await freshSettlementMonetary(original.id);await approval.cancelSettlementApproval(original.id,base.vendorId+'-admin');vi.setSystemTime(new Date(base.periodEnd.getTime()+dayMs));
+    const first=await ingestAcceptedTestRefund(f,'target-one','10.00','10.00',{alignLedgerCreatedAtBeforeCommit:true});const second=await ingestAcceptedTestRefund(f,'target-two','15.00','15.00',{alignLedgerCreatedAtBeforeCommit:true});
+    const request=await replacementRequest(f,'target-replacement');const created=await replacementWriter.createControlledSettlementReplacementDraft(request);expect((await replacementWriter.createControlledSettlementReplacementDraft(request)).outcome).toBe('REPLAYED');
+    const draft=await freshSettlementMonetary(created.replacementSettlementApprovalId);expect(draft.calculation[0].effectiveCutoff).toEqual(before.calculation[0].effectiveCutoff);expect(draft.applications).toHaveLength(0);expect(draft.header.netPayableMinor).toBe(17600);
+    await approval.approveSettlementApproval(created.replacementSettlementApprovalId,request.adminUserId);const approved=await freshSettlementMonetary(created.replacementSettlementApprovalId);expect(approved.calculation[0].status).toBe('FINALIZED');
+    const obligations=approved.sources.adjustments.sort((a,b)=>a.originalAmountMinor-b.originalAmountMinor);expect(obligations.map(a=>[a.originalAmountMinor,a.remainingAmountMinor])).toEqual([[880,880],[1320,1320]]);expect(obligations.map(a=>a.refundFinanceLedgerEntryId).sort()).toEqual([first.refundFinanceLedgerEntryId,second.refundFinanceLedgerEntryId].sort());
+    const nextSale=await addEligiblePostCutoffSale(f,'100.00','target-next');const nextDraft=await approval.createSettlementMonetaryDraft({vendorId:f.vendorId});expect(nextDraft.netPayableMinor).toBe(6600);expect(nextDraft.lines.map(x=>x.financeLedgerEntryId)).toEqual([nextSale]);await approval.approveSettlementApproval(nextDraft.id,request.adminUserId);const next=await freshSettlementMonetary(nextDraft.id);expect(next.applications.filter(a=>a.sourceType==='REFUND_ADJUSTMENT').map(a=>a.amountMinor).sort((a,b)=>a-b)).toEqual([880,1320]);expect((await freshSettlementMonetary(original.id)).header.status).toBe('CANCELLED');
+  });
+
 });

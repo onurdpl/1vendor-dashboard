@@ -20,7 +20,8 @@ describe.skipIf(!enabled)('I08 Orders final-page shipment evidence on disposable
     }
     process.env.DATABASE_URL = targetUrl;
     const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js');
-    db = new PrismaClient({ datasources: { db: { url: targetUrl } }, log: [{ emit: 'event', level: 'query' }] });
+    const { PrismaPg } = await import('../backend/node_modules/@prisma/adapter-pg/dist/index.mjs');
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: targetUrl }), log: [{ emit: 'event', level: 'query' }] });
     db.$on('query', (event: { query: string }) => statements.push(event.query));
     await db.$connect();
     const [identity] = await db.$queryRaw`

@@ -1,3 +1,4 @@
+import { coordinateFinancialVendor } from './financial-vendor-coordination.service.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import { createReplacementDraftApprovalInTransaction } from './settlement-approval.service.js';
@@ -44,9 +45,7 @@ export async function createControlledSettlementReplacementDraft(input: Replacem
 
   return prisma.$transaction(async (tx) => {
     // Match the existing draft writer: the vendor row is the first database operation.
-    const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "Vendor" WHERE "id" = ${vendorId} FOR UPDATE
-    `);
+    const locked = await coordinateFinancialVendor(tx, vendorId);
     if (locked.length !== 1) throw new Error('Replacement vendor does not exist.');
 
     const actor = await tx.user.findUnique({ where: { id: adminUserId }, select: { role: true, status: true } });

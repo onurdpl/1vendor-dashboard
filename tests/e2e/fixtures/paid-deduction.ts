@@ -1,4 +1,5 @@
 import { PrismaClient } from '../../../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../../../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { upsertSeedUser } from '../../../backend/prisma/seed-user-utils.js';
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
@@ -16,7 +17,7 @@ const { getPaidFinancialCorrectionState } = await import('../../../backend/src/m
 const { preparePayoutBatch, markPayoutBatchReview, markPayoutBatchPaid } = await import('../../../backend/src/modules/finance/finance.service.js');
 const { recordVerifiedDeliveredObservation } = await import('../../../backend/src/modules/shipping/allocation-delivered-observation.service.js');
 const { evaluateSaleSettlementDelay } = await import('../../../backend/src/modules/finance/settlement-delay-eligibility.service.js');
-const db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
 
 const run = 'browser-smoke-paid-deduction';
 const ids = Object.fromEntries([

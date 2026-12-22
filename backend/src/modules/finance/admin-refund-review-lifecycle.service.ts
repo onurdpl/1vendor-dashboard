@@ -1,3 +1,4 @@
+import { coordinateFinancialVendor } from './financial-vendor-coordination.service.js';
 import {
   Prisma,
   RefundTerminalEvidenceResolutionOutcome,
@@ -49,7 +50,7 @@ const detailSelect = {
 } satisfies Prisma.RefundTerminalEvidenceReviewSelect;
 
 type ReviewDetailRecord = Prisma.RefundTerminalEvidenceReviewGetPayload<{ select: typeof detailSelect }>;
-type TransactionDb = Pick<Prisma.TransactionClient, 'refundTerminalEvidenceReview' | 'refundTerminalEvidenceReviewEvent'>;
+type TransactionDb = Pick<Prisma.TransactionClient, 'refundTerminalEvidenceReview' | 'refundTerminalEvidenceReviewEvent' | '$queryRaw' | '$executeRaw'>;
 type LifecycleDb = TransactionDb & Pick<typeof prisma, '$transaction'>;
 
 export class AdminRefundReviewLifecycleError extends Error {
@@ -171,8 +172,15 @@ async function transitionReview(input: {
   }
   const expectedUpdatedAt = validateFreshness(input.freshness);
 
+  const locator = await db.refundTerminalEvidenceReview.findUnique({
+    where: { id: input.reviewId }, select: { economicVendorId: true },
+  });
   return db.$transaction(async (tx) => {
+    if (locator?.economicVendorId) await coordinateFinancialVendor(tx, locator.economicVendorId);
     const current = await loadReview(tx, input.reviewId);
+    if (current.economicVendorId !== locator?.economicVendorId) {
+      throw new AdminRefundReviewLifecycleError('Refund review economic authority changed. Reload and try again.');
+    }
     if (isSafeDuplicate(current, input.targetStatus, input.eventType, input.actorUserId, input.resolutionOutcome)) {
       return serializeReview(current);
     }

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../backend/src/modules/finance/financial-vendor-coordination.service.js',()=>({coordinateOrderFinancialVendors:vi.fn(async()=>{}),coordinateAllocationFinancialVendors:vi.fn(async()=>{})}));
 
 const prismaMock = vi.hoisted(() => ({
   $transaction: vi.fn(),
@@ -932,7 +933,7 @@ describe('vendor order snapshot ingestion', () => {
         }),
       }),
     );
-    expect(upsertSaleLedgerForAllocationMock).toHaveBeenCalledWith(prismaMock, 'alloc-newvendor-2005');
+    expect(upsertSaleLedgerForAllocationMock).toHaveBeenCalledWith(prismaMock, 'alloc-newvendor-2005', 'ORDER_INGESTION');
   });
 
   it('updates persisted order contact and shipping address fields from orders/updated payload', async () => {

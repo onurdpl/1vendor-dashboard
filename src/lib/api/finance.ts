@@ -1,3 +1,5 @@
+import { matchesFinanceLegacyReferences } from '../../../backend/src/modules/finance/financePresentation';
+import type { FinanceLegacyReference } from '../../../backend/src/modules/finance/financePresentation';
 import { runtimeServices } from '../../services/runtime-services';
 import { apiClient } from '../api-client';
 import type {
@@ -18,7 +20,7 @@ export function getFinanceDashboard(options: { vendorId?: string | null; signal?
 
 export function getFinanceTransactions(options: {
   vendorId?: string | null; search?: string; status?: string; category?: string;
-  workflow?: string; cursor?: string | null; reference?: FinanceTransactionReference;
+  workflow?: string; cursor?: string | null; reference?: FinanceTransactionReference; legacyReferences?: FinanceLegacyReference[];
   audience: 'admin' | 'vendor'; signal?: AbortSignal;
 }) {
   return runtimeServices.finance.transactions(options.vendorId ?? undefined, options);
@@ -165,3 +167,80 @@ export function attachShippingCost(input: {
 }) {
   return runtimeServices.finance.attachShippingCost(input);
 }
+
+export function getFinancePosition(scope:import('./contracts').FinancePositionScope,options:{signal?:AbortSignal}={}) {
+  return runtimeServices.finance.position(scope,options);
+}
+
+export function getSettlementRegistry(vendorId:string,options:{signal?:AbortSignal;query?:import('./contracts').RegistryQuery&{cursor?:string}}={}){return runtimeServices.finance.settlements(vendorId,options);}
+export function getSettlementDetail(vendorId:string,id:string,options:{signal?:AbortSignal}={}):Promise<import('./contracts').SettlementOrderDetail>{return runtimeServices.finance.settlement(vendorId,id,options);}
+
+export function getFinancialSources(vendorId:string,audience:'ADMIN'|'VENDOR',options:{signal?:AbortSignal;query?:import('./contracts').RegistryQuery&{cursor?:string}}={}){return runtimeServices.finance.sources(vendorId,audience,options);}
+export function getFinancialSource(vendorId:string,audience:'ADMIN'|'VENDOR',type:import('./contracts').FinancialSourceType,id:string,options:{signal?:AbortSignal}={}){return runtimeServices.finance.source(vendorId,audience,type,id,options);}
+
+export const getDebtHistoryPage=(vendorId:string,audience:'ADMIN'|'VENDOR',view:'events'|'offsets',query:import('./contracts').HistoryReadQuery,signal?:AbortSignal)=>runtimeServices.finance.debtHistoryPage(vendorId,audience,view,query,{signal});
+export const getDebtHistoryEvent=(vendorId:string,id:string,signal?:AbortSignal)=>runtimeServices.finance.debtHistoryEvent(vendorId,id,{signal});
+
+/** Complete related-record retrieval for one verified Order, not a Vendor-wide history download. */
+export async function getOrderFinanceRecords(options: {
+  vendorId: string; sourceShopifyOrderId: string; audience: 'admin' | 'vendor'; signal?: AbortSignal;
+}) {
+  if (!options.vendorId.trim() || !options.sourceShopifyOrderId.trim()) throw new Error('Exact Order and Vendor scope are required.');
+  const records: import('./contracts').FinanceTransaction[] = [];
+  const cursors = new Set<string>();
+  const identities = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    if (options.signal?.aborted) throw new DOMException('Order finance request aborted.', 'AbortError');
+    const page = await getFinanceTransactions({ vendorId: options.vendorId, audience: options.audience,
+      reference: { type: 'sourceShopifyOrderId', id: options.sourceShopifyOrderId }, cursor, signal: options.signal });
+    if (page.vendorId !== options.vendorId) throw new Error('Order finance Vendor scope mismatch.');
+    for (const record of page.records) {
+      if (identities.has(record.id)) throw new Error('Order finance traversal repeated a record.');
+      identities.add(record.id); records.push(record);
+    }
+    if (!page.hasNextPage) break;
+    if (!page.nextCursor || cursors.has(page.nextCursor)) throw new Error('Order finance continuation is invalid.');
+    cursors.add(page.nextCursor); cursor = page.nextCursor;
+  } while (true);
+  if (options.signal?.aborted) throw new DOMException('Order finance request aborted.', 'AbortError');
+  return { vendorId: options.vendorId, records };
+}
+
+/** Complete candidate-only discovery. Never decide uniqueness from a partial traversal. */
+export async function getFinanceReferenceCandidates(options: {
+  vendorId: string; aliases: FinanceLegacyReference[]; audience: 'admin' | 'vendor'; signal?: AbortSignal;
+}) {
+  if (!options.vendorId.trim() || !options.aliases.length || options.aliases.some(a =>
+    !['ledger','refund','order','shopifyOrder'].includes(a.type) || !a.value.trim() || a.value.length > 200)) {
+    throw new Error('Valid financial references and Vendor scope are required.');
+  }
+  const records: import('./contracts').FinanceTransaction[] = [];
+  const cursors = new Set<string>();
+  const identities = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    if (options.signal?.aborted) throw new DOMException('Reference lookup aborted.', 'AbortError');
+    const page = await getFinanceTransactions({vendorId:options.vendorId, audience:options.audience,
+      legacyReferences:options.aliases, cursor, signal:options.signal});
+    if (page.vendorId !== options.vendorId || !Array.isArray(page.records) || typeof page.hasNextPage !== 'boolean') {
+      throw new Error('Financial reference verification failed.');
+    }
+    for (const record of page.records) {
+      if (!record.id || identities.has(record.id) || !matchesFinanceLegacyReferences(record, options.aliases)) throw new Error('Financial reference traversal returned an invalid identity.');
+      identities.add(record.id); records.push(record);
+    }
+    if (!page.hasNextPage) {
+      if (page.nextCursor) throw new Error('Financial reference continuation is invalid.');
+      break;
+    }
+    if (!page.nextCursor || cursors.has(page.nextCursor)) throw new Error('Financial reference continuation is invalid.');
+    cursors.add(page.nextCursor); cursor = page.nextCursor;
+  } while (true);
+  if (options.signal?.aborted) throw new DOMException('Reference lookup aborted.', 'AbortError');
+  return {vendorId:options.vendorId, records};
+}
+
+export const getScheduledJobHistory=(options:{cursor?:string;signal?:AbortSignal}={})=>runtimeServices.finance.scheduledJobHistory(options);
+export const getScheduledJobHistoryDetail=(id:string,options:{signal?:AbortSignal}={})=>runtimeServices.finance.scheduledJobHistoryDetail(id,options);
+export const getScheduledJobEvidence=(id:string,kind:import('./contracts').ScheduledJobEvidenceKind,options:{cursor?:string;signal?:AbortSignal}={})=>runtimeServices.finance.scheduledJobEvidence(id,kind,options);

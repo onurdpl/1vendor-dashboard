@@ -1,3 +1,5 @@
+import {assertPresentServerOwner,withExecutionOwner,rejectStaleExecutionOwner,requireExecutionOwner,managedOwnerEvent,appendManagedEvent} from './settlement-execution-ownership.js';
+import { confirmedPostgresAbort, POSTGRES_AUTHORITY_RUNTIME } from '../../db/postgres-operation.js';
 import { randomUUID } from 'node:crypto';
 import { Prisma, SettlementAutoApprovalAttemptOutcome } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
@@ -16,6 +18,11 @@ export type AutoApprovalReconciliation = {
   settlementStatus: 'DRAFT' | 'APPROVED' | 'CANCELLED';
 };
 
+// Owner approved retention in C5C1_ADMIN_RECOVERY_HISTORY; deployment activation remains gated.
+// Keep the historical wire ID and numeric values unchanged for evidence compatibility.
+export const C5C13_POLICY = Object.freeze({ id: 'C5C1_3_EXPERIMENT_V1', immediate: 3,
+  maxDeferred: 2, totalBudget: 9, firstDelayMs: 60000, multiplier: 2, jitterMs: 10000, maxAgeMs: 3600000 });
+
 function assertIdentity(input: AttemptIdentity) {
   if (!input.attemptId?.trim() || !input.settlementApprovalId?.trim() || !input.expectedVendorId?.trim() ||
       input.attemptId.length > 128) {
@@ -26,6 +33,8 @@ function assertIdentity(input: AttemptIdentity) {
 async function appendOutcome(input: AttemptIdentity, outcome: SettlementAutoApprovalAttemptOutcome,
   reasonCode: string, reasonDetail?: string) {
   await prisma.$transaction(async (tx) => {
+    rejectStaleExecutionOwner();
+    await assertPresentServerOwner(tx);
     const attempt = await tx.settlementAutoApprovalAttempt.findUnique({ where: { id: input.attemptId } });
     if (!attempt || attempt.settlementApprovalId !== input.settlementApprovalId ||
         attempt.vendorId !== input.expectedVendorId || attempt.actorId !== ACTOR) {
@@ -129,15 +138,55 @@ export async function reconcileAutomaticApprovalAttempt(input: AttemptIdentity):
   return result('UNKNOWN', 'STARTED_OR_COMMIT_OUTCOME_UNCONFIRMED');
 }
 
+/** Only a rejection of the complete canonical transaction is eligible here. */
+type NativeConfirmedCanonicalAbort = {
+  errorClass: 'PrismaClientKnownRequestError'; prismaCode: 'P2034' | 'P2010';
+  sqlState: '40001' | null; category: 'PRISMA_P2034_TRANSACTION_ABORT' | 'RAW_POSTGRES_SERIALIZATION_ABORT';
+  clientVersion: string; engineVersion: string; phase: 'COMPLETE_CANONICAL_TRANSACTION_REJECTED';
+  execution: number;
+};
+type DriverConfirmedCanonicalAbort = {
+  errorClass: 'APPLICATION_POSTGRES_TRANSACTION_ABORT'; category: 'APPLICATION_POSTGRES_ABORT_V3' | 'APPLICATION_POSTGRES_HELPER_ABORT_V4';
+  sqlState: string; clientVersion: string; runtime: typeof POSTGRES_AUTHORITY_RUNTIME;
+  operationId: string; vendorId: string; attemptId: string; executionId: string;
+  transactionId: string; connectionId: string; databasePhase: string; closure: string;
+  phase: 'COMPLETE_CANONICAL_TRANSACTION_REJECTED'; execution: number;
+  helper?: NonNullable<ReturnType<typeof confirmedPostgresAbort>>['helper'];
+};
+type ConfirmedCanonicalAbort = NativeConfirmedCanonicalAbort | DriverConfirmedCanonicalAbort;
+function confirmedCanonicalAbort(error: unknown, execution: number, identity: AttemptIdentity): ConfirmedCanonicalAbort | null {
+  const observed = confirmedPostgresAbort(error, 'settlement-approval');
+  if (observed && observed.identity.operationId === identity.settlementApprovalId && observed.identity.attemptId === identity.attemptId &&
+      observed.identity.vendorId === identity.expectedVendorId &&
+      !(observed.sqlState === '40P01' && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2010')) {
+    return { errorClass: 'APPLICATION_POSTGRES_TRANSACTION_ABORT',
+      category: observed.helper ? 'APPLICATION_POSTGRES_HELPER_ABORT_V4' : 'APPLICATION_POSTGRES_ABORT_V3',
+      sqlState: observed.sqlState!, clientVersion: POSTGRES_AUTHORITY_RUNTIME.client, runtime: POSTGRES_AUTHORITY_RUNTIME,
+      operationId: identity.settlementApprovalId, vendorId: identity.expectedVendorId, attemptId: identity.attemptId,
+      executionId: observed.executionId, transactionId: observed.transactionId, connectionId: observed.connectionId,
+      databasePhase: observed.phase, closure: observed.closure,
+      phase: 'COMPLETE_CANONICAL_TRANSACTION_REJECTED', execution, ...(observed.helper ? { helper: observed.helper } : {}) };
+  }
+  if (POSTGRES_AUTHORITY_RUNTIME.client !== '6.19.3' || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.clientVersion !== '6.19.3') return null;
+  if (error.code !== 'P2034' && !(error.code === 'P2010' && error.meta?.code === '40001')) return null;
+  return { errorClass: 'PrismaClientKnownRequestError', prismaCode: error.code,
+    sqlState: error.code === 'P2010' ? '40001' : null,
+    category: error.code === 'P2034' ? 'PRISMA_P2034_TRANSACTION_ABORT' : 'RAW_POSTGRES_SERIALIZATION_ABORT',
+    clientVersion: error.clientVersion, engineVersion: 'c2990dca591cba766e3b7ef5d9e8a84796e47ab7', // Verified experimental producer contract; not an error SQLSTATE.
+    phase: 'COMPLETE_CANONICAL_TRANSACTION_REJECTED', execution };
+}
+
 /** Trusted backend-only entry point. No HTTP route or scheduler calls this service. */
-export async function approveSettlementDraftInternally(input: {
+async function approveSettlementDraftManaged(input: {
   settlementApprovalId: string;
   expectedVendorId: string;
   attemptId?: string;
+  holdParentId?: string;
 }) {
   const identity = { settlementApprovalId: input.settlementApprovalId,
     expectedVendorId: input.expectedVendorId, attemptId: input.attemptId ?? randomUUID() };
   assertIdentity(identity);
+  requireExecutionOwner(identity.expectedVendorId);
   const settlement = await prisma.settlementApproval.findUnique({
     where: { id: identity.settlementApprovalId }, select: { vendorId: true },
   });
@@ -146,13 +195,24 @@ export async function approveSettlementDraftInternally(input: {
   }
   try {
     await prisma.$transaction(async (tx) => {
+      {await tx.$queryRaw`SELECT "id" FROM "Vendor" WHERE "id"=${identity.expectedVendorId} FOR UPDATE`;await tx.$queryRaw`SELECT "id" FROM "SettlementApproval" WHERE "id"=${identity.settlementApprovalId} FOR UPDATE`;}
+      await assertPresentServerOwner(tx);
       await tx.settlementAutoApprovalAttempt.create({ data: {
         id: identity.attemptId, settlementApprovalId: identity.settlementApprovalId,
         vendorId: identity.expectedVendorId, actorId: ACTOR,
       } });
+      if(input.holdParentId){
+        const {managedHoldClaim}=await import('./settlement-auto-approval-technical-recovery.service.js');
+        const detail=await managedHoldClaim(tx,{...identity,parentId:input.holdParentId});
+        await tx.settlementAutoApprovalAttemptEvent.create({data:{id:'c5c1332:hold:'+identity.attemptId,attemptId:identity.attemptId,outcome:'STARTED',reasonCode:'MANAGED_HOLD_SUCCESSOR_V1',reasonDetail:detail}});
+      }
+      await tx.settlementAutoApprovalAttemptEvent.create({data:managedOwnerEvent(identity.attemptId,identity.expectedVendorId)});
+      requireExecutionOwner(identity.expectedVendorId);
       await tx.settlementAutoApprovalAttemptEvent.create({ data: {
         attemptId: identity.attemptId, outcome: 'STARTED', reasonCode: 'ATTEMPT_CREATED',
       } });
+      requireExecutionOwner(identity.expectedVendorId);
+      await assertPresentServerOwner(tx);
     });
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
@@ -163,16 +223,57 @@ export async function approveSettlementDraftInternally(input: {
     }
     throw new Error(`Automatic approval attempt already exists: ${previous.classification}/${previous.reasonCode}.`);
   }
+  return executeExistingAutomaticAttempt(identity);
+}
+
+/** Internal claim winner only. A durable execution-slot PK fences duplicate use. */
+async function executeManagedAutomaticAttempt(identity: AttemptIdentity) {
+  assertIdentity(identity);
+  requireExecutionOwner(identity.expectedVendorId);
+  const confirmedAborts: ConfirmedCanonicalAbort[] = [];
+  let lastCanonicalFailure: unknown;
   try {
     // P2034 is PostgreSQL's rolled-back write conflict/deadlock outcome, not an
     // ambiguous commit acknowledgement. Revalidate in a fresh canonical
     // Serializable transaction under the same durable attempt identity.
     for (let retry = 0; ; retry += 1) {
+        // A crash after authorization burns this slot. STARTED is never resumed blindly.
+        try {
+          await appendManagedEvent(identity, {
+            id: `c5c13:slot:${identity.attemptId}:${retry + 1}`,
+            attemptId: identity.attemptId, outcome: 'STARTED', reasonCode: 'CANONICAL_EXECUTION_AUTHORIZED_V1',
+            reasonDetail: JSON.stringify({ execution: retry + 1, policyId: C5C13_POLICY.id }),
+          });
+        } catch (authorizationError) {
+          if (authorizationError instanceof Prisma.PrismaClientKnownRequestError && authorizationError.code === 'P2002') {
+            throw new Error('C5C13_EXECUTION_SLOT_ALREADY_OWNED');
+          }
+          throw authorizationError;
+        }
       try {
+        requireExecutionOwner(identity.expectedVendorId);
         return await approveSettlementApprovalAsTrustedSystem(identity);
       } catch (error) {
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') ||
-            retry >= 2) throw error;
+        lastCanonicalFailure = error;
+        const abort = confirmedCanonicalAbort(error, retry + 1, identity);
+        if (!abort) throw error;
+        confirmedAborts.push(abort);
+        // Reconcile before any retry; a persisted canonical success is never rerun.
+        const persisted = await reconcileAutomaticApprovalAttempt(identity);
+        if (persisted.classification === 'VERIFIED_COMPLETED' && persisted.settlementStatus === 'APPROVED') {
+          const approved = await getSettlementApproval(identity.settlementApprovalId);
+          if (approved?.status === 'approved' && approved.approvedBy === ACTOR) return approved;
+        }
+        if (abort.category === 'APPLICATION_POSTGRES_HELPER_ABORT_V4') {
+          // A separate immutable receipt binds both observed transaction identities.
+          // It records proof only; it is not another slot or replay authorization.
+          await appendManagedEvent(identity, {
+            id: `c5c13217:helper-abort:${identity.attemptId}:${retry + 1}`,
+            attemptId: identity.attemptId, outcome: 'STARTED', reasonCode: 'CANONICAL_HELPER_ABORT_PROVEN_V4',
+            reasonDetail: JSON.stringify({ kind: 'C5C13217_HELPER_ABORT_RECEIPT_V4', evidence: abort, replayPermission: false }),
+          });
+        }
+        if (retry >= 2 || persisted.settlementStatus !== 'DRAFT' || persisted.attemptOutcome !== 'STARTED') throw error;
         const attempt = await prisma.settlementAutoApprovalAttempt.findUnique({
           where: { id: identity.attemptId }, select: { outcome: true, vendorId: true,
             settlementApprovalId: true, actorId: true },
@@ -181,10 +282,12 @@ export async function approveSettlementDraftInternally(input: {
             attempt.settlementApprovalId !== identity.settlementApprovalId || attempt.actorId !== ACTOR) {
           throw error;
         }
-        await prisma.settlementAutoApprovalAttemptEvent.create({ data: {
+        await appendManagedEvent(identity, {
           attemptId: identity.attemptId, outcome: 'STARTED',
           reasonCode: 'SERIALIZABLE_TRANSACTION_ROLLED_BACK',
-        } });
+          reasonDetail: JSON.stringify({ kind: abort.category === 'APPLICATION_POSTGRES_HELPER_ABORT_V4' ? 'C5C13217_CONFIRMED_CANONICAL_ABORT_V4' : abort.category === 'APPLICATION_POSTGRES_ABORT_V3' ? 'C5C13216_CONFIRMED_CANONICAL_ABORT_V3' : 'C5C1_3_1_CONFIRMED_CANONICAL_ABORT_V2', evidence: abort,
+            phase: 'COMPLETE_CANONICAL_TRANSACTION_REJECTED', execution: retry + 1 }),
+        });
       }
     }
   } catch (error) {
@@ -196,7 +299,7 @@ export async function approveSettlementDraftInternally(input: {
         if (approved?.status === 'approved' && approved.approvedBy === ACTOR) return approved;
       }
       if (persisted.attemptOutcome === 'STARTED') {
-        const technical = error instanceof Prisma.PrismaClientKnownRequestError ||
+        const technical = confirmedPostgresAbort(error, 'settlement-approval') !== null || error instanceof Prisma.PrismaClientKnownRequestError ||
           error instanceof Prisma.PrismaClientUnknownRequestError ||
           error instanceof Prisma.PrismaClientInitializationError;
         const blocked = !technical && (error instanceof SettlementApprovalRevalidationError ||
@@ -206,7 +309,10 @@ export async function approveSettlementDraftInternally(input: {
         const reasonCode = error instanceof SettlementApprovalRevalidationError ?
           error.reasons.map((reason) => reason.code).join(',').slice(0, 512) :
           technical ? 'DATABASE_TRANSACTION_FAILED' : blocked ? 'CANONICAL_APPROVAL_BLOCKED' : 'UNCLASSIFIED_FAILURE';
-        await appendOutcome(identity, outcome, reasonCode,
+        const exhausted = technical && confirmedAborts.length === 3 && error === lastCanonicalFailure;
+        await appendOutcome(identity, outcome, exhausted ? 'CONFIRMED_SERIALIZABLE_RETRY_EXHAUSTED_V1' : reasonCode,
+          exhausted ? JSON.stringify({ kind: confirmedAborts.some(a => a.category === 'APPLICATION_POSTGRES_HELPER_ABORT_V4') ? 'C5C13217_CONFIRMED_EXHAUSTION_V4' : confirmedAborts.every(a => a.category === 'APPLICATION_POSTGRES_ABORT_V3') ? 'C5C13216_CONFIRMED_EXHAUSTION_V3' : 'C5C1_3_1_CONFIRMED_EXHAUSTION_V2', ...identity,
+            recoveryPolicy: C5C13_POLICY, canonicalExecutions: 3, confirmedAborts, phase: 'COMPLETE_CANONICAL_TRANSACTION_REJECTED' }) :
           error instanceof SettlementApprovalRevalidationError ? vendorHoldBlockerEvidence(error) : undefined);
       }
     } catch {
@@ -215,3 +321,6 @@ export async function approveSettlementDraftInternally(input: {
     throw error;
   }
 }
+
+export async function approveSettlementDraftInternally(input:{settlementApprovalId:string;expectedVendorId:string;attemptId?:string;holdParentId?:string}){return withExecutionOwner(input.expectedVendorId,()=>approveSettlementDraftManaged(input));}
+export async function executeExistingAutomaticAttempt(identity:AttemptIdentity){return withExecutionOwner(identity.expectedVendorId,()=>executeManagedAutomaticAttempt(identity));}

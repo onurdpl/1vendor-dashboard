@@ -1,3 +1,4 @@
+import { coordinateCustomerCancellationFinancialHold } from './customer-cancellation-request.service.js';
 import {
   AllocationStatus,
   CustomerCancellationStatus,
@@ -349,6 +350,7 @@ async function approveAndCreateAttempt(itemId: string, context: CustomerCancella
     });
     if (!initial) throw new Error('Customer cancellation item disappeared.');
     await acquireShopifyOrderTransactionLock(tx, initial.request.order.sourceShopifyOrderId);
+    await coordinateCustomerCancellationFinancialHold(tx, itemId);
     const current = await tx.customerCancellationRequestItem.findUnique({
       where: { id: itemId },
       include: {
@@ -481,6 +483,7 @@ export async function reconcileCustomerCancellationItemFromCanonicalRefunds(inpu
   }
   await prisma.$transaction(async (tx) => {
     await acquireShopifyOrderTransactionLock(tx, item.request.order.sourceShopifyOrderId);
+    await coordinateCustomerCancellationFinancialHold(tx, item.id);
     const current = await tx.customerCancellationRequestItem.findUnique({ where: { id: item.id }, include: { request: { include: { items: { select: { id: true, status: true } } } } } });
     if (!current || current.status !== CustomerCancellationStatus.APPROVED_FOR_REFUND) return;
     await tx.customerCancellationRequestItem.update({

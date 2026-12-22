@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -90,6 +90,7 @@ const probeTryOtoReturnAwbPrintMock = vi.fn();
 const submitFulfillmentTrackingMock = vi.fn();
 const listReturnsMock = vi.fn();
 const getFinanceDashboardMock = vi.fn();
+const getOrderFinanceRecordsMock = vi.fn();
 const listAdminSupportTicketsMock = vi.fn();
 const listVendorSupportTicketsMock = vi.fn();
 const createSupportTicketMock = vi.fn();
@@ -195,6 +196,7 @@ vi.mock('../features/finance/api', async () => {
   return {
     ...actual,
     getFinanceDashboard: (options?: { vendorId?: string | null }) => getFinanceDashboardMock(options),
+    getOrderFinanceRecords: (options: unknown) => getOrderFinanceRecordsMock(options),
   };
 });
 
@@ -1271,6 +1273,8 @@ describe('OrderDetailPage shipment provider response visibility', () => {
     });
     listReturnsMock.mockReset();
     listReturnsMock.mockResolvedValue([]);
+    getOrderFinanceRecordsMock.mockReset();
+    getOrderFinanceRecordsMock.mockImplementation(async (options: { vendorId: string }) => ({ vendorId: options.vendorId, records: (await getFinanceDashboardMock(options)).transactions ?? [] }));
     getFinanceDashboardMock.mockReset();
     getFinanceDashboardMock.mockResolvedValue({
       summary: {
@@ -11918,6 +11922,58 @@ describe('OrderDetailPage shipment provider response visibility', () => {
         expect(screen.queryByRole('button', { name: 'Create shipment', exact: true })).not.toBeInTheDocument();
         noMutations();
       });
+  });
+
+  it('R04F accesses an older related ledger outside the dashboard window through exact Order scope', async () => {
+    setCurrentUser({ email: 'admin@demo.com', name: 'Admin', role: 'admin', vendorAccess: ['sporjinal'],
+      vendorDetails: [{ vendorId: 'sporjinal', vendorName: 'Sporjinal' }], canSwitchVendors: true, defaultVendorId: 'sporjinal' });
+    getOrderMock.mockResolvedValue(orderWithoutShipment);
+    const record = { id: 'r04f-older', date: '2024-01-01T00:00:00Z', description: 'Older exact Order finance',
+      counterparty: 'Platform ledger', category: 'Payout', amount: 'TRY 88.00', status: 'Pending',
+      shopifyOrderNumber: orderWithoutShipment.sourceShopifyOrderNumber, shopifyOrderId: 'verified-local-order-id' };
+    getFinanceDashboardMock.mockResolvedValue({ transactions: Array.from({ length: 100 }, (_, i) => ({ ...record,
+      id: 'unrelated-'+i, shopifyOrderNumber: '#other', shopifyOrderId: 'other-order' })) });
+    getOrderFinanceRecordsMock.mockResolvedValue({ vendorId: 'sporjinal', records: [record] });
+    if (process.env.R04F_FIXTURE_PATH) writeFileSync(process.env.R04F_FIXTURE_PATH, JSON.stringify({ order: orderWithoutShipment, record }, null, 2));
+    const {container} = renderOrderDetail();
+    await waitFor(() => expect(container.querySelector('a[href="/finance?ledgerId=r04f-older"]')).not.toBeNull());
+    expect(getOrderFinanceRecordsMock).toHaveBeenCalledWith(expect.objectContaining({ vendorId: 'sporjinal',
+      sourceShopifyOrderId: orderWithoutShipment.sourceShopifyOrderId, audience: 'admin' }));
+    expect(getFinanceDashboardMock).not.toHaveBeenCalled();
+  });
+  it('R04F trusts verified Order scope rather than guessing from a changed displayed number', async () => {
+    setCurrentUser({ email: 'admin@demo.com', name: 'Admin', role: 'admin', vendorAccess: ['sporjinal'],
+      vendorDetails: [{ vendorId: 'sporjinal', vendorName: 'Sporjinal' }], canSwitchVendors: true, defaultVendorId: 'sporjinal' });
+    getOrderMock.mockResolvedValue(orderWithoutShipment);
+    getOrderFinanceRecordsMock.mockResolvedValue({ vendorId: 'sporjinal', records: [{ id: 'r04f-frozen-label', date: '2024-01-01T00:00:00Z',
+      description: 'Frozen older label', counterparty: 'Platform ledger', category: 'Payout', amount: 'TRY 88.00',status:'Pending',
+      shopifyOrderNumber: '#frozen-old-label', shopifyOrderId: 'verified-local-order-id' }] });
+    getFinanceDashboardMock.mockResolvedValue({ transactions: [] });
+    const {container}=renderOrderDetail();await waitFor(()=>expect(container.querySelector('a[href="/finance?ledgerId=r04f-frozen-label"]')).not.toBeNull());
+  });
+
+  it('R04F isolates delayed related finance while navigating to another Order in the same Vendor', async () => {
+    setCurrentUser({ email:'admin@demo.com',name:'Admin',role:'admin',vendorAccess:['sporjinal'],vendorDetails:[{vendorId:'sporjinal',vendorName:'Sporjinal'}],canSwitchVendors:true,defaultVendorId:'sporjinal' });
+    const next={...orderWithoutShipment,id:'alloc-yalispor-2099',sourceShopifyOrderId:'r04f-order-b',sourceShopifyOrderNumber:'#B'};
+    getOrderMock.mockImplementation(async(id)=>id===next.id?next:orderWithoutShipment);
+    const pending=deferred<any>();
+    getOrderFinanceRecordsMock.mockImplementation((options:{sourceShopifyOrderId:string})=>options.sourceShopifyOrderId==='r04f-order-b'
+      ? Promise.resolve({vendorId:'sporjinal',records:[{id:'r04f-b',date:'2024-01-01',description:'B finance',counterparty:'Ledger',category:'Payout',amount:'TRY 20.00',status:'Pending'}]}) : pending.promise);
+    const {container}=renderOrderDetail();await waitFor(()=>expect(getOrderFinanceRecordsMock).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('link',{name:'Open Vendor B order'}));await waitFor(()=>expect(container.querySelector('a[href="/finance?ledgerId=r04f-b"]')).not.toBeNull());
+    await act(async()=>pending.resolve({vendorId:'sporjinal',records:[{id:'r04f-a-late',date:'2024-01-01',description:'A finance',counterparty:'Ledger',category:'Payout',amount:'TRY 10.00',status:'Pending'}]}));
+    expect(container.querySelector('a[href="/finance?ledgerId=r04f-a-late"]')).toBeNull();
+  });
+  it('R04F reports incomplete related retrieval as an error without dashboard fallback',async()=>{
+    setCurrentUser({email:'admin@demo.com',name:'Admin',role:'admin',vendorAccess:['sporjinal'],vendorDetails:[{vendorId:'sporjinal',vendorName:'Sporjinal'}],canSwitchVendors:true,defaultVendorId:'sporjinal'});
+    getOrderMock.mockResolvedValue(orderWithoutShipment);getOrderFinanceRecordsMock.mockRejectedValue(new Error('Later page failed'));
+    renderOrderDetail();expect(await screen.findByText('Related finance unavailable')).toBeInTheDocument();expect(getFinanceDashboardMock).not.toHaveBeenCalled();
+  });
+
+  it('R04F excludes a distinct local Orders financial record sharing the displayed number',async()=>{
+    setCurrentUser({email:'admin@demo.com',name:'Admin',role:'admin',vendorAccess:['sporjinal'],vendorDetails:[{vendorId:'sporjinal',vendorName:'Sporjinal'}],canSwitchVendors:true,defaultVendorId:'sporjinal'});
+    getOrderMock.mockResolvedValue(orderWithoutShipment);getFinanceDashboardMock.mockResolvedValue({transactions:[{id:'r04f-wrong-order',date:'2024-01-01',description:'Different Order same label',counterparty:'Ledger',category:'Payout',amount:'TRY 30.00',status:'Pending',shopifyOrderNumber:orderWithoutShipment.sourceShopifyOrderNumber,shopifyOrderId:'different-local-order-id'}]});
+    getOrderFinanceRecordsMock.mockResolvedValue({vendorId:'sporjinal',records:[{id:'r04f-own-order',date:'2024-01-01',description:'Verified Order',counterparty:'Ledger',category:'Payout',amount:'TRY 88.00',status:'Pending'}]});const {container}=renderOrderDetail();await waitFor(()=>expect(container.querySelector('a[href="/finance?ledgerId=r04f-own-order"]')).not.toBeNull());expect(container.querySelector('a[href="/finance?ledgerId=r04f-wrong-order"]')).toBeNull();
   });
 
 });

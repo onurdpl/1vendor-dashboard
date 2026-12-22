@@ -5,6 +5,7 @@ import type { ReturnsListFilters } from './returns';
 export const queryKeys = {
   admin: {
     diagnostics: {
+      orderHistory: (orderId: string, kind: string, offset: number) => ['admin', 'diagnostics', 'order-history', orderId, kind, offset] as const,
       webhooks: () => ['admin', 'diagnostics', 'webhooks'] as const,
       webhookDetail: (webhookEventId: string) => ['admin', 'diagnostics', 'webhooks', webhookEventId] as const,
       orderState: (orderNumber: string) => ['admin', 'diagnostics', 'order-state', orderNumber] as const,
@@ -88,6 +89,13 @@ export const queryKeys = {
     detail: (returnId: string, vendorId = getCurrentVendorContext().vendorId) => ['returns', 'detail', vendorId, returnId] as const,
   },
   finance: {
+    history:(kind:string,audience:string,vendorId:string,owner:string,query:unknown,cursor:string|null)=>['finance','history',kind,audience,vendorId,owner,JSON.stringify(query),cursor] as const,
+    historyDetail:(kind:string,audience:string,vendorId:string,owner:string,id:string)=>['finance','history-detail',kind,audience,vendorId,owner,id] as const,
+    registry: (kind:string,audience:string,vendorId:string,owner:string,query:unknown,cursor:string|null) => ['finance','registry',1,kind,audience,vendorId,owner,JSON.stringify(query),cursor] as const,
+    sources: (audience:string,vendorId:string,owner:string,type:string|null=null,id:string|null=null) => ['finance','sources',1,audience,vendorId,owner,type,id] as const,
+    settlements: (audience:string,vendorId:string,owner:string,id:string|null=null) => ['finance','settlements',1,audience,vendorId,owner,id] as const,
+    position: (audience:'ADMIN'|'VENDOR',vendorId:string|null,sessionOwner:string) =>
+      ['finance','position',1,audience,vendorId===null?'global':vendorId,sessionOwner] as const,
     record: (vendorId: string, ledgerId: string) => ['finance', 'record', vendorId, ledgerId] as const,
     transactions: (vendorId = getCurrentVendorContext().vendorId) => ['finance', 'transactions', vendorId] as const,
     summary: (vendorId = getCurrentVendorContext().vendorId) => ['finance', 'summary', vendorId] as const,

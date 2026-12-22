@@ -1,0 +1,317 @@
+[
+  {
+    "project": "mock",
+    "file": "browser-egress-guard.spec.ts",
+    "title": "browser egress guard allows local traffic and blocks public traffic before transmission"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "Correction01 canonical Admin selection reload mismatch and selected financial states"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "WP2 actual Vendor Overview has own scope Transactions navigation and no Admin entry"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "Correction01 unverified stored Vendor and actual cross-tab invalidation cannot expose balances"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "Correction02 selected schedule working requests confirmations and separate system inspection"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "Correction02 stored unverified Vendor and real cross-tab invalidation block working requests"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "Correction03 selected work exact Correction and preserved existing legacy lifecycle inspection"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "Correction03 verification cross-tab delayed reads and loading error empty states"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "Correction04 selected payment actions and preserved failure inspection"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "Correction04 unverified selection cross-tab delayed payment data and error states"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "Correction05 integrated six-screen A-B-A navigation exact references and approval confirmation"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "Correction05 integrated missing pending invalid session and delayed navigation contexts"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "Correction05 Vendor role cannot open Admin Finance working routes"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "WP3B Order-based Settlement shared Admin and Vendor presentation, scope and delayed HTTP isolation"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "WP3B linked Vendor registry and detail preserve role separation and cross-tab invalidation"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "WP4 Admin source history exact ownership A-B-A delayed detail and existing inspection preservation"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "WP4 linked Vendor Adjustments and Debt preserves tabs source relationships and read-only role"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R02B admin complete registry navigation search filters retry exact detail and narrow layout"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R02B vendor complete registry navigation search filters retry exact detail and narrow layout"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R02B delayed registry pages cannot survive A-B-A cross-tab or session invalidation"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R03B Admin full payment and Adjustment pages Ready counting retry older exact selection and scope change"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R03B admin independent Debt event and Vendor-wide offset traversal reference search detail"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R03B vendor independent Debt event and Vendor-wide offset traversal reference search detail"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04B recorded inspection complete rows exact scope and historical evidence"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04C financial review complete reasons guidance and isolated delayed responses"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04D complete period discovery retry older selection and Vendor isolation"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04F scoped Order financial discovery and preserved legacy alias boundary"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04F2 complete legacy candidates and explicit canonical selection"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04G2 complete recorded history, independent children and existing financial detail"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04H2 complete Recovery history and evidence presentation"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04H2 null and failed verification remove stale output"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04H2 delayed exact evidence cannot survive Vendor and cross-tab invalidation"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04I6B Diagnostics complete long text stays inside 360px viewport"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04I6B Diagnostics complete long text stays inside 390px viewport"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04I6B Diagnostics complete long text stays inside 430px viewport"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04I6B Diagnostics complete long text stays inside 768px viewport"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "R04I6B Diagnostics complete long text stays inside 1280px viewport"
+  },
+  {
+    "project": "mock",
+    "file": "i09-direct-actions.spec.ts",
+    "title": "I09 direct Orders actions with isolated browser fixtures \u203a creates directly in the panel-free list and shows equal stacked actions"
+  },
+  {
+    "project": "mock",
+    "file": "i09-direct-actions.spec.ts",
+    "title": "I09 direct Orders actions with isolated browser fixtures \u203a opens the exact existing label after an asynchronous Detail read"
+  },
+  {
+    "project": "mock",
+    "file": "i09-direct-actions.spec.ts",
+    "title": "I09 direct Orders actions with isolated browser fixtures \u203a opens a label returned by asynchronous creation"
+  },
+  {
+    "project": "mock",
+    "file": "i09-direct-actions.spec.ts",
+    "title": "I09 direct Orders actions with isolated browser fixtures \u203a reports a technical popup failure without creating another shipment"
+  },
+  {
+    "project": "mock",
+    "file": "i09-direct-actions.spec.ts",
+    "title": "I09 direct Orders actions with isolated browser fixtures \u203a deduplicates a pending create and ignores its result after the row is filtered out"
+  },
+  {
+    "project": "mock",
+    "file": "i09-direct-actions.spec.ts",
+    "title": "I09 direct Orders actions with isolated browser fixtures \u203a continues missing fields in Detail and submits only after explicit correction"
+  },
+  {
+    "project": "mock",
+    "file": "i09-direct-actions.spec.ts",
+    "title": "I09 direct Orders actions with isolated browser fixtures \u203a keeps older-backend evidence at Open detail and fits narrow overflow"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a Orders uses a full-width six-column table and only Open detail navigates"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a Orders restores list search through Detail back and browser history"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a Orders preserves the workflow tab on explicit Detail return"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a login loads dashboard without an unauthorized flash"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a finance linked order opens the matching Order Detail directly"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a return detail linked order opens the matching order"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a order shipment action remains available in the routed workspace"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a support ticket can receive a public reply"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a vendor inbox opens linked communication context"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a admin vendor switch refreshes operations without stale selected rows"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a Orders list hides Vendor A while Vendor B is delayed"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a Returns list and embedded detail hide Vendor A while Vendor B is delayed"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a a Vendor change in one tab hides prior Orders and Returns rows in another tab"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a two tabs keep Shipping GET and pending save scoped to their original Vendors"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a admin Settings discards unsaved finance policy across A to B to A"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a admin Settings discards an unsaved billing edit without a mutation request"
+  },
+  {
+    "project": "mock",
+    "file": "operational-smoke.spec.ts",
+    "title": "operational browser smoke \u203a expired session redirect preserves destination and message"
+  },
+  {
+    "project": "mock",
+    "file": "shipment-label-opening.spec.ts",
+    "title": "I09 browser label opening \u203a opens a URL label after an asynchronous same-origin read"
+  },
+  {
+    "project": "mock",
+    "file": "shipment-label-opening.spec.ts",
+    "title": "I09 browser label opening \u203a opens PDF data through an object URL after an asynchronous read"
+  }
+]

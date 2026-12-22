@@ -1,4 +1,5 @@
 import { PrismaClient } from '../../../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../../../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
 const target = databaseUrl ? new URL(databaseUrl) : null;
@@ -8,7 +9,7 @@ if (process.env.BROWSER_SMOKE_ALLOW_LOCAL_DB !== '1' || !target ||
   throw new Error('DRAFT applied-state verification requires the dedicated local browser-smoke database.');
 }
 
-const db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
 try {
   const reviewId = 'browser-smoke-draft-deduction-review';
   const authority = await db.financialCorrectionAuthority.findUnique({ where: { reviewId } });

@@ -134,3 +134,18 @@ This phase does not:
 - Change Kargo, Try OTO, Shopify, shipping, refund, return, or provider behavior.
 - Decide Turkish tax treatment.
 - Create a database migration.
+
+
+## 01B3.2 target/implementation distinction — 2026-12-09
+
+The owner-approved K01–K04 contract in `FINANCE_SETTLEMENT_MODEL.md` is a future activation target: record accepted facts promptly; Settlement closes monetary calculation; payout executes approved authority. This does not turn current FinanceEvent/FinanceLedgerEntry into a new double-entry engine. Operational status fields currently change; immutable financial evidence/history must remain preserved. Existing Adjustment original/applied/remaining, ACTIVE Settlement applications and RESERVED/FINALIZED payout claims retain current semantics until a separately implemented activation boundary. Released claims are history, not active consumption. Source identity and component provenance remain mandatory; net-only carried obligations do not establish tax/invoice treatment. No accounting/Logo calculation or schema change occurs here.
+
+
+### 01B3.3 inactive application contract
+
+Settlement-owned application records preserve original financial facts and source FK identity; they do not create a second economic obligation or balanced accounting engine. PROVISIONAL, FINALIZED and RELEASED are distinct. Target residual is original less exact historical use/reservations and live target slices. Approved financial closure is not EFT. Full contract, FIFO/date/cutoff and conservation details: `FINANCE_SETTLEMENT_MODEL.md`,01B3.3 addendum. No Logo invoice/tax treatment is inferred.
+
+
+### 01B3.4 compatibility attribution
+
+Historical source effects retain their existing counters, ACTIVE application records, exact claim/event attribution and payment history. Target source slices are an additional owned representation, not a second debt or a counter backfill. Read contract identity from the durable Settlement extension through `settlement-financial-contract.service.ts`; missing metadata means historical, inconsistent target metadata fails closed. Historical and target cashless/zero states are distinct. See FINANCE_SETTLEMENT_MODEL.md for source-specific conservation and compatibility boundaries. No new accounting, invoice netting or historical conversion is authorized.

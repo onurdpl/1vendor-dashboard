@@ -1,3 +1,8 @@
+import {useQueryClient} from '@tanstack/react-query';
+import {DebtHistoryWorkspace} from '../features/finance/FinanceHistoryPagination';
+import {FinancialSourceHistory} from '../features/finance/FinancialSourceHistory';
+import {VendorSettlementsPanel} from '../features/finance/VendorSettlementsPanel';
+import {FinanceOverviewPanel} from '../features/finance/FinanceOverviewPanel';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ActionFeedback } from '../components/ActionFeedback';
@@ -26,6 +31,7 @@ import {
   attachShippingCost,
   getFinanceDashboard,
   getFinanceRecordById,
+  getFinanceReferenceCandidates,
   getFinanceTransactions,
   getPayoutOffsetObligations,
   getVendorDebtHistory,
@@ -44,7 +50,7 @@ import {
   type OperationalEventInput,
   type OperationalLinkInput,
 } from '../lib/operationalCrossLinks';
-import { sameNormalizedIdentifier, sameOrderNumber, sameShopifyIdentifier } from '../lib/shopifyIdentifiers';
+import type { FinanceLegacyReference } from '../lib/financePresentation';
 import { formatCurrency, formatDateParts as formatSafeDateParts, formatDateTime, getSafeTimestamp, safeArray, safeStatusLabel } from '../services/real/formatting';
 import { getFinanceWorkflowAction, type WorkflowActionGuidance as WorkflowActionGuidanceModel } from '../lib/workflowActionGuidance';
 import {
@@ -65,8 +71,7 @@ import {
 } from '../lib/financePresentation';
 
 type FinanceDeepLinkTarget = {
-  type: 'ledger' | 'refund' | 'order' | 'shopifyOrder';
-  value: string;
+  type: 'ledger' | 'aliases'; value: string; aliases: FinanceLegacyReference[]; invalid: boolean;
 };
 
 type FinanceReferenceScope = { kind: 'valid'; reference: FinanceTransactionReference } | { kind: 'invalid' };
@@ -89,7 +94,7 @@ function getFinanceReferenceScope(searchParams: URLSearchParams): FinanceReferen
   return { kind: 'valid', reference: { type, id } };
 }
 
-type FinanceWorkspaceTab = 'overview' | 'transactions';
+type FinanceWorkspaceTab = 'overview' | 'transactions' | 'settlements' | 'sources';
 
 type FinanceTimelineItem = {
   label: string;
@@ -194,77 +199,22 @@ function buildOrderSettlementHref(record: FinanceTransaction) {
   return `${orderHref}#settlement-preview`;
 }
 
-function readFirstSearchParam(searchParams: URLSearchParams, names: string[]) {
-  for (const name of names) {
-    const value = searchParams.get(name)?.trim();
-    if (value) {
-      return value;
+function getFinanceDeepLinkTarget(searchParams: URLSearchParams): FinanceDeepLinkTarget | null {
+  const aliases: FinanceLegacyReference[] = [];
+  let invalid = false;
+  for (const key of LEGACY_FINANCE_TARGET_KEYS) {
+    const type: FinanceLegacyReference['type'] = ['ledgerId','financeLedgerEntryId','financeRecordId','ledger','id'].includes(key)
+      ? 'ledger' : ['refundId','shopifyRefundId'].includes(key) ? 'refund'
+      : ['shopifyOrderId','orderId'].includes(key) ? 'shopifyOrder' : 'order';
+    for (const raw of searchParams.getAll(key)) {
+      const value = raw.trim();
+      if (!value || value.length > 200) invalid = true;
+      if (!aliases.some(a => a.type === type && a.value === value)) aliases.push({type,value});
     }
   }
-
-  return null;
-}
-
-function getFinanceDeepLinkTarget(searchParams: URLSearchParams): FinanceDeepLinkTarget | null {
-  const ledgerTarget = readFirstSearchParam(searchParams, ['ledgerId', 'financeLedgerEntryId', 'financeRecordId', 'ledger', 'id']);
-  if (ledgerTarget) {
-    return { type: 'ledger', value: ledgerTarget };
-  }
-
-  const refundTarget = readFirstSearchParam(searchParams, ['refundId', 'shopifyRefundId', 'sourceShopifyRefundId']);
-  if (refundTarget) {
-    return { type: 'refund', value: refundTarget };
-  }
-
-  const shopifyOrderTarget = readFirstSearchParam(searchParams, ['shopifyOrderId', 'sourceShopifyOrderId', 'orderId']);
-  if (shopifyOrderTarget) {
-    return { type: 'shopifyOrder', value: shopifyOrderTarget };
-  }
-
-  const orderTarget = readFirstSearchParam(searchParams, ['order', 'orderNumber', 'shopifyOrderNumber', 'sourceShopifyOrderNumber']);
-  if (orderTarget) {
-    return { type: 'order', value: orderTarget };
-  }
-
-  return null;
-}
-
-function financeRecordMatchesTarget(record: FinanceTransaction, target: FinanceDeepLinkTarget | null) {
-  if (!target) {
-    return false;
-  }
-
-  if (target.type === 'ledger') {
-    return record.id === target.value;
-  }
-
-  if (target.type === 'refund') {
-    return [
-      record.shopifyRefundId,
-      readFinanceString(record, 'refundId'),
-      readFinanceString(record, 'shopifyRefundId'),
-      readFinanceString(record, 'sourceShopifyRefundId'),
-      readFinanceString(record, 'relatedRefundId'),
-    ].some((value) => sameShopifyIdentifier(value, target.value));
-  }
-
-  if (target.type === 'shopifyOrder') {
-    return [
-      record.shopifyOrderId,
-      readFinanceString(record, 'shopifyOrderId'),
-      readFinanceString(record, 'sourceShopifyOrderId'),
-      readFinanceString(record, 'relatedOrderId'),
-      readFinanceString(record, 'orderId'),
-      readFinanceString(record, 'allocationId'),
-    ].some((value) => sameNormalizedIdentifier(value, target.value));
-  }
-
-  return [
-    record.shopifyOrderNumber,
-    readFinanceString(record, 'orderNumber'),
-    readFinanceString(record, 'shopifyOrderNumber'),
-    readFinanceString(record, 'sourceShopifyOrderNumber'),
-  ].some((value) => sameOrderNumber(value, target.value));
+  if (!aliases.length) return null;
+  return {type:aliases.length === 1 && aliases[0].type === 'ledger' ? 'ledger' : 'aliases',
+    value:aliases.length === 1 && aliases[0].type === 'ledger' ? aliases[0].value : JSON.stringify(aliases), aliases, invalid};
 }
 
 function isVendorBlockedFinanceHold(record: FinanceTransaction) {
@@ -1262,7 +1212,9 @@ function VendorDebtHistorySection({
   selectedEvent,
   onSelectEvent,
   audience = 'admin',
+  independentOffsets=false,
 }: {
+  independentOffsets?:boolean;
   history: Awaited<ReturnType<typeof getVendorDebtHistory>> | null;
   loading: boolean;
   error: string | null;
@@ -1356,14 +1308,14 @@ function VendorDebtHistorySection({
               </OperationalTableRow>
             ))}
           </OperationalTable>
-          {selectedEvent ? <VendorDebtDetailPanel event={selectedEvent} currency={currency} audience={audience} /> : null}
+          {selectedEvent ? <VendorDebtDetailPanel event={selectedEvent} currency={currency} audience={audience} independentOffsets={independentOffsets}/> : null}
         </>
       )}
     </section>
   );
 }
 
-function VendorDebtDetailPanel({ event, currency, audience = 'admin' }: { event: VendorDebtHistoryEvent; currency: string; audience?: 'admin' | 'vendor' }) {
+function VendorDebtDetailPanel({ event, currency, audience = 'admin',independentOffsets=false }: { event: VendorDebtHistoryEvent; currency: string; audience?: 'admin' | 'vendor';independentOffsets?:boolean }) {
   const isVendorAudience = audience === 'vendor';
   return (
     <div className="finance-debt-detail-panel" aria-label={isVendorAudience ? 'Bakiye düzeltmesi detayı' : 'Balance adjustment detail'}>
@@ -1416,7 +1368,7 @@ function VendorDebtDetailPanel({ event, currency, audience = 'admin' }: { event:
             <p>{isVendorAudience ? 'Ürün bilgisi yok.' : 'No product snapshot available.'}</p>
           )}
         </section>
-        <section className="finance-debt-detail-list">
+        {!independentOffsets&&<section className="finance-debt-detail-list">
           <h5>{isVendorAudience ? 'Düzeltme Geçmişi' : 'Adjustment History'}</h5>
           {event.offsetHistory.length ? (
             event.offsetHistory.map((offset) => (
@@ -1430,7 +1382,7 @@ function VendorDebtDetailPanel({ event, currency, audience = 'admin' }: { event:
           ) : (
             <p>{isVendorAudience ? 'Henüz ödeme düzeltmesi uygulanmadı.' : 'No payment adjustments have been applied yet.'}</p>
           )}
-        </section>
+        </section>}
       </div>
     </div>
   );
@@ -1489,36 +1441,25 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
     Boolean(currentVendor.vendorId) &&
     getCurrentVendorContext().vendorId === currentVendor.vendorId;
   const authContextReady = pageReadiness.ready && isCurrentVendorContext();
+  const [activeFinanceTab, setActiveFinanceTab] = useState<FinanceWorkspaceTab>('overview');
   const financeResource = useQueryResource<FinanceDashboard>(
     [...queryKeys.finance.summary(currentVendor.vendorId), vendorGeneration],
     ({ signal }) => isCurrentVendorContext()
       ? getFinanceDashboard({ vendorId: currentVendor.vendorId, signal })
       : Promise.reject(new Error('Vendor context changed.')),
-    { enabled: authContextReady, placeholderData: () => undefined },
+    { enabled: authContextReady && activeFinanceTab === 'transactions', placeholderData: () => undefined },
   );
   const finance = isCurrentVendorContext() &&
     (!financeResource.data?.profile?.vendorId || financeResource.data.profile.vendorId === currentVendor.vendorId)
     ? financeResource.data : null;
   const { isLoading, isError, error, diagnostics, refetch } = financeResource;
-  const {
-    data: debtHistoryData,
-    isLoading: debtHistoryLoading,
-    isError: debtHistoryError,
-    error: debtHistoryErrorMessage,
-    refetch: refetchVendorDebtHistory,
-  } = useQueryResource<VendorDebtHistory>(
-    [...queryKeys.finance.vendorDebtHistory(currentVendor.vendorId), vendorGeneration],
-    ({ signal }) => isCurrentVendorContext()
-      ? getVendorDebtHistory({ vendorId: currentVendor.vendorId, signal })
-      : Promise.reject(new Error('Vendor context changed.')),
-    { enabled: authContextReady, placeholderData: () => undefined },
-  );
-  const vendorDebtHistory = isCurrentVendorContext() && debtHistoryData?.vendorId === currentVendor.vendorId
-    ? debtHistoryData : null;
+  // Ordinary Debt history uses its own complete event/offset workspace below.
+  const historyClient=useQueryClient();
+  const refetchVendorDebtHistory=()=>historyClient.invalidateQueries({predicate:q=>q.queryKey[0]==='finance'&&['history','history-detail'].includes(String(q.queryKey[1]))&&q.queryKey[4]===currentVendor.vendorId});
   const { data: supportTickets } = useQueryResource(
     currentUser?.role === 'admin' ? queryKeys.admin.support.tickets() : queryKeys.support.tickets(currentVendor.vendorId),
     ({ signal }) => (currentUser?.role === 'admin' ? listAdminSupportTickets({ signal }) : listVendorSupportTickets({ signal })),
-    { enabled: authContextReady },
+    { enabled: authContextReady && activeFinanceTab === 'transactions' },
   );
   const latestR1Batch = finance?.payoutBatchSummary?.latestBatch;
   const hasR1Payment = latestR1Batch?.r1OffsetAmount && !isZeroCurrencyValue(latestR1Batch.r1OffsetAmount);
@@ -1527,7 +1468,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
     ({ signal }) => isCurrentVendorContext()
       ? getPayoutOffsetObligations({ signal })
       : Promise.reject(new Error('Vendor context changed.')),
-    { enabled: authContextReady && Boolean(hasR1Payment), placeholderData: () => undefined },
+    { enabled: authContextReady && activeFinanceTab === 'transactions' && Boolean(hasR1Payment), placeholderData: () => undefined },
   );
   const payoutOffsetObligations = isCurrentVendorContext() && payoutOffsetObligationsData?.vendorId === currentVendor.vendorId
     ? payoutOffsetObligationsData : null;
@@ -1535,16 +1476,44 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
-  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
-  const [selectedDebtEventId, setSelectedDebtEventId] = useState<string | null>(null);
-  const [activeFinanceTab, setActiveFinanceTab] = useState<FinanceWorkspaceTab>('overview');
+  const [selectedRecordChoice, setSelectedRecordChoice] = useState<{id:string;requestKey:string} | null>(null);
   const isAdmin = currentUser?.role === 'admin';
   const isVendorUser = currentUser?.role === 'vendor';
   const financeAudience = isAdmin ? 'admin' : 'vendor';
   const referenceScope = useMemo(() => getFinanceReferenceScope(searchParams), [searchParams]);
   const reference = referenceScope?.kind === 'valid' ? referenceScope.reference : undefined;
   const requestedFinanceTarget = useMemo(() => referenceScope ? null : getFinanceDeepLinkTarget(searchParams), [referenceScope, searchParams]);
-  const linkedLedgerId = requestedFinanceTarget?.type === 'ledger' ? requestedFinanceTarget.value : null;
+  const aliasRequestKey = JSON.stringify([currentVendor.vendorId, vendorGeneration, financeAudience, requestedFinanceTarget?.value, reference?.type, reference?.id]);
+  const selectedRecordId = selectedRecordChoice?.requestKey === aliasRequestKey ? selectedRecordChoice.id : null;
+  function setSelectedRecordId(id:string | null) {
+    setSelectedRecordChoice(id ? {id,requestKey:aliasRequestKey} : null);
+  }
+  const aliasResource = useQueryResource<Awaited<ReturnType<typeof getFinanceReferenceCandidates>>>(
+    ['finance','legacy-candidates',aliasRequestKey],
+    ({signal}) => isCurrentVendorContext() && requestedFinanceTarget && !requestedFinanceTarget.invalid
+      ? getFinanceReferenceCandidates({vendorId:currentVendor.vendorId, audience:financeAudience,
+          aliases:requestedFinanceTarget.aliases, signal})
+      : Promise.reject(new Error('Financial reference verification failed.')),
+    {enabled:authContextReady && requestedFinanceTarget?.type === 'aliases' && !requestedFinanceTarget.invalid,
+      placeholderData:()=>undefined},
+  );
+  const aliasCandidates = isCurrentVendorContext() && !aliasResource.isError &&
+    aliasResource.data?.vendorId === currentVendor.vendorId ? aliasResource.data.records : null;
+  const linkedLedgerId = requestedFinanceTarget?.invalid ? null : requestedFinanceTarget?.type === 'ledger'
+    ? requestedFinanceTarget.value : aliasCandidates?.length === 1 ? aliasCandidates[0].id
+    : null;
+  function dismissLegacyReference() {
+    const next = new URLSearchParams(searchParams);
+    LEGACY_FINANCE_TARGET_KEYS.forEach(key=>next.delete(key));
+    setSelectedRecordId(null); setSearchParams(next);
+  }
+  function openFinanceRecord(id:string) {
+    if (!isCurrentVendorContext() || !authContextReady) return;
+    if (!requestedFinanceTarget) {setSelectedRecordId(id);return;}
+    const next=new URLSearchParams(searchParams);
+    LEGACY_FINANCE_TARGET_KEYS.forEach(key=>next.delete(key));
+    next.set('ledgerId',id);setSelectedRecordId(null);setSearchParams(next);
+  }
   const activeWorkflowFilter = useMemo(() => getFinanceWorkflowFilter(searchParams.get('workflow'), financeAudience), [financeAudience, searchParams]);
   const workflow = activeWorkflowFilter ? 'settlement-review' : 'all';
   const paginationKey = JSON.stringify([currentVendor.vendorId, vendorGeneration, financeAudience, searchTerm.trim().toLowerCase(), statusFilter, categoryFilter, workflow,
@@ -1571,11 +1540,9 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
 
   useEffect(() => {
     setSelectedRecordId(null);
-    setSelectedDebtEventId(null);
   }, [requestedFinanceTarget?.type, requestedFinanceTarget?.value, referenceScope?.kind, reference?.type, reference?.id]);
 
   useEffect(() => {
-    setSelectedDebtEventId(null);
   }, [currentVendor.vendorId]);
 
   useEffect(() => {
@@ -1709,20 +1676,16 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
           (!query || getFinanceSearchableText(record, financeAudience, currentVendor).includes(query));
       });
 
-  const locallyResolvedTarget = requestedFinanceTarget
-    ? filteredRecords.find((record) => financeRecordMatchesTarget(record, requestedFinanceTarget)) ??
-      safeArray(finance?.transactions).find((record) => financeRecordMatchesTarget(record, requestedFinanceTarget)) ?? null
-    : null;
   const linkedLedgerResource = useQueryResource<Awaited<ReturnType<typeof getFinanceRecordById>>>(
     [...queryKeys.finance.record(currentVendor.vendorId, linkedLedgerId ?? ''), vendorGeneration],
     ({ signal }) => isCurrentVendorContext() && linkedLedgerId
       ? getFinanceRecordById({ vendorId: currentVendor.vendorId, ledgerId: linkedLedgerId, signal })
       : Promise.reject(new Error('Vendor context changed.')),
-    { enabled: runtimeConfig.apiMode === 'real' && authContextReady && Boolean(linkedLedgerId) && !locallyResolvedTarget,
+    { enabled: authContextReady && Boolean(linkedLedgerId),
       placeholderData: () => undefined },
   );
   const linkedLedger = isCurrentVendorContext() &&
-    linkedLedgerResource.data?.vendorId === currentVendor.vendorId &&
+    !linkedLedgerResource.isError && linkedLedgerResource.data?.vendorId === currentVendor.vendorId &&
     linkedLedgerResource.data.record?.id === linkedLedgerId
       ? linkedLedgerResource.data.record : null;
 
@@ -1733,20 +1696,16 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
     }
     if (referenceScope) return null;
     if (requestedFinanceTarget) {
-      return locallyResolvedTarget ?? (requestedFinanceTarget.type === 'ledger' ? linkedLedger : null);
+      return linkedLedger;
     }
     if (!filteredRecords.length) {
       return null;
     }
     return filteredRecords[0];
-  }, [filteredRecords, linkedLedger, locallyResolvedTarget, referenceScope, requestedFinanceTarget, selectedRecordId]);
+  }, [filteredRecords, linkedLedger, referenceScope, requestedFinanceTarget, selectedRecordId]);
   const selectedOperationalProjection = selectedRecord
     ? getFinanceOperationalProjection(selectedRecord, { audience: financeAudience })
     : null;
-  const selectedDebtEvent = useMemo(() => {
-    const events = safeArray(vendorDebtHistory?.events);
-    return events.find((event) => event.id === selectedDebtEventId) ?? events[0] ?? null;
-  }, [selectedDebtEventId, vendorDebtHistory?.events]);
   const supportBasePath = isAdmin ? '/admin/support' : '/support';
   const relatedSupportTickets = useMemo(
     () =>
@@ -1969,14 +1928,6 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
   const vendorBalance = financeValueOrUnknown(financeView.summary.vendorBalance);
   const outstandingAdjustment = financeView.payoutBatchSummary?.outstandingDebtAmount ?? financeView.summary.outstandingVendorDebt;
   const latestDraftDate = getLatestDraftDateLabel(financeView);
-  const overviewAvailableBalance = getOverviewBalanceValue(financeView);
-  const overviewPendingBalance = getOverviewPendingValue(financeView);
-  const overviewHoldBalance = getOverviewHoldValue(financeView);
-  const overviewPaymentEstimate = getOverviewPaymentValue(financeView);
-  const overviewPaymentDate = getOverviewPaymentDate(financeView, financeAudience);
-  const overviewPaymentStatus = getOverviewPaymentStatus(financeView, financeAudience);
-  const overviewRecentActivity = safeArray(financeView.transactions).slice(0, 5);
-  const overviewProgressSteps = getPaymentProgressSteps(financeView, financeAudience);
 
   return (
     <section className={`op-page finance-control-center finance-payout-workspace ${isVendorUser ? 'finance-vendor-workspace' : ''}`}>
@@ -1989,7 +1940,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
         </div>
       </div>
 
-      <div className="finance-workspace-tabs" role="tablist" aria-label="Finance workspace sections">
+      <div className="finance-workspace-tabs" style={{maxWidth:'100%',minWidth:0,overflowX:'auto',flexWrap:'wrap'}} role="tablist" aria-label="Finance workspace sections">
         <button
           type="button"
           role="tab"
@@ -2008,123 +1959,18 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
         >
           Transactions
         </button>
+        <button type="button" role="tab" aria-selected={activeFinanceTab==='settlements'} onClick={()=>setActiveFinanceTab('settlements')}>Settlements</button>
+        <button type="button" role="tab" aria-selected={activeFinanceTab==='sources'} onClick={()=>setActiveFinanceTab('sources')}>Adjustments &amp; Debt</button>
       </div>
 
       {activeFinanceTab === 'overview' ? (
-        <section className="finance-overview-workspace" aria-label="Finance overview">
-          <section className="finance-money-home" aria-label="Finance money summary">
-            <article className="finance-available-hero">
-              <div>
-                <p className="eyebrow">{isVendorUser ? 'Kullanılabilir Bakiye' : 'Available balance'}</p>
-                <strong>{overviewAvailableBalance}</strong>
-                <span>{isVendorUser ? 'Sonraki ödeme değerlendirmesine dahil edilecek tutar.' : 'Ready to be included in your next payment review.'}</span>
-              </div>
-            </article>
+        <FinanceOverviewPanel scope={isAdmin?{audience:'ADMIN',vendorId:currentVendor.vendorId}:{audience:'VENDOR',vendorId:currentVendor.vendorId}}
+          ownerKey={`${currentUser?.email??''}:${vendorGeneration}`} enabled={authContextReady}/>
 
-            <aside className="finance-next-payment-card" aria-label={isVendorUser ? 'Sonraki Ödeme' : 'Next payment'}>
-              <div>
-                <p className="eyebrow">{isVendorUser ? 'Tahmini Ödeme' : 'Estimated payment'}</p>
-                <strong>{overviewPaymentEstimate}</strong>
-                <span>{overviewPaymentDate}</span>
-                <span>{isVendorUser ? 'Tahmini ödeme bilgisi.' : 'Preparing your next payment.'}</span>
-              </div>
-              <StatusBadge tone={(financeView.payoutBatchSummary?.latestBatch || (financeView.payoutBatchSummary?.eligibleRowCount ?? 0) > 0) ? 'success' : 'neutral'}>
-                {overviewPaymentStatus}
-              </StatusBadge>
-            </aside>
-
-            <div className="finance-balance-secondary-grid">
-              <article>
-                <span>{isVendorUser ? 'Bekleyen Tutar' : 'Waiting to become payable'}</span>
-                <strong>{overviewPendingBalance}</strong>
-                <small>{isVendorUser ? 'Ödemeye hazır hale gelmeyi bekleyen tutar.' : 'Orders waiting for delivery, timing, or payment readiness.'}</small>
-              </article>
-              <article>
-                <span>{isVendorUser ? 'İncelemede Bekleyen Tutar' : 'Waiting for review'}</span>
-                <strong>{overviewHoldBalance}</strong>
-                <small>{isVendorUser ? 'Operasyon veya finans incelemesi tamamlanınca çözülecek tutar.' : 'Money paused until an operational or finance review is resolved.'}</small>
-              </article>
-            </div>
-          </section>
-
-          <section className="finance-overview-panel finance-recent-activity" aria-label={isVendorUser ? 'Son Ödeme Hareketleri' : 'Recent payment activity'}>
-            <div className="finance-overview-panel-heading">
-              <div>
-                <p className="eyebrow">{isVendorUser ? 'Son Ödeme Hareketleri' : 'Recent payment activity'}</p>
-                <h3>{isVendorUser ? 'Son hareketler' : 'Recent activity'}</h3>
-              </div>
-            </div>
-            {isError && !finance ? (
-              <SectionErrorRetry
-                title="Finance overview unavailable"
-                description={error ?? 'The finance overview could not be loaded.'}
-                onRetry={() => void refetch()}
-              />
-            ) : pageReadiness.status === 'missing_vendor_context' ? (
-              <EmptyStatePanel
-                title="Select vendor"
-                description="No vendor context available. Choose a vendor context before loading finance activity."
-              />
-            ) : pageReadiness.status === 'waiting_vendor_context' ? (
-              <EmptyStatePanel
-                title="Waiting for vendor context"
-                description="Finance activity will load after the authenticated vendor scope is ready."
-              />
-            ) : pageReadiness.status === 'unauthorized' ? (
-              <EmptyStatePanel title="Sign in required" description="Sign in before loading finance activity." />
-            ) : isLoading ? (
-              <div className="finance-overview-activity-skeleton" aria-label="Loading recent finance activity">
-                <TableSkeletonRows columns={4} rows={3} />
-              </div>
-            ) : overviewRecentActivity.length === 0 ? (
-              <EmptyStatePanel
-                title="No finance activity yet"
-                description="Sales, refunds, and payment preparation updates will appear here after your first finance event."
-              />
-            ) : (
-              <ol className="finance-recent-change-timeline">
-                {overviewRecentActivity.map((record) => (
-                  <li key={record.id}>
-                    <time>{getRelativeActivityDay(getRecordActivityDate(record), financeAudience)}</time>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedRecordId(record.id);
-                        setActiveFinanceTab('transactions');
-                      }}
-                    >
-                      <strong>{getRecentChangeTitle(record, financeAudience)}</strong>
-                      <span>{getRecentChangeDetail(record, financeAudience)}</span>
-                    </button>
-                    <b className={isRefundRecord(record) || record.category === 'Adjustment' ? 'finance-negative' : 'finance-positive'}>
-                      {isRefundRecord(record) || record.category === 'Adjustment' ? '-' : ''}
-                      {record.amount}
-                    </b>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-
-          <section className="finance-overview-panel finance-payment-progress" aria-label={isVendorUser ? 'Ödeme Süreci' : 'Payment progress'}>
-            <div className="finance-overview-panel-heading">
-              <div>
-                <p className="eyebrow">{isVendorUser ? 'Ödeme Süreci' : 'Payment progress'}</p>
-                <h3>{isVendorUser ? 'Satışlar ödemeye nasıl dönüşür' : 'How sales become money paid out'}</h3>
-              </div>
-            </div>
-            <ol className="finance-payment-progress-steps">
-              {overviewProgressSteps.map((step) => (
-                <li key={step.label} className={`is-${step.state}`}>
-                  <span aria-hidden="true" />
-                  <strong>{step.label}</strong>
-                  <small>{step.detail}</small>
-                </li>
-              ))}
-            </ol>
-          </section>
-
-        </section>
+      ) : activeFinanceTab==='sources' ? (
+        <FinancialSourceHistory key={`${currentVendor.vendorId}:${currentUser?.email??''}:${vendorGeneration}`} audience={isAdmin?'ADMIN':'VENDOR'} vendorId={currentVendor.vendorId} ownerKey={`${currentUser?.email??''}:${vendorGeneration}`} enabled={authContextReady}/>
+      ) : activeFinanceTab==='settlements' ? (
+        <VendorSettlementsPanel key={`${currentVendor.vendorId}:${currentUser?.email??''}:${vendorGeneration}`} audience={isAdmin?'ADMIN':'VENDOR'} vendorId={currentVendor.vendorId} ownerKey={`${currentUser?.email??''}:${vendorGeneration}`} enabled={authContextReady}/>
       ) : (
         <>
       {isAdmin ? (
@@ -2335,7 +2181,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
                 <OperationalTableRow
                   key={record.id}
                   selected={selectedRecord?.id === record.id}
-                  onSelect={() => setSelectedRecordId(record.id)}
+                  onSelect={() => openFinanceRecord(record.id)}
                 >
                   <span className="finance-date-cell">
                     <span className={`finance-type-icon ${isRefundRecord(record) ? 'is-refund' : 'is-sale'}`} aria-hidden="true">
@@ -2376,7 +2222,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
                         {isVendorUser ? 'Siparişi kontrol et' : vendorBlockedHold ? 'Review assignment' : 'View order settlement'}
                       </Link>
                     ) : null}
-                    <button type="button" className="button button-secondary button-compact" onClick={() => setSelectedRecordId(record.id)}>
+                    <button type="button" className="button button-secondary button-compact" onClick={() => openFinanceRecord(record.id)}>
                       {isVendorUser ? 'Aç' : 'View details'}
                     </button>
                   </OperationalActionGroup>
@@ -2509,14 +2355,8 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
               )}
             </section>
           </div>
-          <VendorDebtHistorySection
-            history={vendorDebtHistory}
-            loading={debtHistoryLoading}
-            error={debtHistoryError ? debtHistoryErrorMessage : null}
-            selectedEvent={selectedDebtEvent}
-            onSelectEvent={setSelectedDebtEventId}
-            audience={financeAudience}
-          />
+          <DebtHistoryWorkspace key={currentVendor.vendorId+':'+vendorGeneration} vendorId={currentVendor.vendorId} audience={isAdmin?'ADMIN':'VENDOR'} owner={String(vendorGeneration)} enabled={authContextReady&&activeFinanceTab==='transactions'} render={data=><VendorDebtHistorySection {...data} audience={financeAudience} independentOffsets/>}/>
+
         </div>
 
         <SideDetailPanel
@@ -2955,15 +2795,40 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
                 emptyMessage="No notes"
               />
             </>
-          ) : linkedLedgerId && !authContextReady && !locallyResolvedTarget ? (
+          ) : requestedFinanceTarget?.invalid ? (
+            <EmptyStatePanel title="Invalid financial reference" description="Use a nonempty supported financial reference." />
+          ) : requestedFinanceTarget && !authContextReady ? (
+            <EmptyStatePanel title="Waiting for vendor context" description="The reference will be checked after Vendor verification." />
+          ) : requestedFinanceTarget?.type === 'aliases' && (aliasResource.isError ||
+            (aliasResource.data && aliasResource.data.vendorId !== currentVendor.vendorId)) ? (
+            <SectionErrorRetry title="Financial reference verification failed"
+              description={aliasResource.error ?? 'The reference could not be completely verified.'}
+              onRetry={()=>void aliasResource.refetch()} />
+          ) : requestedFinanceTarget?.type === 'aliases' && !aliasCandidates ? (
+            <EmptyStatePanel title="Checking financial reference" description="Verifying all authorized matches before opening a record." />
+          ) : requestedFinanceTarget?.type === 'aliases' && aliasCandidates && aliasCandidates.length > 1 && !linkedLedgerId ? (
+            <section role="region" aria-label="Choose financial record">
+              <h3>Choose financial record</h3>
+              <p>Multiple authorized records match this reference. Select the intended record.</p>
+              {aliasCandidates.map(record=><MetadataGroup key={record.id} title={record.id}>
+                <MetadataRow label="Record type" value={record.category} />
+                <MetadataRow label="Recorded" value={formatOptionalDate(record.date)} />
+                <MetadataRow label="Status" value={record.status} />
+                <MetadataRow label="Amount" value={record.amount || UNKNOWN_FINANCE_VALUE} />
+                <button className="button button-secondary" type="button" aria-label={`Open ${record.id}`}
+                  onClick={()=>openFinanceRecord(record.id)}>Open record</button>
+              </MetadataGroup>)}
+              <button type="button" className="button button-secondary" onClick={dismissLegacyReference}>Dismiss reference</button>
+            </section>
+          ) : linkedLedgerId && !authContextReady ? (
             <EmptyStatePanel title="Waiting for vendor context" description="The linked transaction will load after the vendor scope is verified." />
-          ) : linkedLedgerId && linkedLedgerResource.isError && !locallyResolvedTarget ? (
+          ) : linkedLedgerId && linkedLedgerResource.isError ? (
             <SectionErrorRetry
               title="Linked transaction could not be loaded"
               description={linkedLedgerResource.error ?? 'The transaction lookup failed.'}
               onRetry={() => void linkedLedgerResource.refetch()}
             />
-          ) : linkedLedgerId && linkedLedgerResource.isLoading && !locallyResolvedTarget ? (
+          ) : linkedLedgerId && linkedLedgerResource.isLoading ? (
             <EmptyStatePanel title="Loading linked transaction" description="Checking the current vendor's Finance ledger." />
           ) : (
             <EmptyStatePanel

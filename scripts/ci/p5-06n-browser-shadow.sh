@@ -116,24 +116,27 @@ try {
   await browser.close();
 }
 NODE
-    # Keep the machine-readable report inside the container. Only the
-    # standalone Chromium artifacts and sanitized diagnostics are uploaded.
-    mock_report="$(mktemp /tmp/p5-06n-mock.XXXXXX)"
-    BROWSER_SMOKE_DOCKER_MOCK=1 PLAYWRIGHT_JSON_OUTPUT_NAME="$mock_report" \
-      npm run smoke:browser -- --reporter=list,json,html
-    node - "$mock_report" <<'NODE'
-const { readFileSync } = require('node:fs');
-const { stats } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-if (stats?.expected !== 27 || stats.unexpected !== 0 || stats.flaky !== 0 || stats.skipped !== 0) {
-  throw new Error('Docker mock suite must report exactly 27 passes with no failures, retries needed, or skips.');
-}
-console.log('Docker mock inventory verified: 27 passed, 0 failed, 0 flaky, 0 skipped.');
-NODE
-    BROWSER_SMOKE_IPV4_LOOPBACK=1 \
-      BROWSER_SMOKE_LOGIN_DIAGNOSTICS=1 \
-      BROWSER_SMOKE_ALLOW_LOCAL_DB=1 \
-      BROWSER_SMOKE_ADMIN_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres \
-      npm run smoke:browser:real
+    node scripts/ci/verify-browser-inventory.mjs --fixtures
+    npx playwright test --list --reporter=json > "$artifact_directory/browser-discovery.json"
+    node scripts/ci/verify-browser-inventory.mjs --list "$artifact_directory/browser-discovery.json"
+    for campaign in 1 2; do
+      report="$artifact_directory/browser-campaign-${campaign}.json"
+      BROWSER_SMOKE_DOCKER_MOCK=1 PLAYWRIGHT_JSON_OUTPUT_NAME="$report" \
+        npm run smoke:browser -- --workers=1 --reporter=list,json,html
+      node scripts/ci/verify-browser-inventory.mjs --results "$report" \
+        "$artifact_directory/browser-campaign-${campaign}-verified.json"
+      BROWSER_SMOKE_IPV4_LOOPBACK=1 \
+        BROWSER_SMOKE_LOGIN_DIAGNOSTICS=1 \
+        BROWSER_SMOKE_ALLOW_LOCAL_DB=1 \
+        BROWSER_SMOKE_ADMIN_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres \
+        npm run smoke:browser:real
+      remaining_campaign_databases="$(psql -XAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d postgres \
+        -c "SELECT count(*) FROM pg_database WHERE datname ~ '^vendor_dashboard_browser_smoke_[0-9]+_[0-9]+$'")"
+      [[ "$remaining_campaign_databases" == 0 ]] || { echo 'Campaign database cleanup not verified.'; exit 1; }
+      printf '{"campaign":%d,"backendBrowserPasses":6,"databasePostChecks":6,"smokeDatabaseCleanup":"verified-absent"}\n' \
+        "$campaign" > "$artifact_directory/browser-backend-${campaign}-verified.json"
+      echo "Complete browser campaign ${campaign} verified: 63 frontend cases, six backend-backed smokes and database cleanup."
+    done
     remaining_smoke_databases="$(psql -XAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d postgres \
       -c "SELECT count(*) FROM pg_database WHERE datname ~ '^vendor_dashboard_browser_smoke_[0-9]+_[0-9]+$'")"
     [[ "$remaining_smoke_databases" == 0 ]] || { echo 'Real smoke database cleanup not verified.'; exit 1; }

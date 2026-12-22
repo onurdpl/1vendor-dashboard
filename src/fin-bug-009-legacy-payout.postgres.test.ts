@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { evaluateSaleSettlementDelay } from '../backend/src/modules/finance/settlement-delay-eligibility.service.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
@@ -113,7 +114,7 @@ describeWithPostgres('FIN-BUG-009 legacy payout lineage with isolated PostgreSQL
       await import('../backend/src/modules/finance/settlement-approval.service.js'));
     ({ recordVerifiedDeliveredObservation: recordDelivery } =
       await import('../backend/src/modules/shipping/allocation-delivered-observation.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     const run = `${runPrefix}-${++counter}`;
     ids = Object.fromEntries(['vendor', 'order', 'allocation', 'fulfillment', 'ledger', 'approval',

@@ -1,7 +1,10 @@
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { registerSettlementAutoApprovalScheduler,
   runAutomaticSettlementApprovalSweep } from '../backend/src/modules/finance/settlement-auto-approval-scheduler.service.js';
 import { prisma as canonicalPrisma } from '../backend/src/db/prisma.js';
+const ciPostgresPort = process.env.FIN_AUTO_CI_TEST_PORT ?? '5432';
+if (!/^[0-9]+$/.test(ciPostgresPort) || Number(ciPostgresPort) < 1024 || Number(ciPostgresPort) > 65535) throw new Error('Invalid isolated test PostgreSQL port.');
 
 const target = process.env.TEST_DATABASE_URL;
 const vendorId = process.env.FIN_AUTO_F03_VENDOR_ID;
@@ -18,14 +21,14 @@ const ci = process.env.GITHUB_ACTIONS === 'true' && process.env.CI === 'true' &&
   process.env.FIN_AUTO_CI_DB_PROOF?.match(/^[a-f0-9]{64}$/) &&
   process.env.FIN_AUTO_CI_CLUSTER_ID?.match(/^\d+$/) &&
   parsed.username === 'postgres' && parsed.password === 'postgres' &&
-  parsed.port === '5432' && parsed.pathname === '/fin_auto_f03f04_ci_validation';
+  parsed.port === ciPostgresPort && parsed.pathname === '/fin_auto_f03f04_ci_validation';
 if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1' ||
     parsed.searchParams.get('schema') !== 'public' || parsed.searchParams.size !== 1 ||
     parsed.hash || !(local || ci) || process.env.DATABASE_URL !== target) {
   throw new Error('F-03 child database target is not the approved canonical Prisma target.');
 }
 
-const db = new PrismaClient({ datasources: { db: { url: target } } });
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: target }) });
 const [identity] = await db.$queryRaw<Array<{ name: string; port: number; version: string;
   systemId: bigint; owner: string; proof: string | null }>>`
   SELECT current_database() AS name, inet_server_port() AS port,

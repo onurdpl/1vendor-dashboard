@@ -1,0 +1,115 @@
+{
+  "order": {
+    "originalVendorId": "sporjinal",
+    "assignedVendorId": "sporjinal",
+    "vendorId": "sporjinal",
+    "id": "alloc-sporjinal-7621783322961",
+    "sourceShopifyOrderId": "7616544244049",
+    "sourceShopifyOrderNumber": "#1028",
+    "status": "Pending",
+    "allocationStatus": "active",
+    "operationalActionability": {
+      "actionable": true,
+      "reason": null
+    },
+    "reassignmentRequired": false,
+    "assignmentHistory": [],
+    "fulfillmentActionState": "awaiting_shipment",
+    "fulfillmentActionAvailable": true,
+    "fulfillmentStatus": "Pending",
+    "shippingStatus": "Awaiting Shipment",
+    "date": "2026-05-15T12:08:00.000Z",
+    "customer": "Customer unavailable",
+    "amount": "TRY 4,999.00",
+    "channel": "Shopify",
+    "shippingAddress": "Unknown",
+    "notes": "—",
+    "orderSnapshot": {
+      "shopifyCreatedAt": "2026-05-15T12:05:00.000Z",
+      "currency": "TRY",
+      "financialStatus": "paid",
+      "paymentGatewayName": "PayTR Marketplace",
+      "taxesIncluded": true,
+      "orderTaxAmount": "454.45",
+      "shippingAmount": "49.90",
+      "discountAmount": "125.00",
+      "orderNote": "Integration note",
+      "orderTags": [
+        "entegrasyon",
+        "priority"
+      ],
+      "vendorIntegrationStatus": "acknowledged",
+      "vendorIntegrationStatusMessage": "Order imported into Entegra",
+      "vendorIntegrationStatusUpdatedAt": "2026-05-15T12:10:00.000Z",
+      "vendorIntegrationProvider": "Provider A",
+      "vendorIntegrationTrackingUrl": "https://tracking.example/FQ1833-200-41",
+      "vendorIntegrationShippedAt": "2026-06-02T12:00:00.000Z",
+      "vendorInvoiceNumber": "ABC202600001",
+      "vendorInvoiceDate": "2026-06-02",
+      "vendorInvoiceUrl": "https://example.com/invoices/ABC202600001.pdf",
+      "vendorInvoiceAmount": "4999.00",
+      "vendorInvoiceReceivedAt": "2026-06-02T12:30:00.000Z",
+      "shippingAddress": {
+        "address": "Shipping street 9",
+        "city": "Istanbul",
+        "district": "Kadikoy",
+        "postcode": "34710",
+        "country": "TR",
+        "customerPhonePresent": true
+      },
+      "billingAddress": {
+        "fullName": "Billing Customer",
+        "company": "Billing Co",
+        "phone": "+900000000001",
+        "city": "Istanbul",
+        "district": "Besiktas",
+        "address1": "Billing street 1",
+        "address2": "Floor 2",
+        "postcode": "34330"
+      }
+    },
+    "lineItems": [
+      {
+        "originalVendorId": "sporjinal",
+        "assignedVendorId": "sporjinal",
+        "vendorId": "sporjinal",
+        "id": "line-1028",
+        "sku": "FQ1833-200-41",
+        "variantTitle": "41",
+        "name": "Nike Air Max Alpha Trainer 6",
+        "quantity": 1,
+        "price": "TRY 4,999.00",
+        "shopifyProductId": "gid://shopify/Product/1028",
+        "unitPriceVatIncluded": "4999.00",
+        "lineTotalVatIncluded": "4999.00",
+        "lineTaxAmount": "454.45",
+        "vatRate": "10.00",
+        "fulfillmentStatus": "Pending",
+        "allocationStatus": "active",
+        "reassignmentRequired": false,
+        "fulfillmentActionState": "awaiting_shipment",
+        "fulfillmentActionAvailable": true,
+        "shippingStatus": "Awaiting Shipment"
+      }
+    ],
+    "items": [],
+    "timeline": [
+      {
+        "label": "Order received",
+        "at": "2026-05-15T12:08:00.000Z"
+      }
+    ],
+    "shipmentExecution": null
+  },
+  "record": {
+    "id": "r04f-older",
+    "date": "2024-01-01T00:00:00Z",
+    "description": "Older exact Order finance",
+    "counterparty": "Platform ledger",
+    "category": "Payout",
+    "amount": "TRY 88.00",
+    "status": "Pending",
+    "shopifyOrderNumber": "#1028",
+    "shopifyOrderId": "verified-local-order-id"
+  }
+}

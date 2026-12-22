@@ -8,6 +8,9 @@ import { AdminDiagnosticsPage } from './AdminDiagnosticsPage';
 
 const diagnosticsMocks = vi.hoisted(() => ({
   webhooks: vi.fn(),
+  orderHistory: vi.fn(),
+  reconciliationHistory: vi.fn(),
+  processingReviewHistory: vi.fn(),
   webhookDetail: vi.fn(),
   inspectOrderState: vi.fn(),
   repairMissingShopifyOrder: vi.fn(),
@@ -265,6 +268,8 @@ function orderStateInspectorResult() {
       ledgerCount: 1,
       saleLedgerCount: 1,
       financeReviewRequired: true,
+      reviewEvaluation: 'COMPLETE',
+      reviewReasons: [{ id: 'existing-conflict', kind: 'CANCELLATION_CONFLICT', title: 'Cancelled Order evidence', description: 'Existing evidence requires review.', allocationId: null, ledgerEntryId: null }],
       ledgers: [{
         id: 'ledger-1',
         allocationId: 'allocation-1108',
@@ -393,6 +398,9 @@ describe('AdminDiagnosticsPage control center', () => {
       canSwitchVendors: false,
       defaultVendorId: 'sporjinal',
     });
+    diagnosticsMocks.orderHistory.mockImplementation(async (orderId, kind, offset) => ({ orderId, kind, offset, records: [], matchingCount: 0, pageSize: 50, hasMore: false }));
+    diagnosticsMocks.processingReviewHistory.mockImplementation(async (offset, status, signalId) => ({ records: [], matchingCount: 0, offset, pageSize: 50, hasMore: false, status, signalId: signalId || null }));
+    diagnosticsMocks.reconciliationHistory.mockResolvedValue({ items: [], matchingCount: 0, offset: 0, pageSize: 50, hasMore: false });
     diagnosticsMocks.webhooks.mockReset();
     diagnosticsMocks.webhookDetail.mockReset();
     diagnosticsMocks.inspectOrderState.mockReset();
@@ -947,6 +955,75 @@ describe('AdminDiagnosticsPage control center', () => {
     expect(screen.getAllByText('No run yet').length).toBeGreaterThan(0);
   });
 
+  it('clears previous Order review reasons while the next Order is loading', async () => {
+    const pending = createDeferred<ReturnType<typeof orderStateInspectorResult>>();
+    diagnosticsMocks.inspectOrderState.mockResolvedValueOnce(orderStateInspectorResult()).mockReturnValueOnce(pending.promise);
+    renderDiagnosticsPage();
+    await userEvent.type(await screen.findByLabelText('Order number'), '#1108');
+    await userEvent.click(screen.getByRole('button', { name: 'Inspect' }));
+    await screen.findByText('Financial review: Required');
+    await userEvent.clear(screen.getByLabelText('Order number'));
+    await userEvent.type(screen.getByLabelText('Order number'), '#next');
+    await userEvent.click(screen.getByRole('button', { name: 'Inspect' }));
+    expect(await screen.findByText('Inspecting order state')).toBeInTheDocument();
+    expect(screen.queryByText('Financial review: Required')).not.toBeInTheDocument();
+    const next = orderStateInspectorResult(); next.orderIdentity.orderNumber = '#next';
+    next.financeState.financeReviewRequired = false; next.financeState.reviewReasons = [];
+    await act(async () => pending.resolve(next));
+    expect(await screen.findByText('Financial review: Not required')).toBeInTheDocument();
+  });
+
+  it('removes previous successful review after a failed same-Order refresh', async () => {
+    diagnosticsMocks.inspectOrderState.mockResolvedValueOnce(orderStateInspectorResult()).mockRejectedValueOnce(new Error('Refresh unavailable'));
+    renderDiagnosticsPage();
+    await userEvent.type(await screen.findByLabelText('Order number'), '#1108');
+    await userEvent.click(screen.getByRole('button', { name: 'Inspect' }));
+    await screen.findByText('Financial review: Required');
+    await userEvent.click(screen.getByRole('button', { name: 'Inspect' }));
+    expect(await screen.findByText(/Financial review: Unable to verify. Refresh unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText('Financial review: Required')).not.toBeInTheDocument();
+  });
+
+  it('shows all complete review reasons independently of sampled history', async () => {
+    const data = orderStateInspectorResult();
+    data.operationalSignals = [];
+    data.financeState.reviewReasons = Array.from({ length: 75 }, (_, i) => ({
+      id: `reason-${i}`, kind: 'SIGNAL', title: `Existing review reason ${i}`,
+      description: `Exact explanation ${i}`, allocationId: 'allocation-1108', ledgerEntryId: 'ledger-sale-1108',
+      status: 'ACTIVE', severity: 'INFO', sourceArea: 'SETTLEMENT', suggestedAction: 'Review exact ledger',
+    }));
+    diagnosticsMocks.inspectOrderState.mockResolvedValueOnce(data);
+    renderDiagnosticsPage();
+    await userEvent.type(await screen.findByLabelText('Order number'), '#1108');
+    await userEvent.click(screen.getByRole('button', { name: 'Inspect' }));
+    expect(await screen.findByText('Financial review: Required')).toBeInTheDocument();
+    const reasons = screen.getByLabelText('Complete financial review reasons');
+    expect(within(reasons).getAllByRole('heading')).toHaveLength(75);
+    expect(within(reasons).getByText('Existing review reason 74')).toBeInTheDocument();
+    expect(screen.getByText(/Complete persisted history navigation/)).toBeInTheDocument();
+    expect(screen.getByText(/Signal guidance does not create a financial hold/)).toBeInTheDocument();
+  });
+
+  it('does not present a legacy or inconsistent response as verified clearance', async () => {
+    const data = orderStateInspectorResult();
+    data.financeState.financeReviewRequired = false; // contradicts the supplied reasons
+    diagnosticsMocks.inspectOrderState.mockResolvedValueOnce(data);
+    renderDiagnosticsPage();
+    await userEvent.type(await screen.findByLabelText('Order number'), '#1108');
+    await userEvent.click(screen.getByRole('button', { name: 'Inspect' }));
+    expect(await screen.findByText('Financial review: Unable to verify')).toBeInTheDocument();
+    expect(screen.queryByText('Financial review: Not required')).not.toBeInTheDocument();
+  });
+
+  it('presents evaluation failure without successful clearance', async () => {
+    diagnosticsMocks.inspectOrderState.mockRejectedValue(new Error('Snapshot unavailable'));
+    renderDiagnosticsPage();
+    await userEvent.type(await screen.findByLabelText('Order number'), '#1108');
+    await userEvent.click(screen.getByRole('button', { name: 'Inspect' }));
+    expect(await screen.findByText(/Financial review: Unable to verify. Snapshot unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText('Financial review: Not required')).not.toBeInTheDocument();
+  });
+
   it('inspects an explicit order and renders source-specific operational evidence', async () => {
     renderDiagnosticsPage();
     expect(await screen.findByRole('heading', { name: 'Order State Inspector' })).toBeInTheDocument();
@@ -960,7 +1037,7 @@ describe('AdminDiagnosticsPage control center', () => {
     expect(screen.getByText('Finance and payment safety')).toBeInTheDocument();
     expect(screen.getAllByText('Operations').length).toBeGreaterThan(0);
     expect(screen.getByText('Review the preserved operational evidence.')).toBeInTheDocument();
-    expect(screen.getAllByText('Review required').length).toBeGreaterThan(0);
+    expect(screen.getByText('Financial review: Required')).toBeInTheDocument();
     expect(screen.getByText('Existing evidence')).toBeInTheDocument();
     expect(screen.getByText('Shopify return requests')).toBeInTheDocument();
     expect(screen.getByText('Refund-derived return evidence')).toBeInTheDocument();
@@ -974,7 +1051,7 @@ describe('AdminDiagnosticsPage control center', () => {
 
     const inspector = screen.getByRole('heading', { name: 'Order State Inspector' }).closest('section');
     expect(inspector).not.toBeNull();
-    expect(within(inspector as HTMLElement).queryByRole('button', { name: /repair/i })).not.toBeInTheDocument();
+    expect(within(inspector as HTMLElement).queryByRole('button', { name: 'Execute Repair', exact: true })).not.toBeInTheDocument();
     expect(within(inspector as HTMLElement).queryByRole('button', { name: /replay/i })).not.toBeInTheDocument();
   });
 
@@ -982,6 +1059,7 @@ describe('AdminDiagnosticsPage control center', () => {
     const noConflictOrder = orderStateInspectorResult();
     noConflictOrder.localOrderState.hasOperationalConflict = false;
     noConflictOrder.financeState.financeReviewRequired = false;
+    noConflictOrder.financeState.reviewReasons = [];
     noConflictOrder.returnRefundState.returnRequests = [];
     noConflictOrder.returnRefundState.refundDerivedReturns = [];
     noConflictOrder.returnRefundState.refundRecords = [];
@@ -1006,11 +1084,12 @@ describe('AdminDiagnosticsPage control center', () => {
 
     expect(await screen.findByText('This order is cancelled with no persisted conflict evidence.')).toBeInTheDocument();
     expect(screen.getByText('No conflict')).toBeInTheDocument();
+    expect(screen.getByText('No applicable financial review conditions detected. This does not constitute payment approval.')).toBeInTheDocument();
     expect(screen.getByText('No action required.')).toBeInTheDocument();
     expect(screen.getByText('No Shopify return request')).toBeInTheDocument();
     expect(screen.getByText('No refund-derived return evidence')).toBeInTheDocument();
     expect(screen.getByText('No Shopify refund record')).toBeInTheDocument();
-    expect(screen.getByText('No signals')).toBeInTheDocument();
+    expect(screen.getByText('No active signals in summary')).toBeInTheDocument();
     expect(screen.getAllByText('No repair history').length).toBeGreaterThan(0);
     expect(screen.getAllByText('No webhook history').length).toBeGreaterThan(0);
   });
@@ -1402,4 +1481,115 @@ describe('AdminDiagnosticsPage control center', () => {
     expect(screen.queryByText('Order state unavailable')).not.toBeInTheDocument();
     expect(screen.queryByText('Order not found.')).not.toBeInTheDocument();
   });
+  it('searches beyond loaded webhook rows through the complete server contract', async () => {
+    diagnosticsMocks.webhooks.mockImplementation(async (options) => {
+      const events = options.search === 'older-exact-id' ? [{ ...blockedEvent, id: 'older-exact-id' }] : [blockedEvent, replayableEvent];
+      return { summary: { total: events.length, failed: 1, received: 0, processed: 0, duplicates: 0, needsAttention: 1 }, events, coverage: { matchingCount: events.length, returnedCount: events.length, offset: options.offset ?? 0, pageSize: 100, hasMore: false } };
+    });
+    renderDiagnosticsPage();
+    await screen.findByText('Webhook state');
+    await userEvent.type(screen.getByPlaceholderText('Search topic, payload hash, entity, error...'), 'older-exact-id');
+    await waitFor(() => expect(diagnosticsMocks.webhooks).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'older-exact-id', offset: 0 })));
+    expect(await screen.findByText('Showing 1 webhook event')).toBeInTheDocument();
+    expect(diagnosticsMocks.replay).not.toHaveBeenCalled();
+    expect(diagnosticsMocks.recover).not.toHaveBeenCalled();
+  });
+
+  it('navigates complete Order history without invoking reconciliation evaluation', async () => {
+    diagnosticsMocks.orderHistory.mockImplementation(async (orderId, kind, offset) => ({ orderId, kind, offset, records: kind === 'finance-events' ? [{ id: offset ? 'older-finance-event-51' : 'first-finance-event', eventType: 'SALE_RECORDED', amountMinor: 100, currency: 'TRY' }] : [], matchingCount: kind === 'finance-events' ? 51 : 0, pageSize: 50, hasMore: kind === 'finance-events' && offset === 0 }));
+    renderDiagnosticsPage();
+    await screen.findByText('Webhook state');
+    await userEvent.type(screen.getByLabelText('Order number', { exact: true }), '1108');
+    await userEvent.click(screen.getByRole('button', { name: 'Inspect', exact: true }));
+    const history = await screen.findByRole('region', { name: 'Financial event history' });
+    expect(await within(history).findByText('first-finance-event')).toBeInTheDocument();
+    const calls = diagnosticsMocks.reconciliation.mock.calls.length;
+    await userEvent.click(within(history).getByRole('button', { name: 'Next Financial event history' }));
+    expect(await within(history).findByText('older-finance-event-51')).toBeInTheDocument();
+    expect(within(history).queryByText('first-finance-event')).not.toBeInTheDocument();
+    expect(diagnosticsMocks.reconciliation).toHaveBeenCalledTimes(calls);
+    await userEvent.click(within(history).getByRole('button', { name: 'Previous Financial event history' }));
+    expect(await within(history).findByText('first-finance-event')).toBeInTheDocument();
+  });
+
+  it('makes all exact linked jobs accessible beyond the old four-row display', async () => {
+    diagnosticsMocks.webhookDetail.mockResolvedValue({ ...blockedDetail, relatedJobs: Array.from({ length: 6 }, (_, index) => ({ ...blockedDetail.relatedJobs[0], id: `complete-linked-${index}` })) });
+    renderDiagnosticsPage();
+    await screen.findByText('Webhook state');
+    expect(document.querySelectorAll('.diagnostics-job-row')).toHaveLength(6);
+    expect(diagnosticsMocks.retryOperationalJob).not.toHaveBeenCalled();
+  });
+
+  it('navigates current reconciliation evidence independently of the mutating summary', async () => {
+    diagnosticsMocks.reconciliationHistory.mockImplementation(async offset => ({ items: [{ id: `evidence-${offset}`, title: `Recorded evidence ${offset}`, description: 'Existing current queue', status: 'FAILED', createdAt: '2026-01-01T00:00:00Z' }], offset, matchingCount: 51, pageSize: 50, hasMore: offset === 0 }));
+    renderDiagnosticsPage();
+    expect(await screen.findByText('Recorded evidence 0')).toBeInTheDocument();
+    const count = diagnosticsMocks.reconciliation.mock.calls.length;
+    await userEvent.click(screen.getByRole('button', { name: 'Next reconciliation evidence' }));
+    expect(await screen.findByText('Recorded evidence 50')).toBeInTheDocument();
+    expect(diagnosticsMocks.reconciliation).toHaveBeenCalledTimes(count);
+    expect(diagnosticsMocks.reconcileShopifyOrder).not.toHaveBeenCalled();
+  });
+
+  it('rejects an obsolete A history response after A to B to A navigation', async () => {
+    const oldA = createDeferred<any>();
+    let aCalls = 0;
+    diagnosticsMocks.inspectOrderState.mockImplementation(async requested => {
+      const base = orderStateInspectorResult();
+      return { ...base, orderIdentity: { ...base.orderIdentity, localOrderId: requested, orderNumber: `#${requested}` } };
+    });
+    diagnosticsMocks.orderHistory.mockImplementation(async (orderId, kind, offset) => {
+      if (orderId === 'A' && kind === 'finance-events' && aCalls++ === 0) return oldA.promise;
+      return { orderId, kind, offset, records: kind === 'finance-events' ? [{ id: `${orderId}-current-history` }] : [], matchingCount: kind === 'finance-events' ? 1 : 0, pageSize: 50, hasMore: false };
+    });
+    renderDiagnosticsPage();
+    await screen.findByText('Webhook state');
+    async function inspect(value: string) {
+      await userEvent.clear(screen.getByLabelText('Order number', { exact: true }));
+      await userEvent.type(screen.getByLabelText('Order number', { exact: true }), value);
+      await userEvent.click(screen.getByRole('button', { name: 'Inspect', exact: true }));
+    }
+    await inspect('A');
+    await waitFor(() => expect(diagnosticsMocks.orderHistory).toHaveBeenCalledWith('A', 'finance-events', 0, expect.anything()));
+    await inspect('B');
+    expect(await screen.findByText('B-current-history')).toBeInTheDocument();
+    await inspect('A');
+    expect(await screen.findByText('A-current-history')).toBeInTheDocument();
+    await act(async () => oldA.resolve({ orderId: 'A', kind: 'finance-events', offset: 0, records: [{ id: 'A-obsolete-history' }], matchingCount: 1, pageSize: 50, hasMore: false }));
+    expect(screen.queryByText('A-obsolete-history')).not.toBeInTheDocument();
+    expect(screen.queryByText('B-current-history')).not.toBeInTheDocument();
+    expect(screen.getByText('A-current-history')).toBeInTheDocument();
+    expect(diagnosticsMocks.repairMissingShopifyOrder).not.toHaveBeenCalled();
+  });
+
+  it('discovers original resolved processing-review evidence independently with pagination and exact-ID filters', async () => {
+    diagnosticsMocks.processingReviewHistory.mockImplementation(async (offset, status, signalId) => ({
+      records: [{ id: signalId || (offset ? 'original-resolved-signal' : 'newer-recorded-signal'), status: 'RESOLVED', title: 'Original processing review', description: 'Existing recorded explanation', triggeredAt: '2026-01-01T00:00:00Z', resolvedAt: '2026-01-02T00:00:00Z' }],
+      offset, status, signalId: signalId || null, pageSize: 50, matchingCount: signalId ? 1 : 51, hasMore: !signalId && offset === 0,
+    }));
+    renderDiagnosticsPage();
+    const history = await screen.findByRole('region', { name: 'Historical processing-review signals' });
+    expect(await within(history).findByText('Recorded status: RESOLVED')).toBeInTheDocument();
+    const reconciliationCalls = diagnosticsMocks.reconciliation.mock.calls.length;
+    await userEvent.click(within(history).getByRole('button', { name: 'Next processing-review history' }));
+    expect(await within(history).findByText('original-resolved-signal')).toBeInTheDocument();
+    await userEvent.selectOptions(within(history).getByLabelText('Recorded processing-review status'), 'RESOLVED');
+    await userEvent.type(within(history).getByLabelText('Exact processing-review signal ID'), 'original-resolved-signal');
+    await userEvent.click(within(history).getByRole('button', { name: 'Find recorded signal' }));
+    await waitFor(() => expect(diagnosticsMocks.processingReviewHistory).toHaveBeenLastCalledWith(0, 'RESOLVED', 'original-resolved-signal', expect.anything()));
+    expect(diagnosticsMocks.reconciliation).toHaveBeenCalledTimes(reconciliationCalls);
+    expect(diagnosticsMocks.repairMissingShopifyOrder).not.toHaveBeenCalled();
+    expect(within(history).queryByRole('button', { name: /Resolve|Repair|Acknowledge/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps failed historical processing-review verification explicit and supports read-only retry', async () => {
+    diagnosticsMocks.processingReviewHistory.mockRejectedValueOnce(new Error('Synthetic history unavailable'));
+    renderDiagnosticsPage();
+    const history = await screen.findByRole('region', { name: 'Historical processing-review signals' });
+    expect(await within(history).findByRole('alert')).toHaveTextContent('History could not be verified');
+    await userEvent.click(within(history).getByRole('button', { name: 'Retry processing-review history' }));
+    expect(await within(history).findByText('No matching persisted processing-review signals.')).toBeInTheDocument();
+    expect(diagnosticsMocks.repairMissingShopifyOrder).not.toHaveBeenCalled();
+  });
+
 });

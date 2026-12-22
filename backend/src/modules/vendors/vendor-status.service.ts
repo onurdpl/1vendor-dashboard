@@ -1,3 +1,4 @@
+import { requireValidIban } from '../../lib/iban-validation.js';
 import { VendorOutboundMethod, VendorProfileSnapshotImpact } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import {
@@ -178,6 +179,8 @@ export async function updateVendorStatus(
   const updated = status === 'active' && isVendorRestrictedStatus(existing.status)
     ? await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "Vendor" WHERE "id" = ${vendorId} FOR UPDATE`;
+        const bank = await tx.vendorBillingProfile.findUnique({where:{vendorId},select:{iban:true}});
+        requireValidIban(bank?.iban);
         const shipping = await tx.vendorShippingConfig.findUnique({
           where: { vendorId },
           select: { outboundMethod: true, selectedIntegrationProvider: true },

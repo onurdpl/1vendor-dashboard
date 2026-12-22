@@ -1,3 +1,9 @@
+import { createHash } from 'node:crypto';
+import {historyQuery,historyWindow,referenceMatch} from './finance-history-pagination.service.js';
+import {coordinateManualPaymentReference} from './manual-payment-reference.service.js';
+import { resolveSettlementFinancialContract, assertHistoricalPayoutFinancialContract } from './settlement-financial-contract.service.js';
+import { coordinateFinancialVendor } from './financial-vendor-coordination.service.js';
+import { observePostgresOperation, confirmedPostgresAbort, POSTGRES_AUTHORITY_RUNTIME } from '../../db/postgres-operation.js';
 import { prisma } from '../../db/prisma.js';
 import { FinanceEventType, Prisma } from '@prisma/client';
 import {
@@ -54,7 +60,7 @@ import {
 } from './vendor-balance.service.js';
 import { mapLinkedSettlementRefundAdjustments } from './settlement-refund-adjustment.service.js';
 import { mapFinanceRecords } from './finance-search-record.js';
-import { getFinanceSearchableText, getPayoutActivityStatusLabel, getVendorFinanceScenario } from './financePresentation.js';
+import { matchesFinanceLegacyReferences, type FinanceLegacyReference, getFinanceSearchableText, getPayoutActivityStatusLabel, getVendorFinanceScenario } from './financePresentation.js';
 import {
   activeFinanceLedgerWhere,
   assertLedgerActiveForMoneyMovement,
@@ -64,6 +70,7 @@ import { findBlockingFinanceIntegrityAlerts } from './finance-integrity-alert.se
 import { parseAdminDeclaredEftTime } from './manual-eft-attestation.js';
 import { classifyR1EftRefundTiming } from './r1-eft-refund-timing.service.js';
 import { reserveVerifiedPayoutOffsetsInTransaction } from './payout-offset-reservation.service.js';
+import { lockAvailableRefundAdjustmentAuthority } from './refund-adjustment-authority.service.js';
 import { assertR1PayoutMonetaryAuthority } from './payout-offset-lifecycle.service.js';
 import { proveR1ClaimCoveredRefunds, proveR1MissedRefundsForSentEft, type R1MissedRefundProof } from './payout-offset-missed-refund.service.js';
 import { finalizeR1PayoutOffsetClaimsInTransaction } from './payout-offset-finalization.service.js';
@@ -98,7 +105,7 @@ const SUPPORTED_SETTLEMENT_WEEKDAYS = new Set(['MONDAY', 'TUESDAY', 'WEDNESDAY',
 
 type FinanceDbClient = Pick<
   Prisma.TransactionClient,
-  'payoutBatch' | 'payoutBatchLine' | 'settlementApprovalLine' | 'vendorBalanceEvent' | 'financeIntegrityAlert' | 'financialCorrectionCreditPayoutLine' |
+  '$queryRaw' | 'payoutBatch' | 'payoutBatchLine' | 'settlementApprovalLine' | 'vendorBalanceEvent' | 'financeIntegrityAlert' | 'financialCorrectionCreditPayoutLine' |
   'financialCorrectionDeductionPayoutLine' | 'financialCorrectionApprovedDeductionPayoutLine' |
   'financialCorrectionApprovedDeductionCoverage'
 >;
@@ -1472,8 +1479,9 @@ async function findVendorFinanceEntries(
   vendorId: string,
   options: { limit?: number; offset?: number; keyset?: boolean; cursor?: { createdAt: Date; id: string }; ledgerId?: string;
     referenceWhere?: Prisma.FinanceLedgerEntryWhereInput } = {},
+  readClient:Prisma.TransactionClient=prisma,
 ) {
-  return withDashboardTiming('finance.records_fetch', () => prisma.financeLedgerEntry.findMany({
+  return withDashboardTiming('finance.records_fetch', () => readClient.financeLedgerEntry.findMany({
       where: {
         vendorId,
         ...(options.ledgerId ? { id: options.ledgerId } : {}),
@@ -1878,6 +1886,7 @@ export type FinanceTransactionsSearchOptions = {
   workflow?: string;
   cursor?: string;
   reference?: FinanceTransactionsReference;
+  legacyReferences?: FinanceLegacyReference[];
   audience: 'admin' | 'vendor';
   vendorName: string;
 };
@@ -1892,6 +1901,7 @@ type FinanceTransactionsCursor = {
   workflow: string;
   referenceType?: FinanceTransactionsReference['type'];
   referenceId?: string;
+  legacyReferences?: string;
   createdAt: string;
   id: string;
 };
@@ -1907,6 +1917,7 @@ function decodeFinanceTransactionsCursor(encoded: string, expected: Omit<Finance
         cursor.status !== expected.status || cursor.category !== expected.category ||
         cursor.workflow !== expected.workflow || typeof cursor.id !== 'string' || !cursor.id ||
         cursor.referenceType !== expected.referenceType || cursor.referenceId !== expected.referenceId ||
+        cursor.legacyReferences !== expected.legacyReferences ||
         typeof cursor.createdAt !== 'string' || !cursor.createdAt ||
         !Number.isFinite(Date.parse(cursor.createdAt)) || new Date(cursor.createdAt).toISOString() !== cursor.createdAt) {
       throw new Error('Cursor does not match the current Finance query');
@@ -1923,6 +1934,7 @@ export async function getVendorFinanceTransactionsPage(vendorId: string, options
   const category = options.category ?? 'all';
   const workflow = options.workflow ?? 'all';
   const binding = { version: 1 as const, vendorId, audience: options.audience, search, status, category, workflow,
+    ...(options.legacyReferences ? { legacyReferences: createHash('sha256').update(JSON.stringify(options.legacyReferences)).digest('hex') } : {}),
     ...(options.reference ? { referenceType: options.reference.type, referenceId: options.reference.id } : {}) };
   let cursor = options.cursor ? decodeFinanceTransactionsCursor(options.cursor, binding) : undefined;
   const profile = mapProfile(await prisma.vendorFinancialProfile.findFirst({ where: { vendorId, active: true } }), vendorId);
@@ -1944,6 +1956,7 @@ export async function getVendorFinanceTransactionsPage(vendorId: string, options
     const presented = mapFinanceRecords(canonical);
     for (let index = 0; index < scopedEntries.length; index += 1) {
       const record = presented[index];
+      if (options.legacyReferences && !matchesFinanceLegacyReferences(record, options.legacyReferences)) continue;
       const displayStatus = getPayoutActivityStatusLabel(record, options.audience);
       if (status !== 'all' && displayStatus !== status) continue;
       if (category !== 'all' && record.category !== category) continue;
@@ -1974,9 +1987,10 @@ export async function getVendorFinanceTransactionsPage(vendorId: string, options
 export async function getVendorFinanceDashboard(
   vendorId: string,
   options: { limit?: number; offset?: number } = {},
+  readClient:Prisma.TransactionClient=prisma,
 ): Promise<FinanceDashboardDto> {
   const [summaryEntries, entries, storedProfile, latestBatch, vendorBalance, eligibleCreditLines] = await Promise.all([
-    withDashboardTiming('finance.summary_entries_fetch', () => prisma.financeLedgerEntry.findMany({
+    withDashboardTiming('finance.summary_entries_fetch', () => readClient.financeLedgerEntry.findMany({
       where: {
         vendorId,
         ...activeFinanceLedgerWhere,
@@ -2159,14 +2173,14 @@ export async function getVendorFinanceDashboard(
         createdAt: 'desc',
       },
     })),
-    findVendorFinanceEntries(vendorId, options),
-    withDashboardTiming('finance.vendor_profile_fetch', () => prisma.vendorFinancialProfile.findFirst({
+    findVendorFinanceEntries(vendorId, options,readClient),
+    withDashboardTiming('finance.vendor_profile_fetch', () => readClient.vendorFinancialProfile.findFirst({
       where: {
         vendorId,
         active: true,
       },
     })),
-    withDashboardTiming('finance.latest_payout_batch_fetch', () => prisma.payoutBatch.findFirst({
+    withDashboardTiming('finance.latest_payout_batch_fetch', () => readClient.payoutBatch.findFirst({
       where: {
         vendorId,
       },
@@ -2189,8 +2203,8 @@ export async function getVendorFinanceDashboard(
         approvedDeductionLines: true,
       },
     })),
-    withDashboardTiming('finance.vendor_balance_fetch', () => getVendorBalanceSummary(prisma, vendorId, 'TRY')),
-    prisma.financialCorrectionCreditSettlementLine.findMany({
+    withDashboardTiming('finance.vendor_balance_fetch', () => getVendorBalanceSummary(readClient, vendorId, 'TRY')),
+    readClient.financialCorrectionCreditSettlementLine.findMany({
       where: {
         status: 'ACTIVE',
         credit: { vendorId, currency: 'TRY' },
@@ -2777,6 +2791,7 @@ export async function getPayoutBatch(batchId: string): Promise<PayoutBatchDto | 
       id: batchId,
     },
     include: {
+      settlementPayment: true,
       vendorBalanceEvents: true,
       payoutOffsetClaims: true,
       correctionCreditLines: true,
@@ -2790,7 +2805,12 @@ export async function getPayoutBatch(batchId: string): Promise<PayoutBatchDto | 
     },
   });
 
-  return batch ? mapPayoutBatch(batch) : null;
+  if(!batch)return null;
+  const p=batch.settlementPayment;
+  return {...mapPayoutBatch(batch),...(p?{compatiblePayment:{settlementId:p.settlementApprovalId,contract:p.financialContract,
+    status:p.status,amountMinor:p.paymentAmountMinor,currency:p.currency,paymentReference:p.paymentReference,
+    cancelledBy:p.cancelledBy,cancellationReason:p.cancellationReason,confirmedEftNotSent:p.confirmedEftNotSent,
+    destination:p.destinationCapturedAt?{iban:p.destinationIban!,beneficiary:p.destinationBeneficiary!,profileId:p.destinationProfileId!,version:p.destinationVersion!,recordedBy:p.destinationRecordedBy!,recordedAt:p.destinationRecordedAt!.toISOString(),capturedBy:p.destinationCapturedBy!,capturedAt:p.destinationCapturedAt.toISOString()}:null}}:{})};
 }
 
 /** Read-only, vendor-scoped projection. Unknown source authority is never rendered as zero. */
@@ -2850,12 +2870,15 @@ export async function preparePayoutBatch(
   let verifiedVendorId: string | null = null;
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await prisma.$transaction((tx) => preparePayoutBatchInTransaction(tx, input, createdByUserId, false, (id) => { verifiedVendorId = id; }), {
-        isolationLevel: 'Serializable',
-      });
+      return await observePostgresOperation({owner:'ordinary-payout',operationId:input.vendorId!,vendorId:input.vendorId!},()=>prisma.$transaction((tx) => preparePayoutBatchInTransaction(tx, input, createdByUserId, false, (id) => { verifiedVendorId = id; }), {
+        isolationLevel: 'ReadCommitted',
+      }));
     } catch (error) {
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError) ||
-          (error.code !== 'P2034' && !(error.code === 'P2010' && error.meta?.code === '40001'))) {
+      const observed = confirmedPostgresAbort(error, 'ordinary-payout');
+      const supportedObserved = observed?.sqlState === '40001' || observed?.sqlState === '40P01' && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
+      const supportedNative = POSTGRES_AUTHORITY_RUNTIME.client === '6.19.3' && error instanceof Prisma.PrismaClientKnownRequestError && error.clientVersion === '6.19.3' &&
+        (error.code === 'P2034' || error.code === 'P2010' && error.meta?.code === '40001');
+      if (!supportedObserved && !supportedNative) {
         throw error;
       }
       if (attempt === 2) {
@@ -2871,7 +2894,7 @@ export async function prepareR1PayoutBatch(input: PreparePayoutBatchDto, actorId
     throw new Error('R1_PAYOUT_PREPARATION_IDENTITY_REQUIRED');
   }
   return prisma.$transaction((tx) => prepareR1PayoutBatchInTransaction(tx, input, actorId, requestId),
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 async function prepareR1PayoutBatchInTransaction(
@@ -2904,10 +2927,9 @@ export async function prepareAdminPayoutBatchWithR1(
     throw new Error('R1_PAYOUT_PREPARATION_IDENTITY_REQUIRED');
   }
   return prisma.$transaction(async (tx) => {
-    const vendor = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "Vendor" WHERE "id" = ${input.vendorId} FOR UPDATE
-    `);
+    const vendor = await coordinateFinancialVendor(tx, input.vendorId);
     if (vendor.length !== 1) throw new Error('R1_VENDOR_NOT_FOUND');
+    await lockAvailableRefundAdjustmentAuthority(tx, input.vendorId);
     const priorClaims = await tx.payoutOffsetClaim.findMany({
       where: { idempotencyKey: { startsWith: `r1:${requestId}:` } },
       select: { payoutBatchId: true, vendorId: true, reservedBy: true },
@@ -2955,7 +2977,7 @@ export async function prepareAdminPayoutBatchWithR1(
     } });
     if (!batch) throw new Error('R1_PAYOUT_BATCH_NOT_FOUND');
     return mapPayoutBatch(batch);
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 async function preparePayoutBatchInTransaction(
@@ -2964,21 +2986,37 @@ async function preparePayoutBatchInTransaction(
   createdByUserId: string | null,
   r1Isolated: boolean,
   onVerifiedVendor?: (vendorId: string) => void,
+  compatibleSettlementId?: string,
 ): Promise<PayoutBatchDto> {
     // Serialize first-payout selection with approved-settlement correction Apply.
-    const lockedVendors = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "Vendor" WHERE "id" = ${input.vendorId} FOR UPDATE
-    `);
+    const lockedVendors = await coordinateFinancialVendor(tx, input.vendorId);
     // Capture original-operation evidence only; no post-rollback identity lookup.
     if (lockedVendors?.length === 1 && lockedVendors[0].id === input.vendorId) {
       onVerifiedVendor?.(lockedVendors[0].id);
     }
-    // R1 remains disconnected from normal preparation. If an isolated R1 debt
-    // reservation exists, the legacy aggregate debt route cannot safely assign
-    // that same debt to a new payout without source-level reconciliation.
-    if (!r1Isolated && await tx.payoutOffsetClaim.count({
-      where: { vendorId: input.vendorId, sourceType: 'VENDOR_DEBT', status: { in: ['RESERVED', 'FINALIZED'] } },
-    })) throw new Error('R1_VENDOR_DEBT_RESERVATION_REQUIRES_SOURCE_LEVEL_RECONCILIATION');
+    if (lockedVendors?.length === 1) {
+      await lockAvailableRefundAdjustmentAuthority(tx, input.vendorId, Boolean(compatibleSettlementId));
+    }
+    // Historical FINALIZED claims are not fresh debt. Only exact, completely
+    // consumed VERIFIED source history can permit the ordinary no-offset route.
+    if (!r1Isolated) {
+      const history = await tx.payoutOffsetClaim.findMany({
+        where: { vendorId: input.vendorId, sourceType: 'VENDOR_DEBT', status: { in: ['RESERVED', 'FINALIZED'] } },
+        select: { id: true, currency: true, vendorDebtOriginEventId: true, status: true },
+      });
+      if (history.length) {
+        const authority = await reconcilePayoutOffsetAuthorityInTransaction(tx, {vendorId:input.vendorId,currency:'TRY'});
+        const debt = authority.sources.filter(source => source.sourceType === 'VENDOR_DEBT');
+        const foreignDebt = await tx.vendorBalanceEvent.count({where:{vendorId:input.vendorId,type:'VENDOR_DEBT_CREATED',currency:{not:'TRY'}}});
+        const exactConsumed = foreignDebt === 0 && authority.status === 'VERIFIED' && debt.length > 0 &&
+          debt.every(source => source.status === 'VERIFIED' && source.remainingAmountMinor === 0 &&
+            source.activeReservationMinor === 0 && source.appliedAmountMinor === source.originalAmountMinor) &&
+          history.every(claim => claim.currency === 'TRY' && claim.status === 'FINALIZED' &&
+            debt.some(source => source.sourceId === claim.vendorDebtOriginEventId) &&
+            authority.claims.some(record => record.id === claim.id && record.status === 'FINALIZED'));
+        if (!exactConsumed) throw new Error('R1_VENDOR_DEBT_RESERVATION_REQUIRES_SOURCE_LEVEL_RECONCILIATION');
+      }
+    }
     const unsettledApprovedCorrectionCredit = await tx.financialCorrectionCredit.findFirst({
       where: {
         vendorId: input.vendorId,
@@ -3203,9 +3241,10 @@ async function preparePayoutBatchInTransaction(
         settlementLine,
       }))
     );
-    const eligibleCandidates = approvedCandidates.filter(({ entry, settlementLine }) =>
+    const allEligibleCandidates = approvedCandidates.filter(({ entry, settlementLine }) =>
       isApprovedSettlementLineEligibleForPayout(settlementLine, r1EligibleProjection(entry))
     );
+    const eligibleCandidates = allEligibleCandidates.filter(({settlementLine})=>!compatibleSettlementId||settlementLine.settlementApproval.id===compatibleSettlementId);
     // A payout must not select only the apparently eligible lines of an approved
     // settlement while another line of that same frozen approval has unresolved
     // refund authority. Unrelated approvals remain independently selectable.
@@ -3225,6 +3264,7 @@ async function preparePayoutBatchInTransaction(
     const creditCandidates = await tx.financialCorrectionCreditSettlementLine.findMany({
       where: {
         status: 'ACTIVE',
+        ...(compatibleSettlementId ? {settlementApprovalId:compatibleSettlementId} : {}),
         credit: { vendorId: input.vendorId, currency: 'TRY' },
         settlementApproval: { vendorId: input.vendorId, currency: 'TRY', status: 'APPROVED' },
         payoutLines: { none: { status: { in: ['ACTIVE', 'PAID'] } } },
@@ -3259,6 +3299,7 @@ async function preparePayoutBatchInTransaction(
     const deductionCandidates = await tx.financialCorrectionDeductionSettlementLine.findMany({
       where: {
         status: 'ACTIVE',
+        ...(compatibleSettlementId ? {settlementApprovalId:compatibleSettlementId} : {}),
         deduction: { vendorId: input.vendorId, currency: 'TRY' },
         settlementApproval: { vendorId: input.vendorId, currency: 'TRY', status: 'APPROVED' },
         payoutLines: { none: { status: { in: ['ACTIVE', 'PAID'] } } },
@@ -3282,7 +3323,7 @@ async function preparePayoutBatchInTransaction(
       }
     }
     const approvedDeductionCoverages = await getActiveApprovedDeductionCoverages(tx, input.vendorId);
-    const approvedDeductionCandidates = approvedDeductionCoverages.filter((coverage) => coverage.payoutLines.length === 0);
+    const approvedDeductionCandidates = approvedDeductionCoverages.filter((coverage) => coverage.payoutLines.length === 0 && (!compatibleSettlementId || coverage.settlementApprovalId === compatibleSettlementId));
     for (const coverage of approvedDeductionCandidates) {
       const origin = await tx.settlementApproval.findUnique({
         where: { id: coverage.settlementApprovalId },
@@ -3383,9 +3424,35 @@ async function preparePayoutBatchInTransaction(
     if (correctionDeductionMinor > 0 && totalsMinor.netAmountMinor < 0) {
       throw new Error('INSUFFICIENT_PAYABLE_FOR_FULL_DEDUCTION');
     }
+    // Target debt slices already reserve/finalize their exact authority without
+    // changing the legacy aggregate balance. Do not spend them again here.
+    const [targetDebt] = compatibleSettlementId ? await tx.$queryRaw<Array<{used:bigint}>>`SELECT COALESCE(sum("amountMinor"),0)::bigint AS used FROM "SettlementMonetaryApplication" WHERE "vendorId"=${input.vendorId} AND "currency"=${currency} AND "sourceType"='VENDOR_DEBT' AND "status" IN ('PROVISIONAL','FINALIZED')` : [{used:0n}];
+    const compatibleDebt = Math.max(0, vendorBalance.outstandingDebtMinor - Number(targetDebt.used));
+    if(compatibleSettlementId && compatibleDebt>0) {
+      const earlier = await tx.settlementApproval.findMany({where:{vendorId:input.vendorId,currency,status:'APPROVED',monetaryCalculation:null},
+        include:{_count:{select:{lines:true}},
+          correctionCreditLines:{where:{status:'ACTIVE'},include:{credit:{include:{authority:true}},payoutLines:{where:{status:{in:['ACTIVE','PAID']}}}}},
+          correctionDeductionLines:{where:{status:'ACTIVE'},include:{deduction:{include:{authority:true}},payoutLines:{where:{status:{in:['ACTIVE','PAID']}}}}}},
+        orderBy:[{approvedAt:'asc'},{id:'asc'}]});
+      const first=earlier.find(h=>{
+        const lines=allEligibleCandidates.filter(c=>c.settlementLine.settlementApproval.id===h.id);
+        if(!h.approvedAt||blockedApprovalReasons.has(h.id)||lines.length!==h._count.lines)return false;
+        // Credit-only approvals are real eligible payment units too. Do not
+        // silently assign their oldest-first debt to a later ordinary sale.
+        try {
+          for(const c of h.correctionCreditLines){assertFinancialCorrectionCreditSource(c.credit);if(c.cancelledAt||c.payoutLines.length||c.amountMinor<=0||c.amountMinor!==c.credit.amountMinor)return false;
+            if(['APPROVED_SETTLEMENT_VENDOR_CREDIT','DRAFT_PAYOUT_VENDOR_CREDIT','REVIEW_PAYOUT_VENDOR_CREDIT'].includes(c.credit.authority.applicationRoute)&&c.credit.authority.historicalApprovedSettlementId!==h.id)return false;}
+          for(const d of h.correctionDeductionLines){assertFinancialCorrectionDeductionSource(d.deduction);if(d.cancelledAt||d.payoutLines.length||d.amountMinor<=0||d.amountMinor!==d.deduction.amountMinor)return false;}
+        }catch{return false;}
+        const coverages=approvedDeductionCoverages.filter(c=>c.settlementApprovalId===h.id);
+        if(coverages.some(c=>c.payoutLines.length))return false;
+        return lines.reduce((n,c)=>n+c.settlementLine.payableImpactMinor,0)+h.correctionCreditLines.reduce((n,c)=>n+c.amountMinor,0)-h.correctionDeductionLines.reduce((n,d)=>n+d.amountMinor,0)-coverages.reduce((n,c)=>n+c.amountMinor,0)>0;
+      });
+      if(first && first.id!==compatibleSettlementId)throw new Error('HISTORICAL_DEBT_OLDER_ELIGIBLE_SETTLEMENT_FIRST');
+    }
     const debtOffset = calculateVendorDebtOffset({
       grossPayableMinor: Math.max(totalsMinor.netAmountMinor, 0),
-      outstandingDebtMinor: r1Isolated ? 0 : vendorBalance.outstandingDebtMinor,
+      outstandingDebtMinor: r1Isolated ? 0 : compatibleSettlementId ? compatibleDebt : vendorBalance.outstandingDebtMinor,
     });
     const netAmountAfterDebtOffsetMinor =
       totalsMinor.netAmountMinor > 0
@@ -3573,12 +3640,14 @@ async function validatePayoutBatchBeforeTransitionWithClient(
   payoutBatchId: string,
   r1OffsetMinor = 0,
   r1MissedRefunds?: R1MissedRefundProof['bySaleLedgerId'],
+  compatibleHistorical = false,
 ): Promise<Map<string, string>> {
   const batch = await db.payoutBatch.findUnique({
     where: {
       id: payoutBatchId,
     },
     include: {
+      settlementPayment: true,
       lines: {
         orderBy: {
           createdAt: 'asc',
@@ -3743,6 +3812,11 @@ async function validatePayoutBatchBeforeTransitionWithClient(
   if (!batch) {
     throw new Error('Payout batch not found.');
   }
+
+  if (!compatibleHistorical && batch.settlementPayment) {
+    throw new Error('SETTLEMENT_PAYMENT_COMPATIBLE_EXECUTOR_REQUIRED');
+  }
+  await assertHistoricalPayoutFinancialContract(db, payoutBatchId);
 
   const blockers: PayoutBatchTransitionBlocker[] = [];
 
@@ -4296,7 +4370,7 @@ async function assertNoReservedPayoutOffsetClaims(tx: Prisma.TransactionClient, 
 }
 
 export async function cancelDraftPayoutBatchWithClient(
-  tx: Prisma.TransactionClient, batchId: string, cancelledAt: Date, actorId?: string,
+  tx: Prisma.TransactionClient, batchId: string, cancelledAt: Date, actorId?: string, compatiblePaymentOwner = false,
 ) {
   // Caller (Financial Correction) already holds the vendor lock before the payout row lock.
   const cancellation = await tx.payoutBatch.updateMany({
@@ -4306,9 +4380,10 @@ export async function cancelDraftPayoutBatchWithClient(
   if (cancellation.count !== 1) throw new Error('DRAFT_PAYOUT_STATE_CHANGED');
   await releaseCancelledPayoutOffsetClaims(tx, batchId, cancelledAt, actorId);
   await releaseCancelledPayoutSources(tx, batchId, cancelledAt);
+  if(!compatiblePaymentOwner)await tx.settlementPaymentAllocation.updateMany({where:{payoutBatchId:batchId,status:'ACTIVE'},data:{status:'RELEASED',releasedAt:cancelledAt,cancelledBy:actorId,cancellationReason:'Existing Financial Correction DRAFT cancellation contract'}});
 }
 
-export async function cancelReviewPayoutBatchWithClient(tx: Prisma.TransactionClient, batchId: string, cancelledAt: Date) {
+export async function cancelReviewPayoutBatchWithClient(tx: Prisma.TransactionClient, batchId: string, cancelledAt: Date, compatiblePaymentOwner = false) {
   await assertNoReservedPayoutOffsetClaims(tx, batchId);
   const cancellation = await tx.payoutBatch.updateMany({
     where: { id: batchId, status: 'REVIEW', paidAt: null },
@@ -4316,6 +4391,7 @@ export async function cancelReviewPayoutBatchWithClient(tx: Prisma.TransactionCl
   });
   if (cancellation.count !== 1) throw new Error('REVIEW_PAYOUT_STATE_CHANGED');
   await releaseCancelledPayoutSources(tx, batchId, cancelledAt);
+  if(!compatiblePaymentOwner)await tx.settlementPaymentAllocation.updateMany({where:{payoutBatchId:batchId,status:'ACTIVE'},data:{status:'RELEASED',releasedAt:cancelledAt,confirmedEftNotSent:true,cancellationReason:'Existing authorized Financial Correction REVIEW no-EFT cancellation contract'}});
 }
 
 /** Isolated R1 pre-EFT recovery; deliberately not registered in Admin routes. */
@@ -4334,9 +4410,7 @@ export async function cancelR1ReviewPayoutBeforeEft(input: {
     const initial = await tx.payoutBatch.findUnique({ where: { id: input.payoutBatchId },
       select: { vendorId: true } });
     if (!initial) throw new Error('R1_REVIEW_PAYOUT_NOT_FOUND');
-    const vendor = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "Vendor" WHERE "id" = ${initial.vendorId} FOR UPDATE
-    `);
+    const vendor = await coordinateFinancialVendor(tx, initial.vendorId);
     if (vendor.length !== 1) throw new Error('R1_REVIEW_VENDOR_NOT_FOUND');
     await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id" FROM "PayoutBatch" WHERE "id" = ${input.payoutBatchId} FOR UPDATE
@@ -4375,14 +4449,13 @@ export async function cancelR1ReviewPayoutBeforeEft(input: {
 
 export async function cancelPayoutBatch(batchId: string, actorId?: string): Promise<PayoutBatchDto> {
   return prisma.$transaction(async (tx) => {
-    const [initialBatch] = await tx.$queryRaw<Array<{ vendorId: string; status: string }>>(Prisma.sql`
-      SELECT "vendorId", "status" FROM "PayoutBatch" WHERE "id" = ${batchId}
+    const [initialBatch] = await tx.$queryRaw<Array<{ vendorId: string; status: string; compatible?: boolean }>>(Prisma.sql`
+      SELECT "vendorId", "status", EXISTS(SELECT 1 FROM "SettlementPaymentAllocation" p WHERE p."payoutBatchId" = ${batchId}) AS compatible FROM "PayoutBatch" WHERE "id" = ${batchId}
     `);
     if (!initialBatch) throw new Error('Payout batch not found.');
-    const vendor = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "Vendor" WHERE "id" = ${initialBatch.vendorId} FOR UPDATE
-    `);
+    const vendor = await coordinateFinancialVendor(tx, initialBatch.vendorId);
     if (vendor.length !== 1) throw new Error('Payout batch vendor not found.');
+    if(initialBatch.compatible) throw new Error('SETTLEMENT_PAYMENT_COMPATIBLE_EXECUTOR_REQUIRED');
     const cancellation = await tx.payoutBatch.updateMany({
       where: {
         id: batchId,
@@ -4494,6 +4567,7 @@ function buildPayoutPaidEvents(input: {
   paymentReference: string | null;
   internalNote: string | null;
   effectiveSettlementLineIds: Map<string, string>;
+  paymentExecutionEvidence?: Prisma.InputJsonObject;
 }): CreateFinanceEventInput[] {
   return input.batch.lines.map((line) => {
     const settlementApprovalLineId = input.effectiveSettlementLineIds.get(line.id);
@@ -4501,6 +4575,7 @@ function buildPayoutPaidEvents(input: {
       throw new Error('Payout line is missing approved settlement traceability.');
     }
     const metadata: Prisma.InputJsonObject = {
+      ...input.paymentExecutionEvidence,
       paymentSource: 'manual_eft',
       payoutBatchId: input.batch.id,
       payoutBatchLineId: line.id,
@@ -4534,9 +4609,7 @@ export async function markPayoutBatchReview(batchId: string): Promise<PayoutBatc
       SELECT "vendorId" FROM "PayoutBatch" WHERE "id" = ${batchId}
     `);
     if (!initialBatch) throw new Error('Payout batch not found.');
-    const vendor = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "Vendor" WHERE "id" = ${initialBatch.vendorId} FOR UPDATE
-    `);
+    const vendor = await coordinateFinancialVendor(tx, initialBatch.vendorId);
     if (vendor.length !== 1) throw new Error('Payout batch vendor not found.');
     await assertNoReservedPayoutOffsetClaims(tx, batchId);
     await validatePayoutBatchBeforeTransitionWithClient(tx, batchId);
@@ -4569,9 +4642,7 @@ export async function markR1PayoutBatchReview(batchId: string): Promise<PayoutBa
   return prisma.$transaction(async (tx) => {
     const initial = await tx.payoutBatch.findUnique({ where: { id: batchId }, select: { vendorId: true } });
     if (!initial) throw new Error('Payout batch not found.');
-    const vendor = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "Vendor" WHERE "id" = ${initial.vendorId} FOR UPDATE
-    `);
+    const vendor = await coordinateFinancialVendor(tx, initial.vendorId);
     if (vendor.length !== 1) throw new Error('R1_VENDOR_NOT_FOUND');
     await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id" FROM "PayoutBatch" WHERE "id" = ${batchId} FOR UPDATE
@@ -4613,9 +4684,7 @@ export async function completeR1CashlessPayout(input: {
     const initial = await tx.payoutBatch.findUnique({ where: { id: input.payoutBatchId },
       select: { vendorId: true } });
     if (!initial) throw new Error('R1_CASHLESS_PAYOUT_NOT_FOUND');
-    const vendor = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "Vendor" WHERE "id" = ${initial.vendorId} FOR UPDATE
-    `);
+    const vendor = await coordinateFinancialVendor(tx, initial.vendorId);
     if (vendor.length !== 1) throw new Error('R1_CASHLESS_VENDOR_NOT_FOUND');
     await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id" FROM "PayoutBatch" WHERE "id" = ${input.payoutBatchId} FOR UPDATE
@@ -4732,14 +4801,14 @@ async function markPayoutBatchPaidInTransaction(
   paymentEvidence: ReturnType<typeof parseMarkPayoutBatchPaidInput>,
   paidByUserId: string,
   actualR1EftAmountMinor: number | null,
+  compatibleHistorical = false,
+  paymentExecutionEvidence?: Prisma.InputJsonObject,
 ): Promise<PayoutBatchDto> {
     const [initialBatch] = await tx.$queryRaw<Array<{ vendorId: string }>>(Prisma.sql`
       SELECT "vendorId" FROM "PayoutBatch" WHERE "id" = ${batchId}
     `);
     if (!initialBatch) throw new Error('Payout batch not found.');
-    const vendor = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "Vendor" WHERE "id" = ${initialBatch.vendorId} FOR UPDATE
-    `);
+    const vendor = await coordinateFinancialVendor(tx, initialBatch.vendorId);
     if (vendor.length !== 1) throw new Error('Payout batch vendor not found.');
     await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id"
@@ -4778,6 +4847,7 @@ async function markPayoutBatchPaidInTransaction(
     if (batch.status !== 'REVIEW') {
       throw new Error('Only review payout batches can be marked paid.');
     }
+    await coordinateManualPaymentReference(tx,batchId,paymentEvidence.paymentReference,false);
     const r1Authority = actualR1EftAmountMinor === null ? null :
       await assertR1PayoutMonetaryAuthority(tx, batchId);
     let missedRefunds: R1MissedRefundProof | null = null;
@@ -4807,7 +4877,7 @@ async function markPayoutBatchPaidInTransaction(
     }
 
     const effectiveSettlementLineIds = await validatePayoutBatchBeforeTransitionWithClient(
-      tx, batchId, r1Authority?.offsetMinor ?? 0, missedRefunds?.bySaleLedgerId,
+      tx, batchId, r1Authority?.offsetMinor ?? 0, missedRefunds?.bySaleLedgerId, compatibleHistorical,
     );
 
     const [{ attestedAt }] = await tx.$queryRaw<Array<{ attestedAt: Date }>>(Prisma.sql`
@@ -4905,6 +4975,7 @@ async function markPayoutBatchPaidInTransaction(
         paymentReference: paymentEvidence.paymentReference,
         internalNote: paymentEvidence.internalNote,
         effectiveSettlementLineIds,
+        paymentExecutionEvidence,
       }),
       tx,
     );
@@ -5131,4 +5202,266 @@ export async function upsertVendorFinancialProfile(
   });
 
   return mappedProfile;
+}
+
+/** Compatible per-Settlement historical owner. Caller owns economic Vendor.
+ * Existing monetary formulas/selected line checks are reused, never target money. */
+export async function prepareHistoricalSettlementPaymentInTransaction(tx:Prisma.TransactionClient,
+ input:{vendorId:string;settlementId:string},actorId:string) {
+ const c=await resolveSettlementFinancialContract(tx,input.settlementId,input.vendorId);
+ if(c.contract!=='HISTORICAL'||c.status!=='APPROVED')throw new Error('HISTORICAL_PAYMENT_AUTHORITY_REQUIRED');
+ const batch=await preparePayoutBatchInTransaction(tx,{vendorId:input.vendorId},actorId,false,undefined,input.settlementId);
+ return {...batch,netAmount:new Prisma.Decimal(batch.netAmount)};
+}
+export async function validateHistoricalSettlementPaymentInTransaction(tx:Prisma.TransactionClient,id:string){
+ return validatePayoutBatchBeforeTransitionWithClient(tx,id,0,undefined,true);
+}
+export async function completeHistoricalSettlementPaymentInTransaction(tx:Prisma.TransactionClient,id:string,input:MarkPayoutBatchPaidDto,actorId:string,evidence:Prisma.InputJsonObject){
+ return markPayoutBatchPaidInTransaction(tx,id,parseMarkPayoutBatchPaidInput(input),actorId,null,true,evidence);
+}
+
+type HistoryQueueItem={source:'ready';id:string;vendorId:string;dashboard:FinanceDashboardDto}|{source:'batch';id:string;vendorId:string;batch:PayoutBatchDto};
+const parseSafeDate=(v:string|null|undefined)=>v&&Number.isFinite(Date.parse(v))?new Date(v):null;
+const historyShortDate=(v:string,zone:string)=>new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:zone}).format(new Date(v));
+function getAmountValue(value: string | null | undefined) {
+  if (!value) {
+    return 0;
+  }
+
+  const trimmed = value.trim();
+  const numeric = Number(trimmed);
+  if (Number.isFinite(numeric)) {
+    return numeric;
+  }
+
+  const sanitized = trimmed.replace(/[^\d,.-]/g, '');
+  const lastComma = sanitized.lastIndexOf(',');
+  const lastDot = sanitized.lastIndexOf('.');
+  const decimalSeparator = lastComma > lastDot ? ',' : '.';
+  const normalized = sanitized
+    .replace(decimalSeparator === ',' ? /\./g : /,/g, '')
+    .replace(decimalSeparator, '.');
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function hasAmount(value: string | null | undefined) {
+  return Math.abs(getAmountValue(value)) > 0.0001;
+}
+
+function getPaymentPeriodKey(item: HistoryQueueItem) {
+  if (item.source === 'ready') {
+    return 'current';
+  }
+  const date = parseSafeDate(item.batch.createdAt || item.batch.updatedAt);
+  return date ? `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}` : 'unknown';
+}
+
+function getPaymentLabel(item: HistoryQueueItem,zone='UTC') {
+  if (item.source === 'ready') {
+    return {
+      primary: 'Ready payment preparation',
+      secondary: `${item.dashboard.payoutBatchSummary?.eligibleRowCount ?? 0} eligible settlement rows${(item.dashboard.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0 ? ` · ${item.dashboard.payoutBatchSummary?.eligibleCreditCount} correction credit` : ''}`,
+    };
+  }
+  return {
+    primary: 'Payment draft',
+    secondary: historyShortDate(item.batch.createdAt,zone),
+  };
+}
+
+function getGrossAmount(item: HistoryQueueItem) {
+  if (item.source === 'ready') {
+    return item.dashboard.summary?.grossSales ?? 'No payment evidence yet';
+  }
+  return item.batch.grossAmount;
+}
+
+function getNetPayable(item: HistoryQueueItem) {
+  if (item.source === 'ready') {
+    const summary = item.dashboard.payoutBatchSummary;
+    return summary?.netEligibleAfterDebtOffset ?? summary?.eligibleNetAmount ?? item.dashboard.summary?.payableBalance ?? 'No payment evidence yet';
+  }
+  return item.batch.netAmount;
+}
+
+function getQueueStatus(item: HistoryQueueItem): string {
+  if (item.source === 'ready') {
+    return 'Ready';
+  }
+  if (item.batch.status === 'draft') {
+    return 'Needs Review';
+  }
+  if (item.batch.status === 'review') {
+    return 'In Review';
+  }
+  if (item.batch.status === 'approved') {
+    return 'Approved';
+  }
+  if (item.batch.status === 'execution_pending') {
+    return 'In Review';
+  }
+  if (item.batch.status === 'paid') {
+    return 'Paid';
+  }
+  if (item.batch.status === 'cashless_completed') {
+    return 'Cashless Completed';
+  }
+  if (item.batch.status === 'paid_placeholder') {
+    return 'In Review';
+  }
+  if (item.batch.status === 'cancelled') {
+    return 'Cancelled';
+  }
+  return 'In Review';
+}
+
+function getIssues(item: HistoryQueueItem): string[] {
+  const issues: string[] = [];
+  if (item.source === 'ready') {
+    const summary = item.dashboard.payoutBatchSummary;
+    if ((summary?.blockedRowCount ?? 0) > 0) {
+      issues.push('Hold');
+    }
+    if (hasAmount(summary?.outstandingDebtAmount) || hasAmount(summary?.debtOffsetPreviewAmount)) {
+      issues.push('Debt');
+    }
+    return issues.length > 0 ? issues : ['Ready'];
+  }
+
+  if (hasAmount(item.batch.refundAmount)) {
+    issues.push('Refund');
+  }
+  if (hasAmount(item.batch.outstandingDebtAmount) || hasAmount(item.batch.debtOffsetAmount) || hasAmount(item.batch.remainingDebtAmount)) {
+    issues.push('Debt');
+  }
+  if (item.batch.warning) {
+    issues.push('Hold');
+  }
+  if (item.batch.status === 'execution_pending') {
+    issues.push('Hold');
+  }
+  return issues.length > 0 ? issues : ['Ready'];
+}
+
+function getWaitingReason(item: HistoryQueueItem) {
+  if (item.source === 'ready') {
+    const summary = item.dashboard.payoutBatchSummary;
+    if ((summary?.blockedRowCount ?? 0) > 0) {
+      return 'Missing payment evidence';
+    }
+    if (hasAmount(summary?.outstandingDebtAmount) || hasAmount(summary?.debtOffsetPreviewAmount)) {
+      return 'Refund adjustment pending';
+    }
+    return null;
+  }
+
+  if (item.batch.warning) {
+    return item.batch.warning;
+  }
+  if (hasAmount(item.batch.remainingDebtAmount)) {
+    return 'Vendor hold';
+  }
+  if (item.batch.status === 'execution_pending') {
+    return 'Export not ready';
+  }
+  return null;
+}
+
+function getNextAction(item: HistoryQueueItem): string {
+  if (item.source === 'ready') {
+    return 'Prepare Batch';
+  }
+  if (item.batch.status === 'draft') {
+    return 'Mark for Review';
+  }
+  if (item.batch.status === 'review') {
+    return hasAmount(item.batch.r1OffsetAmount) && !hasAmount(item.batch.netAmount) ? 'Complete Cashless' : 'Mark Paid';
+  }
+  return 'No action available';
+}
+
+function matchesWorkflow(item: HistoryQueueItem, workflow: string) {
+  if (workflow === 'all') {
+    return true;
+  }
+  if (workflow === 'ready_to_prepare') {
+    return item.source === 'ready';
+  }
+  if (item.source !== 'batch') {
+    return false;
+  }
+  if (workflow === 'paid') {
+    return item.batch.status === 'paid';
+  }
+  if (workflow === 'approved') {
+    return item.batch.status === 'approved' || item.batch.status === 'execution_pending';
+  }
+  return item.batch.status === workflow;
+}
+
+function matchesStatusFilter(item: HistoryQueueItem, statusFilter: string) {
+  if (statusFilter === 'all') {
+    return true;
+  }
+  if (statusFilter === 'ready_to_prepare') {
+    return item.source === 'ready';
+  }
+  return item.source === 'batch' && item.batch.status === statusFilter;
+}
+
+function buildSearchHaystack(item: HistoryQueueItem, vendorLabel: string,zone:string) {
+  const payment = getPaymentLabel(item,zone);
+  return [
+    vendorLabel,
+    item.vendorId,
+    payment.primary,
+    payment.secondary,
+    getQueueStatus(item),
+    getNextAction(item),
+    getIssues(item).join(' '),
+    getWaitingReason(item),
+    getGrossAmount(item),
+    getNetPayable(item),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+}
+
+/** Complete read-only presentation queue; never executable payment authority. */
+export async function getPayoutHistoryPage(scope:import('./finance.types.js').FinanceHistoryScope,input:unknown):Promise<import('./finance.types.js').PaymentQueueHistory>{
+ const protocol=historyQuery('payouts',input,scope),q=protocol.query;
+ return prisma.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+ const [batches,dashboard,vendor]=await Promise.all([
+ tx.payoutBatch.findMany({where:{vendorId:scope.vendorId},
+    include: {
+      _count: {
+        select: {
+          lines: true,
+          correctionCreditLines: true,
+          correctionDeductionLines: true,
+          approvedDeductionLines: true,
+        },
+      },
+      vendorBalanceEvents: true,
+      payoutOffsetClaims: true,
+      correctionCreditLines: true,
+      correctionDeductionLines: true,
+      approvedDeductionLines: true,
+    },
+ }),getVendorFinanceDashboard(scope.vendorId,{limit:1},tx),tx.vendor.findUniqueOrThrow({where:{id:scope.vendorId},select:{name:true}})]);
+ const mapped=batches.map(mapPayoutBatch),summary=dashboard.payoutBatchSummary;
+ // Match existing real frontend transport formatting for Ready search/high-value predicates only.
+ const money=(v:string)=>Number(v).toLocaleString('en-US',{style:'currency',currency:'TRY',minimumFractionDigits:2,maximumFractionDigits:2});
+ const displayed={...dashboard,summary:{...dashboard.summary,grossSales:money(dashboard.summary.grossSales),payableBalance:money(dashboard.summary.payableBalance??'0')},payoutBatchSummary:summary?{...summary,eligibleNetAmount:money(summary.eligibleNetAmount),netEligibleAfterDebtOffset:money(summary.netEligibleAfterDebtOffset)}:summary};
+ const ready:HistoryQueueItem|null=summary&&((summary.eligibleCreditCount??0)>0||(summary.eligibleRowCount>0&&!summary.latestBatch))?{source:'ready',id:'ready:'+scope.vendorId,vendorId:scope.vendorId,dashboard:displayed}:null;
+ const items:HistoryQueueItem[]=[...(ready?[ready]:[]),...mapped.map(batch=>({source:'batch' as const,id:'batch:'+batch.id,vendorId:batch.vendorId,batch}))];
+ const advanced=items.filter(item=>matchesStatusFilter(item,q.status)&&(q.period==='all'||getPaymentPeriodKey(item)===q.period)&&(q.highValueOnly!=='true'||Math.abs(getAmountValue(getNetPayable(item)))>=100000)&&referenceMatch(q.q,[buildSearchHaystack(item,vendor.name,q.labelTimeZone)]));
+ const tabs=['all','ready_to_prepare','draft','review','approved','paid','cashless_completed','cancelled'],workflowCounts=Object.fromEntries(tabs.map(tab=>[tab,advanced.filter(item=>matchesWorkflow(item,tab)).length]));
+ const matching=advanced.filter(item=>matchesWorkflow(item,q.workflow)),readyMatch=matching.some(item=>item.source==='ready'),persisted=matching.flatMap(item=>item.source==='batch'?[item.batch]:[]);
+ const window=historyWindow(mapped,persisted,protocol,readyMatch?1:0);window.page.totalRecords=items.length;window.page.matchingCount=matching.length;
+ const [clock]=await tx.$queryRaw<Array<{at:Date}>>`SELECT transaction_timestamp() AS at`;
+ return {scope:{vendorId:scope.vendorId,audience:scope.audience},asOf:clock.at.toISOString(),page:window.page,items:window.rows,ready:readyMatch&&!protocol.requestCursor?dashboard:null,payoutTotalRecords:mapped.length,payoutMatchingCount:persisted.length,readinessMatches:readyMatch?1:0,workflowCounts,periodOptions:[...new Set(items.map(getPaymentPeriodKey))].sort().reverse()};
+ },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
 }

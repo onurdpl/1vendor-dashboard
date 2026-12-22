@@ -1,5 +1,9 @@
+import { freshSettlementMonetary, createEligibleTargetCapacity } from '../tests/support/settlement-monetary-evidence.js';
+import { evidence, outcome, fresh, holdBeforeCommit, traceApply, actualWait } from '../tests/support/financial-correction-lifecycle.js';
+import { AsyncResource } from 'node:async_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma, PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -19,6 +23,7 @@ describeWithPostgres('approved-settlement financial correction deduction with is
   let sourceShopifyOrderId: string;
   let sourceShopifyRefundId: string;
   let serviceCreatedOrigin = false;
+  let targetOrigin=false;
   let db: PrismaClient;
   let normalizeRefundEvidence: typeof import('../backend/src/modules/finance/refund-evidence-normalizer.service.js')['normalizeRefundEvidence'];
   let previewTerminalFinancialCorrection: typeof import('../backend/src/modules/finance/financial-correction-preview.service.js')['previewTerminalFinancialCorrection'];
@@ -98,7 +103,7 @@ describeWithPostgres('approved-settlement financial correction deduction with is
     expect(sale.settlementDelayDaysSnapshot).toBe(0);
     expect(evaluateSaleSettlementDelay(sale).eligible).toBe(true);
 
-    const draft = await createDraftApproval({ vendorId: ids.vendor });
+    const draft = targetOrigin ? await (await import('../backend/src/modules/finance/settlement-approval.service.js')).createSettlementMonetaryDraft({vendorId:ids.vendor}) : await createDraftApproval({ vendorId: ids.vendor });
     ids.origin = draft.id;
     expect(draft.status).toBe('draft');
     const expectedLedgerIds = [ids.sale, ids.refundLedger, ...(additionalRefundLedgerId ? [additionalRefundLedgerId] : [])];
@@ -150,7 +155,7 @@ describeWithPostgres('approved-settlement financial correction deduction with is
       await import('../backend/src/modules/finance/financial-correction-approved-settlement-credit.service.js'));
     ({ recordVerifiedDeliveredObservation } = await import('../backend/src/modules/shipping/allocation-delivered-observation.service.js'));
     ({ evaluateSaleSettlementDelay } = await import('../backend/src/modules/finance/settlement-delay-eligibility.service.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     const accepted = normalized('50.00');
     const incoming = normalized('150.00');
@@ -219,6 +224,7 @@ describeWithPostgres('approved-settlement financial correction deduction with is
   });
 
   afterEach(async () => {
+    if(targetOrigin){targetOrigin=false;await db.$disconnect();return;}
     if (!db) return;
     // The source-aligned observation is immutable and protects its allocation
     // and execution. Keep unique positive fixtures in the disposable test DB.
@@ -373,6 +379,7 @@ describeWithPostgres('approved-settlement financial correction deduction with is
     const applied = await applyDeduction(await inputFor(), db as never);
     expect(applied.grossDeductionMinor).toBe(10000);
     expect(applied.coverageAmountMinor).toBe(10000);
+    const history=await wp4History(ids.vendor,'CORRECTION_DEDUCTION',applied.deductionId);expect(history).toMatchObject({outstandingMinor:'0',amounts:{originalMinor:'10000',approvedCoverageMinor:'10000',targetFinalizedMinor:'0',availableMinor:'0'}});
     expect(applied.historicalApprovedSettlementId).toBe(ids.origin);
     expect(await db.financialCorrectionBaselineClaim.count({ where: { acceptedEvidenceSnapshotId: ids.snapshot } })).toBe(1);
     expect(await db.financialCorrectionDeduction.count({ where: { authorityId: applied.id } })).toBe(1);
@@ -411,6 +418,10 @@ describeWithPostgres('approved-settlement financial correction deduction with is
     expect(payout.netAmount).toBe('840.00');
     expect(payout.approvedDeductionLines).toHaveLength(1);
     await cancelPayoutBatch(payout.id);
+    const {getFinancePosition}=await import('../backend/src/modules/finance/finance-read-model.service.js');
+    const position=await getFinancePosition({audience:'VENDOR',vendorId:ids.vendor});
+    expect(position.sources.find(s=>s.reference.type==='CORRECTION_DEDUCTION')).toMatchObject({originalMinor:'10000',approvedCoverageMinor:'10000',targetFinalizedMinor:'0',availableMinor:'0',verification:'VERIFIED'});
+
   });
 
   it('keeps separately approved credit, deduction and vendor debt distinct in the same payout', async () => {
@@ -686,6 +697,7 @@ describeWithPostgres('approved-settlement financial correction deduction with is
     const transaction = prisma.$transaction.bind(prisma);
     const attemptedPayoutIds: string[] = [];
     const rolledBackCodes: string[] = [];
+    const independentApply = new AsyncResource('test-independent-correction');
     const spy = vi.spyOn(prisma, '$transaction').mockImplementation(async (callback, options) => {
       if (typeof callback !== 'function') throw new Error('Expected interactive payout transaction');
       try {
@@ -701,11 +713,11 @@ describeWithPostgres('approved-settlement financial correction deduction with is
         }, options);
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError) ||
-            error.code !== 'P2010' || error.meta?.code !== '40001') throw error;
-        rolledBackCodes.push(error.meta.code);
+            error.code !== 'P2010' || error.meta?.driverAdapterError?.cause?.originalCode !== '40001') throw error;
+        rolledBackCodes.push(error.meta.driverAdapterError.cause.originalCode);
         if (rolledBackCodes.length === 1) {
           // Commit Apply before the service starts its second transaction.
-          await applyDeduction(input, db as never);
+          await independentApply.runInAsyncScope(() => applyDeduction(input, db as never));
         }
         throw error;
       }
@@ -782,4 +794,73 @@ describeWithPostgres('approved-settlement financial correction deduction with is
     expect(payout?.correctionDeductionAmount).toBe(applied ? '100.00' : '0.00');
     await cancelPayoutBatch(payout!.id);
   });
+
+  it('01B2B5 approved-settlement-deduction held writer then waiting Apply preserves existing authority', async()=>{
+    await createServiceApprovedOrigin();
+    const input=await inputFor(); const {prisma}=await import('../backend/src/db/prisma.js');
+    const gate=holdBeforeCommit(prisma);const holder=preparePayoutBatch({vendorId:ids.vendor},ids.admin);let pending:PromiseSettledResult<any>[]=[];
+    try{await gate.ready;const applying=Promise.allSettled([applyDeduction(input,traceApply(db) as never)]);await actualWait(db,gate.pid());gate.release();const held=await holder;payoutIds.push(held.id);const result=await applying;pending=result;
+      await fresh('01B2B5 approved-settlement-deduction held-writer-result',ids.vendor);evidence('01B2B5 approved-settlement-deduction outcomes',{ids,held,apply:result.map(outcome)});
+      // The held Payout writer precedes the competing Apply. Existing Vendor
+      // version coordination rejects the stale Apply without inventing a
+      // deduction in the already selected payment authority.
+      expect(result[0].status).toBe('rejected');
+      if (result[0].status === 'rejected') expect(result[0].reason).toMatchObject({
+        code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'40001',kind:'TransactionWriteConflict'}}},
+      });
+      expect(held.payableBeforeDebtOffset).toBe('1000.00');
+      expect(held.correctionDeductionAmount).toBe('0.00');
+      expect(await db.financialCorrectionAuthority.count({where:{vendorId:ids.vendor}})).toBe(0);
+      expect(await db.financialCorrectionDeduction.count({where:{vendorId:ids.vendor}})).toBe(0);
+    }finally{gate.release();gate.restore();await Promise.allSettled([holder]);}
+  });
+  it('01B2B5 approved-settlement-deduction Apply committed first control',async()=>{
+    await createServiceApprovedOrigin(); const input=await inputFor();const applied=await applyDeduction(input,db as never);const result=await Promise.allSettled([preparePayoutBatch({vendorId:ids.vendor},ids.admin)]);const held=result[0].status==='fulfilled'?result[0].value:null;if(held)payoutIds.push(held.id);
+    await fresh('01B2B5 approved-settlement-deduction apply-first',ids.vendor);evidence('01B2B5 approved-settlement-deduction apply-first outcomes',{ids,applied,operation:result.map(outcome)});expect(held.payableBeforeDebtOffset).toBe('900.00');
+  });
+  it('01B2B5 approved-settlement-deduction writer committed first control',async()=>{
+    await createServiceApprovedOrigin(); const input=await inputFor();const held=await preparePayoutBatch({vendorId:ids.vendor},ids.admin);payoutIds.push(held.id);const result=await Promise.allSettled([applyDeduction(input,db as never)]);
+    await fresh('01B2B5 approved-settlement-deduction writer-first',ids.vendor);evidence('01B2B5 approved-settlement-deduction writer-first outcomes',{ids,held,apply:result.map(outcome)});expect(result[0].status).toBe('rejected');
+  });
+
+  it('01B3.2 approved-settlement-deduction existing writer fences stale Apply with exact rollback', async()=>{
+    await createServiceApprovedOrigin();
+    const input=await inputFor(); const {prisma}=await import('../backend/src/db/prisma.js');
+    const before=await db.vendor.findUniqueOrThrow({where:{id:ids.vendor}});
+    const gate=holdBeforeCommit(prisma);const holder=preparePayoutBatch({vendorId:ids.vendor},ids.admin);let applying:any;
+    try {
+      await gate.ready;applying=Promise.allSettled([applyDeduction(input,traceApply(db) as never)]);
+      await actualWait(db,gate.pid());gate.release();const held=await holder;payoutIds.push(held.id);
+      const result=await applying;const state=await fresh('01B3.2 approved-settlement-deduction fenced rollback',ids.vendor);
+      evidence('01B3.2 approved-settlement-deduction outcomes',{held,apply:result.map(outcome)});
+      expect(result[0].status).toBe('rejected');
+      expect(result[0].reason).toMatchObject({code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'40001'}}}});
+      expect(await db.financialCorrectionAuthority.count({where:{reviewId:ids.review}})).toBe(0);
+      expect(await db.financialCorrectionBaselineClaim.count({where:{acceptedEvidenceSnapshotId:ids.snapshot}})).toBe(0);
+      expect(held.payableBeforeDebtOffset).toBe('1000.00'); expect(held.correctionDeductionAmount).toBe('0.00');
+      expect(state.vendorBalanceEvent.filter((row:any)=>row.sourceId===ids.review)).toHaveLength(0);
+      expect(await db.vendor.findUniqueOrThrow({where:{id:ids.vendor}})).toEqual(before);
+    } finally {gate.release();gate.restore();await Promise.allSettled([holder]);if(applying)await applying;}
+  });
+
+  it('01B3.3 post-closure same-authority Deduction carries100 to subsequent50+60 without rewriting original1000',async()=>{
+    targetOrigin=true;await createServiceApprovedOrigin();const api=await import('../backend/src/modules/finance/settlement-approval.service.js');const before=await freshSettlementMonetary(ids.origin);const applied=await applyDeduction(await inputFor(),db as never);expect(applied.route).toBe('SETTLEMENT_CARRY_FORWARD_VENDOR_DEDUCTION_V1');expect(applied.coverageId).toBeNull();
+    expect(await db.financialCorrectionApprovedDeductionCoverage.count({where:{deductionId:applied.deductionId}})).toBe(0);
+    await createEligibleTargetCapacity(db,{id:runId+'-next50',vendorId:ids.vendor,orderId:ids.order,amountMinor:5000});const first=await api.createSettlementMonetaryDraft({vendorId:ids.vendor});expect(first.netPayableMinor).toBe(0);await approveSettlementApproval(first.id,ids.admin);const x=await freshSettlementMonetary(first.id);expect(x.applications.filter(a=>a.sourceType==='CORRECTION_DEDUCTION')).toMatchObject([{amountMinor:5000,status:'FINALIZED'}]);
+    await createEligibleTargetCapacity(db,{id:runId+'-next60',vendorId:ids.vendor,orderId:ids.order,amountMinor:6000});const second=await api.createSettlementMonetaryDraft({vendorId:ids.vendor});expect(second.netPayableMinor).toBe(1000);await approveSettlementApproval(second.id,ids.admin);const after=await freshSettlementMonetary(ids.origin);expect(after.header).toEqual(before.header);expect(after.applications.filter(a=>a.sourceType==='CORRECTION_DEDUCTION').reduce((n,a)=>n+a.amountMinor,0)).toBe(10000);
+    const history=await wp4History(ids.vendor,'CORRECTION_DEDUCTION',applied.deductionId);expect(history).toMatchObject({outstandingMinor:'0',amounts:{originalMinor:'10000',targetFinalizedMinor:'10000',availableMinor:'0'}});expect(history.history.filter(e=>e.recordType==='TARGET_APPLICATION'&&e.status==='FINALIZED').map(e=>e.amountMinor)).toEqual(['5000','5000']);await createEligibleTargetCapacity(db,{id:runId+'-next-after-consumed',vendorId:ids.vendor,orderId:ids.order,amountMinor:5000});const third=await api.createSettlementMonetaryDraft({vendorId:ids.vendor});expect(third.netPayableMinor).toBe(5000);
+  });
+
+  it('01B3.4 older historical residual precedes target-origin Correction without contract category priority',async()=>{
+    targetOrigin=true;await createServiceApprovedOrigin();const applied=await applyDeduction(await inputFor(),db as never);const before=await freshSettlementMonetary(ids.origin);const {addAcceptedRefundObligation}=await import('../tests/support/settlement-monetary-evidence.js');const old=await addAcceptedRefundObligation(db,{id:runId+'-history880',vendorId:ids.vendor,orderId:ids.order,netMinor:88000,kind:'adjustment',at:new Date('2026-01-01')});const api=await import('../backend/src/modules/finance/settlement-approval.service.js');await createEligibleTargetCapacity(db,{id:runId+'-mixed300',vendorId:ids.vendor,orderId:ids.order,amountMinor:30000});const d=await api.createSettlementMonetaryDraft({vendorId:ids.vendor});expect(d.netPayableMinor).toBe(0);await approveSettlementApproval(d.id,ids.admin);const x=await freshSettlementMonetary(d.id);expect(x.applications.filter(a=>a.settlementApprovalId===d.id)).toMatchObject([{refundAdjustmentId:old.sourceId,amountMinor:30000,status:'FINALIZED'}]);expect(x.applications.some(a=>a.correctionDeductionId===applied.deductionId)).toBe(false);expect((await freshSettlementMonetary(ids.origin)).header).toEqual(before.header);
+  });
+
 });
+
+async function wp4History(vendorId:string,type:'REFUND_ADJUSTMENT'|'VENDOR_DEBT'|'CORRECTION_CREDIT'|'CORRECTION_DEDUCTION',id:string){
+ const {getFinancialSourceHistory}=await import('../backend/src/modules/finance/finance-read-model.service.js');
+ const value=await getFinancialSourceHistory({audience:'VENDOR',vendorId},{type,id});
+ expect(value).not.toBeNull();
+ if(process.env.WP4_HISTORY_EVIDENCE){const {appendFileSync}=await import('node:fs');appendFileSync(process.env.WP4_HISTORY_EVIDENCE,JSON.stringify({type,id,value})+'\n');}
+ return value as import('../backend/src/modules/finance/finance.types.js').FinancialSourceHistoryDetail;
+}

@@ -1,5 +1,8 @@
 # Finance Automation Master Roadmap
 
+> Finance Workspace handoff: read [FINANCE_WORKSPACE_HANDOFF.md](FINANCE_WORKSPACE_HANDOFF.md) and the portable [obligation register](FINANCE_WORKSPACE_OBLIGATIONS.json) before the next chapter. Owner Option A preserves independent findings for their relevant chapters without correcting, waiving or permanently accepting them. Existing financial/automation decisions and dated evidence below remain unchanged.
+
+
 **Status:** Staged roadmap; FIN-AUTO-001 is **PRODUCTION ACTIVE — OBSERVATION PENDING** (2026-10-18), not CLOSED. Step 4A read-only assessment is closed. This document does not authorize other automatic financial transitions or rollout.
 **Evidence base:** [Financial Bugs & Automation Blockers](FINANCIAL_BUGS.md) (Audits A–G), [Shopify Discoveries](SHOPIFY_DISCOVERIES.md), and repository state at `f8bbd27f1a887cfce305648e01af27dc652fd19e`. FIN IDs are stable register references, not a numerical work queue. An audit finding, a preferred design, and a product approval are different things. UNKNOWN remains UNKNOWN.
 

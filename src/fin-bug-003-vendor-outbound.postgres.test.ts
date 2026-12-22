@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -23,7 +24,7 @@ describeWithPostgres('FIN-BUG-003 Phase 1 outbound selection on isolated Postgre
     ({ upsertVendorShippingConfig: save } = await import('../backend/src/modules/shipping/shipping-execution.service.js'));
     ({ updateVendorStatus: activate } = await import('../backend/src/modules/vendors/vendor-status.service.js'));
     ({ createVendorIntegrationClientToken: createToken } = await import('../backend/src/modules/vendor-integration/vendor-integration.tokens.js'));
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     vendorId = `outbound-${process.pid}-${Date.now()}`;
     otherVendorId = `${vendorId}-other`;

@@ -1,0 +1,37 @@
+[
+  {
+    "file": "pg16-75-reasons.json",
+    "sha256": "501c1304a02d4809565324632eea3153894cf69e8c07b3ac6d8542184b661612",
+    "publication": "FIN_HOTFIX_01B3_6_R04C_ORDER_INSPECTOR_FINANCIAL_REVIEW_CORRECTION"
+  },
+  {
+    "file": "pg16-original-reproduction.json",
+    "sha256": "6d0c227ec3cd35b1430d7f4e7d9d5acf769ceff5527467807cd3307b30f101ac",
+    "publication": "FIN_HOTFIX_01B3_6_R04C_ORDER_INSPECTOR_FINANCIAL_REVIEW_CORRECTION"
+  },
+  {
+    "file": "pg16-601-final-traversal.json",
+    "sha256": "4065b1a360d594bfc05754ad22ea8457546f5003baf1da8130ecf54f1be16724",
+    "publication": "FIN_HOTFIX_01B3_6_R04D_SETTLEMENT_PERIOD_PAGINATION_CORRECTION"
+  },
+  {
+    "file": "browser-order-fixture.json",
+    "sha256": "b7c094f4266208bca6f39f99577d1ba5e0317c8ca190e691c71fed38b3b58dd5",
+    "publication": "FIN_HOTFIX_01B3_6_R04F_FINANCE_HISTORY_AND_REFERENCE_DISCOVERY_CORRECTION"
+  },
+  {
+    "file": "browser-before-job-fixture.json",
+    "sha256": "cbfd46ef6b947dba83ac3a623ee147d3f5e7413e47db38c957fa7ab71fd23725",
+    "publication": "FIN_HOTFIX_01B3_6_R04G2_SCHEDULED_SETTLEMENT_JOB_HISTORY_IMPLEMENTATION"
+  },
+  {
+    "file": "browser-financial-detail-fixtures.json",
+    "sha256": "c93467de395b6905aee09cffe0b51ddfb5d5bbd0e7e28d3f9d2d56399f5b1bdd",
+    "publication": "FIN_HOTFIX_01B3_6_R04G2_SCHEDULED_SETTLEMENT_JOB_HISTORY_IMPLEMENTATION"
+  },
+  {
+    "file": "pg16-corrected-browser-fixtures.json",
+    "sha256": "1fd76c70c829eb851db577b6f6e4ab4dc2753e2988c9eb53f3fffeaae7006ff0",
+    "publication": "FIN_HOTFIX_01B3_6_R04H2_RECOVERY_COMPLETENESS_IMPLEMENTATION"
+  }
+]

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL?.trim();
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
@@ -44,7 +45,7 @@ describeWithPostgres('FIN-BUG-005 isolated scheduled preview with real PostgreSQ
       import('../backend/src/modules/finance/settlement-schedule.service.js'),
       import('../backend/src/modules/shipping/allocation-delivered-observation.service.js'),
     ]);
-    const db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
     const prefix = `finbug005-${process.pid}-${Date.now()}-${++sequence}`;
     fixtures.push({ db, prefix });

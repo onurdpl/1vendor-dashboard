@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import type { AppEnv } from '../backend/src/config/env.js';
 import type { ShopifySopyoFulfillmentPlanRead } from '../backend/src/modules/shopify/shopify-admin.types.js';
 import { recordVerifiedSopyoShipmentIntent } from '../backend/src/modules/vendor-integration/sopyo-shipment-intent.service.js';
@@ -22,7 +23,7 @@ describeWithPostgres('Sopyo Shopify execution planning on isolated PostgreSQL', 
         target.pathname.slice(1) !== 'sopyo_shopify_plan_validation') {
       throw new Error('Sopyo Shopify planning tests require isolated local sopyo_shopify_plan_validation.');
     }
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
   });
 

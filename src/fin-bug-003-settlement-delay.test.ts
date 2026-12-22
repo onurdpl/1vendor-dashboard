@@ -77,4 +77,12 @@ describe('FIN-BUG-003 provider-neutral SALE delivery clock', () => {
   it('does not apply SALE delivery delay to an independent REFUND ledger', () => {
     expect(evaluateSaleSettlementDelay({ entryType: 'refund', vendorAllocation: null }).eligible).toBe(true);
   });
+  it.each([7,35])('01B3.3 preserves configurable frozen%d-day maturity without21-day floor',days=>{
+    const source=allocation();const row={entryType:'sale',settlementDelayDaysSnapshot:days,vendorAllocation:source};
+    const eligibleAt=new Date(observedAt.getTime()+days*86400000);
+    expect(evaluateSaleSettlementDelay(row,new Date(eligibleAt.getTime()-1)).eligible).toBe(false);
+    expect(evaluateSaleSettlementDelay(row,eligibleAt)).toMatchObject({eligible:true,delayDays:days,eligibleAt});
+    expect(row.settlementDelayDaysSnapshot).toBe(days);
+  });
+
 });

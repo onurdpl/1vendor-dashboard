@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import type { AppEnv } from '../backend/src/config/env.js';
 import { recordVerifiedDeliveredObservation }
   from '../backend/src/modules/shipping/allocation-delivered-observation.service.js';
@@ -23,7 +24,7 @@ describeWithPostgres('Sopyo Shopify Delivered sync on isolated PostgreSQL', () =
         target.pathname.slice(1) !== 'sopyo_delivered_sync_validation') {
       throw new Error('Sopyo Delivered sync test requires isolated local sopyo_delivered_sync_validation.');
     }
-    db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     await db.$connect();
   });
 

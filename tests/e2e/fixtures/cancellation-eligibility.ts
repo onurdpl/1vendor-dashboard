@@ -1,9 +1,10 @@
 import { PrismaClient } from '../../../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../../../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 import { upsertSeedUser } from '../../../backend/prisma/seed-user-utils.js';
 import { writeFile } from 'node:fs/promises';
 const target=new URL(process.env.DATABASE_URL || 'file:invalid');
 if(process.env.BROWSER_SMOKE_ALLOW_LOCAL_DB!=='1'||!['localhost','127.0.0.1'].includes(target.hostname)||!/^\/vendor_dashboard_browser_smoke_\d+_\d+$/.test(target.pathname)||!/^[a-f0-9]{64}$/.test(process.env.FIN03_DB_PROOF||''))throw Error('Unverified 005C fixture target');
-const db=new PrismaClient();
+const db=new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 try {
  const [identity]=await db.$queryRawUnsafe<any[]>(`SELECT current_setting('server_version_num')::int/10000 AS major,(pg_control_system()).system_identifier::text AS cluster,current_user AS owner,pg_get_userbyid(datdba) AS "databaseOwner",shobj_description(oid,'pg_database') AS proof FROM pg_database WHERE datname=current_database()`);
  if(identity.major!==18||identity.cluster!==process.env.FIN03_CLUSTER_ID||identity.owner!==identity.databaseOwner||identity.proof!==`fin03-history:${process.env.FIN03_DB_PROOF}`)throw Error('005C identity mismatch');

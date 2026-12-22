@@ -1,3 +1,4 @@
+import {captureSaleQuantityEvidence,quantityMetadata,type SaleQuantityProducer} from './sale-quantity-evidence.service.js';
 import {
   FinanceEventType,
   OperationalSignalSeverity,
@@ -284,9 +285,15 @@ function mapShippingModeSnapshot(mode: string | null | undefined) {
   return ShippingDeductionMode.DISABLED;
 }
 
+/** Caller-owned transaction: order advisory ownership and sorted economic Vendor
+ * coordination before allocation/FK writes. Owners: order ingestion, canonical
+ * current-state repair, and bounded reconciliation repair. Revalidate mapping
+ * after coordination; this helper does not start a nested transaction or retry.
+ */
 export async function upsertSaleLedgerForAllocation(
   tx: FinanceLedgerTransaction,
   allocationId: string,
+  quantityProducer: SaleQuantityProducer = 'LOCAL_SALE_AUTHORITY',
 ) {
   const allocation = await tx.vendorAllocation.findUnique({
     where: {
@@ -294,7 +301,7 @@ export async function upsertSaleLedgerForAllocation(
     },
     include: {
       order: true,
-      lineItems: true,
+      lineItems: {include:{shopifyOrderLineItem:{select:{shopifyOrderId:true}}}},
       fulfillment: true,
       deliveredObservation: true,
     },
@@ -453,6 +460,7 @@ export async function upsertSaleLedgerForAllocation(
     [
       {
         ...baseEvent,
+        metadataJson:{...baseEvent.metadataJson,...quantityMetadata(captureSaleQuantityEvidence({financeLedgerEntryId:ledgerId,economicVendorId:allocation.assignedVendorId,localOrderId:allocation.order.id,sourceShopifyOrderId:allocation.order.sourceShopifyOrderId,vendorAllocationId:allocation.id,currency:baseEvent.currency,frozenGrossMinor:String(grossMinor)},quantityProducer,allocation.lineItems))},
         eventType: FinanceEventType.SALE_RECORDED,
         amountMinor: grossMinor,
         idempotencyKey: `${ledgerId}:SALE_RECORDED`,

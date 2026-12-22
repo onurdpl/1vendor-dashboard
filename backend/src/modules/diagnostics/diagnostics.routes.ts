@@ -5,6 +5,8 @@ import { createAuthService } from '../auth/auth.service.js';
 import { withDashboardRouteTiming } from '../../lib/dashboard-timing.js';
 import {
   getWebhookDiagnosticById,
+  getOrderDiagnosticHistory,
+  getProcessingReviewSignalHistory,
   getOrderAddressHistoryDiagnostic,
   getOrderAddressPersistenceDiagnostic,
   getOrderDistrictReadinessDiagnostic,
@@ -14,6 +16,7 @@ import {
   getInvoiceExecutionCleanupReadiness,
   getReturnVisibilityDiagnostic,
   getReconciliationDiagnostics,
+  getReconciliationHistory,
   listShopifyWebhookSubscriptionDiagnostics,
   listSyncDiagnostics,
   listWebhookDiagnostics,
@@ -67,7 +70,9 @@ export function registerDiagnosticsRoutes(app: FastifyInstance, env: AppEnv) {
         return reply.code(403).send({ message: 'Forbidden' });
       }
 
-      return listWebhookDiagnostics(resolvePagination(request.query));
+      const query = request.query as Record<string, unknown>;
+      const filters = Object.fromEntries(['search', 'topic', 'status', 'payload', 'eligibility'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key]]] : []));
+      return listWebhookDiagnostics({ ...resolvePagination(query), ...filters });
     },
   );
 
@@ -120,6 +125,30 @@ export function registerDiagnosticsRoutes(app: FastifyInstance, env: AppEnv) {
     },
   );
 
+  app.get<{ Querystring: { status?: string; signalId?: string } }>(
+    '/admin/diagnostics/processing-review/history',
+    { preHandler: [authMiddleware.authenticateRequest] },
+    async (request, reply) => {
+      if (request.authUser?.role !== 'admin') return reply.code(403).send({ message: 'Forbidden' });
+      const { status, signalId } = request.query;
+      if (status !== undefined && !['ALL', 'ACTIVE', 'ACKNOWLEDGED', 'RESOLVED', 'IGNORED'].includes(status)) {
+        return reply.code(400).send({ message: 'Unsupported recorded signal status.' });
+      }
+      if (signalId !== undefined && (typeof signalId !== 'string' || !signalId.trim())) {
+        return reply.code(400).send({ message: 'Exact signal ID must be nonempty.' });
+      }
+      return getProcessingReviewSignalHistory({ ...resolvePagination(request.query, { limit: 50 }),
+        status: status === 'ALL' ? undefined : status as 'ACTIVE' | 'ACKNOWLEDGED' | 'RESOLVED' | 'IGNORED' | undefined,
+        signalId: signalId?.trim(),
+      });
+    },
+  );
+
+  app.get('/admin/diagnostics/reconciliation/history', { preHandler: [authMiddleware.authenticateRequest] }, async (request, reply) => {
+    if (request.authUser?.role !== 'admin') return reply.code(403).send({ message: 'Forbidden' });
+    return getReconciliationHistory(resolvePagination(request.query, { limit: 50 }));
+  });
+
   app.get(
     '/admin/diagnostics/cleanup/invoice-execution-readiness',
     {
@@ -158,12 +187,24 @@ export function registerDiagnosticsRoutes(app: FastifyInstance, env: AppEnv) {
         return reply.code(403).send({ message: 'Forbidden' });
       }
 
-      const diagnostic = await getOrderWebhookEventsDiagnostic(request.params.orderNumber);
+      const diagnostic = await getOrderWebhookEventsDiagnostic(request.params.orderNumber, resolvePagination(request.query));
       if (!diagnostic) {
         return reply.code(404).send({ message: 'Order not found.' });
       }
 
       return diagnostic;
+    },
+  );
+
+  app.get<{ Params: { orderId: string; kind: string } }>(
+    '/admin/diagnostics/orders/:orderId/history/:kind',
+    { preHandler: [authMiddleware.authenticateRequest] },
+    async (request, reply) => {
+      if (request.authUser?.role !== 'admin') return reply.code(403).send({ message: 'Forbidden' });
+      const kind = request.params.kind;
+      if (kind !== 'finance-events' && kind !== 'signals' && kind !== 'repairs' && kind !== 'webhooks') return reply.code(400).send({ message: 'Unsupported diagnostic history.' });
+      const result = await getOrderDiagnosticHistory(request.params.orderId, kind, resolvePagination(request.query, { limit: 50 }));
+      return result ?? reply.code(404).send({ message: 'Order not found.' });
     },
   );
 

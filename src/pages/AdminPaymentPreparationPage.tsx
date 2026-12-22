@@ -1,5 +1,7 @@
+import {useFinanceHistory,FinanceHistoryNavigation} from '../features/finance/FinanceHistoryPagination';
+import {listPayoutHistory,getPaymentHistoryDetail} from '../features/finance/paymentPreparationApi';
 import { PayoutPreparationFailureHistory } from '../features/finance/PayoutPreparationFailureHistory';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   EmptyStatePanel,
   MetadataGroup,
@@ -26,6 +28,9 @@ import {
 } from '../features/finance/paymentPreparationApi';
 import { useQueryResource } from '../hooks/useQueryResource';
 import { useAppReadiness } from '../lib/appReadiness';
+import { getPageReadinessState } from '../lib/pageReadiness';
+import { onVendorChange, onSessionReset } from '../lib/auth';
+import { getCurrentVendorContext } from '../lib/auth/vendorContext';
 import { formatCurrency, formatDateTime, parseSafeDate } from '../services/real/formatting';
 
 type WorkflowTab = 'all' | 'ready_to_prepare' | 'draft' | 'review' | 'approved' | 'paid' | 'cashless_completed' | 'cancelled';
@@ -59,6 +64,7 @@ type PendingPaymentAction = {
   requestId: string | null;
   r1Payment: boolean;
   paymentLabel: string;
+  targetIdentity: string;
 };
 
 const HIGH_VALUE_AMOUNT = 100000;
@@ -578,12 +584,61 @@ function PaymentActionConfirmationModal({
 }
 
 export function AdminPaymentPreparationPage() {
-  const appReadiness = useAppReadiness();
-  const currentVendorId = appReadiness.currentVendor.vendorId;
-  const currentVendorName = appReadiness.currentVendor.vendorName;
+  const readiness = useAppReadiness();
+  const generationRef = useRef(0), sessionRef = useRef(0);
+  const [generation, setGeneration] = useState(0), [sessionGeneration, setSessionGeneration] = useState(0);
+  const [inspectionOpen, setInspectionOpen] = useState(false);
+  useEffect(() => {
+    const invalidate = () => { generationRef.current += 1; setGeneration(generationRef.current); };
+    const invalidateSession = () => { invalidate(); sessionRef.current += 1; setSessionGeneration(sessionRef.current); };
+    const vendor = onVendorChange(invalidate), session = onSessionReset(invalidateSession);
+    const storage = (event: StorageEvent) => {
+      if (event.key === null || ['vendor-dashboard.current-user', 'vendor-dashboard.session-token', 'vendor-dashboard.session-transition'].includes(event.key)) invalidateSession();
+      else if (event.key === 'vendor-dashboard.current-vendor-id') invalidate();
+    };
+    window.addEventListener('storage', storage);
+    return () => { vendor(); session(); window.removeEventListener('storage', storage); };
+  }, []);
+  const { currentVendor: vendor, currentUser: user } = readiness;
+  const ready = user?.role === 'admin' && getPageReadinessState(readiness, { requiresVendorContext: true, currentVendorId: vendor.vendorId }).ready &&
+    Boolean(vendor.vendorId) && getCurrentVendorContext().vendorId === vendor.vendorId;
+  const currentWorking = () => generationRef.current === generation && sessionRef.current === sessionGeneration && getCurrentVendorContext().vendorId === vendor.vendorId;
+  const currentInspection = () => sessionRef.current === sessionGeneration;
+  if (user?.role !== 'admin') return <p role="alert">Admin permission is required.</p>;
+  const workingKey = JSON.stringify([user.email, sessionGeneration, generation, vendor.vendorId]);
+  const inspectionKey = JSON.stringify([user.email, sessionGeneration, 'legacy-inspection']);
+  return <section className="op-page payment-preparation-page">
+    <div className="op-page-heading"><div><p className="eyebrow">ADMIN FINANCE</p><h1>Payment Preparation</h1>
+      <p className="page-description">Prepare approved vendor payments before payout execution.</p></div></div>
+    {ready ? <PaymentVendorWorkspace key={workingKey} ownerKey={workingKey} currentVendorId={vendor.vendorId}
+      currentVendorName={vendor.vendorName || vendor.vendorId} isCurrent={currentWorking}/>
+      : <section role="status" className="op-panel-section"><h2>Verified Vendor selection required</h2>
+        <p>Use the shared Vendor selector. Ordinary financial reads and payment actions require verified selection and session.</p></section>}
+    {readiness.sessionReady ? <details className="scheduled-advanced-details" onToggle={event => setInspectionOpen(event.currentTarget.open)}>
+      <summary>Existing preparation failure inspection (all Vendors)</summary>
+      <p>Existing paginated failure history, separate from selected-Vendor financial work. Global inspection is read-only; select the historical Vendor manually for existing resolution controls. This is not complete Finance exception coverage.</p>
+      {inspectionOpen ? <PayoutPreparationFailureHistory key={inspectionKey} isCurrent={currentInspection} inspection/> : null}
+    </details> : null}
+  </section>;
+}
+
+function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, isCurrent}: {
+  currentVendorId: string; currentVendorName: string; ownerKey: string; isCurrent: () => boolean;
+}) {
+  const active = useRef(true);
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const current = () => active.current && isCurrent();
+  function useWorkingResource<T>(key: Parameters<typeof useQueryResource>[0], fn: (context: {signal: AbortSignal}) => Promise<T>, options: Parameters<typeof useQueryResource<NoInfer<T>>>[2] = {}) {
+    return useQueryResource<T>([ownerKey, ...key], async context => {
+      if (!current()) throw new Error('Payment context changed.');
+      const data = await fn(context);
+      if (!current()) throw new Error('Payment context changed.');
+      return data;
+    }, {...options, placeholderData: () => undefined});
+  }
   const [workflowTab, setWorkflowTab] = useState<WorkflowTab>('all');
   const [search, setSearch] = useState('');
-  const [vendorFilter, setVendorFilter] = useState(currentVendorId);
+  const vendorFilter = currentVendorId;
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [periodFilter, setPeriodFilter] = useState('all');
   const [highValueOnly, setHighValueOnly] = useState(false);
@@ -605,106 +660,56 @@ export function AdminPaymentPreparationPage() {
   const [eftAmount, setEftAmount] = useState('');
   const normalizedVendorFilter = vendorFilter.trim();
 
-  const r1StatusQuery = useQueryResource(
+  const r1StatusQuery = useWorkingResource(
     ['admin', 'finance', 'r1-payout-status'],
     ({ signal }) => getR1PayoutStatus(signal),
     { routeName: 'Payment preparation', endpoint: '/admin/finance/r1-payout-status' },
   );
   const r1Enabled = r1StatusQuery.data?.enabled === true;
-  const obligationsQuery = useQueryResource(
+  const obligationsQuery = useWorkingResource(
     ['admin', 'finance', 'r1-obligations', normalizedVendorFilter],
-    ({ signal }) => getAdminPayoutOffsetObligations(normalizedVendorFilter, signal),
+    async ({ signal }) => { const data = await getAdminPayoutOffsetObligations(normalizedVendorFilter, signal); if (data.vendorId !== normalizedVendorFilter) throw new Error('Obligations do not match the selected Vendor.'); return data; },
     { enabled: r1Enabled && Boolean(normalizedVendorFilter), routeName: 'Payment preparation',
       endpoint: '/admin/finance/r1-payout-obligations', placeholderData: () => undefined },
   );
 
-  const batchesQuery = useQueryResource(
-    ['admin', 'finance', 'payment-preparation', 'batches', normalizedVendorFilter],
-    ({ signal }) => listPayoutBatches({ vendorId: normalizedVendorFilter || null, signal }),
-    {
-      routeName: 'Payment preparation',
-      endpoint: '/admin/payout-batches',
-      placeholderData: () => undefined,
-    },
-  );
-
-  const readinessQuery = useQueryResource(
-    ['admin', 'finance', 'payment-preparation', 'readiness', normalizedVendorFilter],
-    ({ signal }) => getPaymentPreparationReadiness({ vendorId: normalizedVendorFilter || null, signal }),
-    {
-      routeName: 'Payment preparation',
-      endpoint: '/finance',
-      placeholderData: () => undefined,
-    },
-  );
-
-  const batches = batchesQuery.data ?? [];
-  const readiness = readinessQuery.data ?? null;
-  const mismatchedBatch = Boolean(normalizedVendorFilter && batches.some((batch) => batch.vendorId !== normalizedVendorFilter));
-  const queueItems = useMemo(
-    () => mismatchedBatch ? [] : buildQueueItems(normalizedVendorFilter, readiness, batches),
-    [batches, mismatchedBatch, normalizedVendorFilter, readiness],
-  );
-
-  const periodOptions = useMemo(() => {
-    const keys = Array.from(new Set(queueItems.map(getPaymentPeriodKey)));
-    return keys.sort((left, right) => right.localeCompare(left));
-  }, [queueItems]);
-
-  const advancedFilteredItems = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase();
-    return queueItems.filter((item) => {
-      const vendorLabel = getSafeVendorLabel(item.vendorId, currentVendorId, currentVendorName);
-      if (!matchesStatusFilter(item, statusFilter)) {
-        return false;
-      }
-      if (periodFilter !== 'all' && getPaymentPeriodKey(item) !== periodFilter) {
-        return false;
-      }
-      if (highValueOnly && Math.abs(getAmountValue(getNetPayable(item))) < HIGH_VALUE_AMOUNT) {
-        return false;
-      }
-      if (normalizedSearch && !buildSearchHaystack(item, vendorLabel).includes(normalizedSearch)) {
-        return false;
-      }
-      return true;
-    });
-  }, [currentVendorId, currentVendorName, highValueOnly, periodFilter, queueItems, search, statusFilter]);
-
-  const workflowCounts = WORKFLOW_TABS.reduce<Record<WorkflowTab, number>>((counts, tab) => {
-    counts[tab.id] = advancedFilteredItems.filter((item) => matchesWorkflow(item, tab.id)).length;
-    return counts;
-  }, {
-    all: 0,
-    ready_to_prepare: 0,
-    draft: 0,
-    review: 0,
-    approved: 0,
-    paid: 0,
-    cashless_completed: 0,
-    cancelled: 0,
-  });
-
-  const visibleItems = advancedFilteredItems.filter((item) => matchesWorkflow(item, workflowTab));
-  const selectedItem = visibleItems.find((item) => item.id === selectedId) ?? visibleItems[0] ?? null;
+  const historyQuery=useMemo(()=>({q:search.trim().toLowerCase(),status:statusFilter,workflow:workflowTab,period:periodFilter,highValueOnly:String(highValueOnly),labelTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}),[search,statusFilter,workflowTab,periodFilter,highValueOnly]);
+  const history=useFinanceHistory('payouts','ADMIN',currentVendorId,ownerKey,historyQuery,async(query,signal)=>{if(!current())throw Error('Payment context changed.');const data=await listPayoutHistory({vendorId:currentVendorId,query,signal});if(!current())throw Error('Payment context changed.');return data;});
+  const batchesQuery={...history,data:history.data?.items??null};
+  const readinessQuery={...history,data:history.data?.ready??null};
+  const batches=batchesQuery.data??[],readiness=readinessQuery.data;
+  const mismatchedBatch=batches.some(b=>b.vendorId!==currentVendorId);
+  const queueItems=useMemo<PaymentQueueItem[]>(()=>[...(readiness?[{source:'ready' as const,id:'ready:'+currentVendorId,vendorId:currentVendorId,dashboard:readiness}]:[]),...batches.map(batch=>({source:'batch' as const,id:'batch:'+batch.id,vendorId:batch.vendorId,batch}))],[readiness,batches,currentVendorId]);
+  const periodOptions=history.data?.periodOptions??[];
+  const workflowCounts=history.data?.workflowCounts??Object.fromEntries(WORKFLOW_TABS.map(t=>[t.id,0]));
+  const visibleItems=queueItems;
+  const baseSelectedItem=visibleItems.find(i=>i.id===selectedId)??visibleItems[0]??null;
+  const exact=useWorkingResource(['admin','payment-history-detail',baseSelectedItem?.source==='batch'?baseSelectedItem.batch.id:'inactive',baseSelectedItem?.source==='batch'?baseSelectedItem.batch.updatedAt:'',baseSelectedItem?.source==='batch'?baseSelectedItem.batch.status:''],({signal})=>getPaymentHistoryDetail(currentVendorId,baseSelectedItem!.source==='batch'?baseSelectedItem!.batch.id:'',signal),{enabled:baseSelectedItem?.source==='batch',placeholderData:()=>undefined});
+  const selectedItem:PaymentQueueItem|null=baseSelectedItem?.source==='batch'&&exact.data?.id===baseSelectedItem.batch.id?{...baseSelectedItem,batch:exact.data}:baseSelectedItem;
+  useEffect(()=>{setSelectedId(null);setPendingAction(null);},[history.data?.page.requestCursor,historyQuery]);
+  const selectedTarget = selectedItem && !history.error && !exact.error && (selectedItem.source==='ready'||Boolean(exact.data)) && !exact.isFetching && !batchesQuery.isFetching && !readinessQuery.isFetching ? JSON.stringify(selectedItem) : '';
+  const selectedTargetRef = useRef(''); selectedTargetRef.current = selectedTarget;
   const selectedWaitingReason = selectedItem ? getWaitingReason(selectedItem) : null;
   const supportedActions = selectedItem ? getSupportedPaymentActions(selectedItem) : [];
-  const loading = batchesQuery.isLoading || readinessQuery.isLoading;
+  const loading = history.isFetching;
   const blockingError = batchesQuery.isError || readinessQuery.isError || mismatchedBatch;
   const errorDescription =
     (mismatchedBatch ? 'Payment records do not match the selected Vendor.' : null) ??
     batchesQuery.error ?? readinessQuery.error ?? 'Unable to load payment preparation data.';
 
+  useEffect(() => { if (pendingAction && pendingAction.targetIdentity !== selectedTarget) setPendingAction(null); }, [pendingAction, selectedTarget]);
+
   async function refetchQueue() {
+    if (!current()) return;
     await Promise.all([
-      batchesQuery.refetch(),
-      readinessQuery.refetch(),
+      history.refetch(),
+      ...(baseSelectedItem?.source==='batch'?[exact.refetch()]:[]),
       ...(r1Enabled && normalizedVendorFilter ? [obligationsQuery.refetch()] : []),
     ]);
   }
 
   function openAction(action: PaymentAction) {
-    if (!selectedItem || blockingError || loading || submittingRef.current || !supportedActions.includes(action)) return;
+    if (!current() || !selectedTarget || !selectedItem || selectedItem.vendorId !== currentVendorId || blockingError || loading || submittingRef.current || !supportedActions.includes(action)) return;
     setActionError(null);
     setActionSuccess(null);
     setPaymentReference('');
@@ -726,15 +731,16 @@ export function AdminPaymentPreparationPage() {
       requestId: action === 'prepare' ? crypto.randomUUID() : null,
       r1Payment: selectedItem.source === 'batch' && hasAmount(selectedItem.batch.r1OffsetAmount),
       paymentLabel: getPaymentLabel(selectedItem).primary,
+      targetIdentity: selectedTarget,
     });
   }
 
   async function handleConfirmAction() {
-    if (!pendingAction || submittingRef.current) {
+    if (!current() || !pendingAction || submittingRef.current) {
       return;
     }
     const target = pendingAction;
-    if (!selectedItem || blockingError || loading || target.vendorFilter !== normalizedVendorFilter ||
+    if (!selectedItem || selectedItem.vendorId !== currentVendorId || target.targetIdentity !== selectedTargetRef.current || blockingError || loading || target.vendorFilter !== normalizedVendorFilter ||
       target.itemId !== selectedItem.id || target.source !== selectedItem.source ||
       target.vendorId !== selectedItem.vendorId ||
       target.batchId !== (selectedItem.source === 'batch' ? selectedItem.batch.id : null) ||
@@ -744,6 +750,8 @@ export function AdminPaymentPreparationPage() {
       return;
     }
     const contextVersion = contextVersionRef.current;
+    const relevant = () => current() && contextVersionRef.current === contextVersion && selectedTargetRef.current === target.targetIdentity;
+    const verifyResult = (result: PayoutBatch) => { if (!result.id || result.vendorId !== target.vendorId || (target.batchId && result.id !== target.batchId)) throw new Error('Payment result does not match the confirmed identity. Refresh current financial information before trying again.'); };
     submittingRef.current = true;
     setActionSubmitting(true);
     setActionError(null);
@@ -751,64 +759,57 @@ export function AdminPaymentPreparationPage() {
     try {
       let successMessage: string;
       if (target.action === 'prepare' && target.requestId) {
-        await preparePayoutBatch(target.vendorId, target.requestId);
+        verifyResult(await preparePayoutBatch(target.vendorId, target.requestId));
         successMessage = 'Payment batch prepared.';
       } else if (target.action === 'mark_review' && target.batchId) {
-        await markPayoutBatchReview(target.batchId);
+        verifyResult(await markPayoutBatchReview(target.batchId));
         successMessage = 'Payment batch moved to review.';
       } else if (target.action === 'mark_paid' && target.batchId) {
         if (!eftDate || !eftTime || !/^(Z|[+-]\d{2}:\d{2})$/.test(eftUtcOffset.trim())) {
           throw new Error('Enter the bank EFT date, time and explicit UTC offset.');
         }
         const seconds = eftTime.length === 5 ? ':00' : '';
-        await markPayoutBatchPaid(target.batchId, {
+        verifyResult(await markPayoutBatchPaid(target.batchId, {
           eftDeclaredAt: `${eftDate}T${eftTime}${seconds}${eftUtcOffset.trim()}`,
           ...(target.r1Payment ? { eftAmountMinor: parseEnteredEftMinor(eftAmount) } : {}),
           paymentReference: paymentReference.trim() || undefined,
           internalNote: internalNote.trim() || undefined,
-        });
+        }));
         successMessage = 'Payment marked paid.';
       } else if (target.action === 'cancel' && target.batchId) {
-        await cancelPayoutBatch(target.batchId);
+        verifyResult(await cancelPayoutBatch(target.batchId));
         successMessage = 'Payment batch cancelled.';
       } else if (target.action === 'cancel_review' && target.batchId) {
         if (!actionReason.trim() || !confirmNoEft) throw new Error('Written reason and no-EFT confirmation are required.');
-        await cancelR1ReviewPayout(target.batchId, actionReason.trim());
+        verifyResult(await cancelR1ReviewPayout(target.batchId, actionReason.trim()));
         successMessage = 'R1 review cancelled; reservations released.';
       } else if (target.action === 'complete_cashless' && target.batchId) {
         if (!actionReason.trim() || !confirmNoEft || !confirmCashless) {
           throw new Error('Written reason, no-EFT and cashless confirmations are required.');
         }
-        await completeR1CashlessPayout(target.batchId, actionReason.trim());
+        verifyResult(await completeR1CashlessPayout(target.batchId, actionReason.trim()));
         successMessage = 'Cashless offset completed. No bank payment recorded.';
       } else {
         throw new Error('Payment target is unavailable. Select the item again.');
       }
-      if (contextVersionRef.current === contextVersion) {
+      if (relevant()) {
         setActionSuccess(successMessage);
         setPendingAction(null);
         await refetchQueue();
       }
     } catch (error) {
-      if (contextVersionRef.current === contextVersion) {
+      if (relevant()) {
         setActionError(error instanceof Error ? error.message : 'Payment preparation action failed.');
       }
     } finally {
       submittingRef.current = false;
-      setActionSubmitting(false);
+      if (current()) setActionSubmitting(false);
     }
   }
 
   return (
-    <section className="op-page payment-preparation-page">
-      <div className="op-page-heading">
-        <div>
-          <p className="eyebrow">ADMIN FINANCE</p>
-          <h1>Payment Preparation</h1>
-          <p className="page-description">Prepare approved vendor payments before payout execution.</p>
-        </div>
-      </div>
-
+    <section className="payment-preparation-workspace" aria-label="Selected Vendor payment working area">
+      <p>Selected Vendor: <strong>{currentVendorName}</strong> · {currentVendorId}</p>
       {actionSuccess ? <p className="action-feedback action-success" role="status">{actionSuccess}</p> : null}
       {actionError ? <p className="action-feedback action-error" role="alert">{actionError}</p> : null}
 
@@ -827,21 +828,11 @@ export function AdminPaymentPreparationPage() {
           ))}
         </div>
 
+        <FinanceHistoryNavigation history={history}/>
         <div className="op-toolbar settlement-review-filters payment-preparation-filters" aria-label="Payment preparation filters">
           <label className="op-search-input">
             <span>Search</span>
             <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Vendor, payment, issue" />
-          </label>
-          <label>
-            <span>Vendor</span>
-            <input value={vendorFilter} onChange={(event) => {
-              contextVersionRef.current += 1;
-              setVendorFilter(event.target.value);
-              setSelectedId(null);
-              setPendingAction(null);
-              setActionError(null);
-              setActionSuccess(null);
-            }} placeholder="Vendor id" />
           </label>
           <label>
             <span>Status</span>
@@ -1159,7 +1150,7 @@ export function AdminPaymentPreparationPage() {
           </div>
         ) : null}
       </section>
-      <PayoutPreparationFailureHistory key={JSON.stringify(normalizedVendorFilter || null)} vendorId={normalizedVendorFilter || undefined} />
+      <PayoutPreparationFailureHistory key={ownerKey} vendorId={normalizedVendorFilter} isCurrent={current} />
 
       {pendingAction ? (
         <PaymentActionConfirmationModal

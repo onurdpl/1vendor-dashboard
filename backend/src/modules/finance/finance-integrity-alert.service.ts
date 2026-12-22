@@ -1,3 +1,4 @@
+import { coordinateAllocationFinancialVendors } from './financial-vendor-coordination.service.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 
@@ -26,6 +27,38 @@ type FinanceIntegrityAlertDbClient = Pick<Prisma.TransactionClient, 'financeInte
 type FinanceIntegrityAlertRootDbClient = FinanceIntegrityAlertDbClient & {
   $transaction?: <T>(callback: (tx: FinanceIntegrityAlertDbClient) => Promise<T>) => Promise<T>;
 };
+
+/** Supplied clients are caller-owned transactions. Only the default application
+ * root opens a transaction; method presence is not a root/transaction discriminator
+ * in the installed runtime. Never start a nested owner for a supplied client. */
+export type IntegrityWriteDb = Pick<Prisma.TransactionClient,
+  'financeIntegrityAlert'|'financeLedgerEntry'|'vendorAllocation'|'allocationEconomicTransfer'|'$queryRaw'|'$executeRaw'> & {
+  $transaction?: <T>(callback:(tx:Prisma.TransactionClient)=>Promise<T>)=>Promise<T>;
+};
+type IntegrityScope = {vendorAllocationId?:string|null;allocationEconomicTransferId?:string|null;affectedLedgerIds?:unknown};
+const scopeKey = (row: IntegrityScope|null) => JSON.stringify(row && [row.vendorAllocationId,row.allocationEconomicTransferId,row.affectedLedgerIds]);
+/** Caller-owned publication, no network and no independent nested owner. */
+export async function coordinateIntegrityAuthority(tx:IntegrityWriteDb,scopes:IntegrityScope[]) {
+  const allocations=new Set<string>();const vendors=new Set<string>();
+  for(const scope of scopes) {
+    if(scope.vendorAllocationId)allocations.add(scope.vendorAllocationId);
+    if(scope.allocationEconomicTransferId) {
+      const transfer=await tx.allocationEconomicTransfer.findUnique({where:{id:scope.allocationEconomicTransferId}});
+      if(transfer){allocations.add(transfer.vendorAllocationId);vendors.add(transfer.fromVendorId);vendors.add(transfer.toVendorId);}
+    }
+    const ids=Array.isArray(scope.affectedLedgerIds)?scope.affectedLedgerIds.filter((id):id is string=>typeof id==='string'):[];
+    if(ids.length)for(const ledger of await tx.financeLedgerEntry.findMany({where:{id:{in:ids}},select:{vendorId:true,vendorAllocationId:true}})) {
+      vendors.add(ledger.vendorId);if(ledger.vendorAllocationId)allocations.add(ledger.vendorAllocationId);
+    }
+  }
+  // Missing-SALE alerts must also meet the future SALE publisher's boundary.
+  // These provisional allocation owners supplement, never replace, persisted
+  // historical SALE economic owners; revalidate after the sorted acquisition.
+  const readOwners=()=>tx.vendorAllocation.findMany({where:{id:{in:[...allocations]}},select:{id:true,originalVendorId:true,assignedVendorId:true},orderBy:{id:'asc'}});
+  const before=await readOwners();for(const row of before){vendors.add(row.originalVendorId);vendors.add(row.assignedVendorId);}
+  await coordinateAllocationFinancialVendors(tx,[...allocations],[...vendors]);
+  if(JSON.stringify(before)!==JSON.stringify(await readOwners()))throw new FinanceIntegrityAlertLifecycleError('Integrity economic ownership changed.');
+}
 
 const MAX_ACKNOWLEDGMENT_NOTE_LENGTH = 500;
 
@@ -158,10 +191,14 @@ function buildAlertData(input: CreateOrUpdateFinanceIntegrityAlertInput) {
   };
 }
 
-export async function createOrUpdateAlert(
+async function createOrUpdateAlertInTransaction(
   input: CreateOrUpdateFinanceIntegrityAlertInput,
-  db: FinanceIntegrityAlertDbClient = prisma,
-) {
+  db: IntegrityWriteDb = prisma,
+): Promise<import('@prisma/client').FinanceIntegrityAlert> {
+  const before=await db.financeIntegrityAlert.findUnique({where:{dedupeKey:input.dedupeKey}});
+  await coordinateIntegrityAuthority(db,[input,...(before?[before]:[])]);
+  const current=await db.financeIntegrityAlert.findUnique({where:{dedupeKey:input.dedupeKey}});
+  if(scopeKey(before)!==scopeKey(current))throw new FinanceIntegrityAlertLifecycleError('Integrity alert scope changed before publication.');
   const data = buildAlertData(input);
   return db.financeIntegrityAlert.upsert({
     where: {
@@ -176,14 +213,18 @@ export async function createOrUpdateAlert(
   });
 }
 
-export async function resolveAlert(
+async function resolveAlertInTransaction(
   input: ResolveFinanceIntegrityAlertInput,
-  db: FinanceIntegrityAlertDbClient = prisma,
-) {
+  db: IntegrityWriteDb = prisma,
+): Promise<import('@prisma/client').FinanceIntegrityAlert> {
   if (!input.id && !input.dedupeKey) {
     throw new Error('Finance integrity alert id or dedupeKey is required.');
   }
 
+  const before=await db.financeIntegrityAlert.findUnique({where:input.id?{id:input.id}:{dedupeKey:input.dedupeKey!}});
+  if(before)await coordinateIntegrityAuthority(db,[before]);
+  const current=await db.financeIntegrityAlert.findUnique({where:input.id?{id:input.id}:{dedupeKey:input.dedupeKey!}});
+  if(scopeKey(before)!==scopeKey(current))throw new FinanceIntegrityAlertLifecycleError('Integrity alert scope changed before resolution.');
   return db.financeIntegrityAlert.update({
     where: input.id
       ? { id: input.id }
@@ -363,4 +404,12 @@ export function financeIntegrityAlertDedupeKey(input: {
   }
 
   return `finance-integrity:${input.category}:allocation:${input.vendorAllocationId ?? 'unknown'}`;
+}
+
+export async function createOrUpdateAlert(input: CreateOrUpdateFinanceIntegrityAlertInput, db: IntegrityWriteDb = prisma): Promise<import('@prisma/client').FinanceIntegrityAlert> {
+  return db === prisma ? prisma.$transaction(tx=>createOrUpdateAlertInTransaction(input,tx)) : createOrUpdateAlertInTransaction(input,db);
+}
+
+export async function resolveAlert(input: ResolveFinanceIntegrityAlertInput, db: IntegrityWriteDb = prisma): Promise<import('@prisma/client').FinanceIntegrityAlert> {
+  return db === prisma ? prisma.$transaction(tx=>resolveAlertInTransaction(input,tx)) : resolveAlertInTransaction(input,db);
 }

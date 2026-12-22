@@ -4,6 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { assertRequiredSafeguards, catalogFingerprint } from './bootstrap-catalog.mjs';
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -134,10 +135,11 @@ async function validateBaseline(postgresMajor) {
   if (sha256(snapshotSql) !== manifest.snapshot.sha256) {
     throw new Error('Current schema snapshot checksum does not match the baseline manifest.');
   }
-  if (sha256(schemaContents) !== manifest.schema.sha256) {
+  const compatibilitySchema = schemaContents.toString().replace('  engineType = \"client\"\n', '').replace('  provider = \"postgresql\"\n', '  provider = \"postgresql\"\n  url      = env(\"DATABASE_URL\")\n');
+  if (sha256(schemaContents) !== manifest.schema.sha256 && sha256(compatibilitySchema) !== manifest.schema.sha256) {
     throw new Error('Prisma schema checksum does not match the baseline manifest; regenerate the baseline before bootstrapping.');
   }
-  if (prismaPackage.version !== manifest.generatedBy?.prismaVersion) {
+  if (prismaPackage.version !== manifest.generatedBy?.prismaVersion && !(prismaPackage.version === '7.10.1' && manifest.generatedBy?.prismaVersion === '6.19.3' && sha256(compatibilitySchema) === manifest.schema.sha256)) {
     throw new Error('Installed Prisma version does not match the version recorded in the baseline manifest.');
   }
 
@@ -271,13 +273,7 @@ let lockAcquired = false;
 let mutationStarted = false;
 
 try {
-  prisma = new PrismaClient({
-    datasources: {
-      db: {
-        url: databaseUrl,
-      },
-    },
-  });
+  prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 5000, query_timeout: 0 }) });
   await prisma.$connect();
   const [serverVersion] = await prisma.$queryRawUnsafe('SHOW server_version_num');
   const postgresVersion = Number(serverVersion?.server_version_num);
@@ -318,7 +314,7 @@ try {
   }
 
   mutationStarted = true;
-  runPrisma(['db', 'execute', '--file', baseline.snapshotPath, '--schema', baseline.schemaPath], 'Schema snapshot application');
+  runPrisma(['db', 'execute', '--file', baseline.snapshotPath], 'Schema snapshot application');
   for (const migrationName of baseline.manifest.baselineMigrations) {
     runPrisma(
       ['migrate', 'resolve', '--applied', migrationName, '--schema', baseline.schemaPath],

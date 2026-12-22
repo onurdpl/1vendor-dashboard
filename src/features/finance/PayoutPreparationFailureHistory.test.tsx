@@ -133,3 +133,19 @@ describe('independent preparation failure history', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
+
+describe('Correction04 failure inspection and selected resolution authority',()=>{
+  it('preserves global details and pagination read-only without a new remediation exception',async()=>{
+    list.mockResolvedValueOnce({items:[row('first')],nextCursor:'global-next'}).mockResolvedValueOnce({items:[row('second','b')],nextCursor:null});detail.mockResolvedValue(row('first'));
+    render(<PayoutPreparationFailureHistory inspection/>);fireEvent.click(await screen.findByRole('button',{name:'Details for first'}));await screen.findByText(/Select this historical Vendor manually/);expect(screen.queryByRole('button',{name:'Mark Resolved'})).not.toBeInTheDocument();fireEvent.click(screen.getByRole('button',{name:'Load more failures'}));await screen.findByRole('button',{name:'Details for second'});expect(list.mock.calls[1][0]).toMatchObject({vendorId:undefined,cursor:'global-next'});expect(resolve).not.toHaveBeenCalled();
+  });
+  it('rejects a foreign global exact detail rather than attributing it to the selected list record',async()=>{
+    list.mockResolvedValue({items:[row('first')],nextCursor:null});detail.mockResolvedValue(row('first','foreign'));render(<PayoutPreparationFailureHistory inspection/>);fireEvent.click(await screen.findByRole('button',{name:'Details for first'}));await screen.findByRole('alert');expect(screen.queryByLabelText('Preparation failure details')).not.toBeInTheDocument();
+  });
+  it('rejects a stale session confirmation before React commits and prevents duplicate submission',async()=>{
+    let current=true;list.mockResolvedValue({items:[row('first')],nextCursor:null});detail.mockResolvedValue(row('first'));render(<PayoutPreparationFailureHistory vendorId="a" isCurrent={()=>current}/>);fireEvent.click(await screen.findByRole('button',{name:'Details for first'}));fireEvent.click(await screen.findByRole('button',{name:'Mark Resolved'}));fireEvent.change(screen.getByLabelText('Resolution reason'),{target:{value:'Investigated'}});current=false;fireEvent.click(screen.getByRole('button',{name:'Confirm resolution'}));expect(resolve).not.toHaveBeenCalled();
+  });
+  it('deduplicates an already submitted exact resolution and suppresses invalidated result',async()=>{
+    let current=true,done!:(d:PayoutPreparationFailureDetail)=>void;list.mockResolvedValue({items:[row('first')],nextCursor:null});detail.mockResolvedValue(row('first'));resolve.mockImplementation(()=>new Promise(r=>done=r));render(<PayoutPreparationFailureHistory vendorId="a" isCurrent={()=>current}/>);fireEvent.click(await screen.findByRole('button',{name:'Details for first'}));fireEvent.click(await screen.findByRole('button',{name:'Mark Resolved'}));fireEvent.change(screen.getByLabelText('Resolution reason'),{target:{value:'Investigated'}});const b=screen.getByRole('button',{name:'Confirm resolution'});fireEvent.click(b);fireEvent.click(b);expect(resolve).toHaveBeenCalledTimes(1);current=false;await act(async()=>done({...row('first'),status:'RESOLVED'}));expect(screen.queryByText('Resolving Admin: committed-admin')).not.toBeInTheDocument();
+  });
+});

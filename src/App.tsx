@@ -66,6 +66,7 @@ const ReturnsPage = lazy(() => import('./pages/ReturnsPage').then((module) => ({
 const ReturnDetailPage = lazy(() =>
   import('./pages/ReturnDetailPage').then((module) => ({ default: module.ReturnDetailPage })),
 );
+const AdminFinanceOverviewPage = lazy(() => import('./pages/AdminFinanceOverviewPage').then(module => ({default:module.AdminFinanceOverviewPage})));
 const FinancePage = lazy(() => import('./pages/FinancePage').then((module) => ({ default: module.FinancePage })));
 const AutomationPage = lazy(() =>
   import('./pages/AutomationPage').then((module) => ({ default: module.AutomationPage })),
@@ -291,6 +292,7 @@ export default function App() {
               </RequirePermission>
             }
           />
+          <Route path="/admin/finance" element={<RequirePermission permission="orders:write">{resilientRoute('Finance Overview', <AdminFinanceOverviewPage />)}</RequirePermission>} />
           <Route
             path="/admin/finance/settlement-approvals"
             element={

@@ -1,3 +1,4 @@
+import {coordinateIntegrityAuthority,type IntegrityWriteDb} from './finance-integrity-alert.service.js';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import { isLedgerVoided } from './active-ledger-policy.service.js';
@@ -10,10 +11,7 @@ import {
   type FinanceIntegrityAlertSeverity,
 } from './finance-integrity-alert.service.js';
 
-type FinanceIntegrityScannerDbClient = Pick<
-  Prisma.TransactionClient,
-  'vendorAllocation' | 'allocationEconomicTransfer' | 'financeIntegrityAlert'
->;
+type FinanceIntegrityScannerDbClient = IntegrityWriteDb & Pick<Prisma.TransactionClient,'vendorAllocation'>;
 
 type SaleLedgerSnapshot = {
   id: string;
@@ -449,7 +447,7 @@ export async function detectNoActiveSaleLedger(input: {
   vendorAllocationId: string;
   db?: FinanceIntegrityScannerDbClient;
 }) {
-  const db = input.db ?? prisma;
+  const db: FinanceIntegrityScannerDbClient = input.db ?? prisma;
   const allocation = await loadAllocationSnapshot(input.vendorAllocationId, db);
   if (!allocation) {
     return null;
@@ -470,7 +468,7 @@ export async function detectMultipleActiveSaleLedgers(input: {
   vendorAllocationId: string;
   db?: FinanceIntegrityScannerDbClient;
 }) {
-  const db = input.db ?? prisma;
+  const db: FinanceIntegrityScannerDbClient = input.db ?? prisma;
   const allocation = await loadAllocationSnapshot(input.vendorAllocationId, db);
   if (!allocation) {
     return null;
@@ -491,7 +489,7 @@ export async function detectVoidedLedgerWithoutSuccessor(input: {
   vendorAllocationId: string;
   db?: FinanceIntegrityScannerDbClient;
 }) {
-  const db = input.db ?? prisma;
+  const db: FinanceIntegrityScannerDbClient = input.db ?? prisma;
   const allocation = await loadAllocationSnapshot(input.vendorAllocationId, db);
   if (!allocation) {
     return [];
@@ -508,7 +506,7 @@ export async function detectTransferFailureStates(input: {
   allocationEconomicTransferId?: string | null;
   db?: FinanceIntegrityScannerDbClient;
 }) {
-  const db = input.db ?? prisma;
+  const db: FinanceIntegrityScannerDbClient = input.db ?? prisma;
   const allocation = await loadAllocationSnapshot(input.vendorAllocationId, db);
   if (!allocation) {
     return [];
@@ -522,13 +520,13 @@ export async function detectTransferFailureStates(input: {
   ));
 }
 
-export async function runFinanceIntegrityScannerDiagnostics(input: {
+async function runFinanceIntegrityScannerDiagnosticsInTransaction(input: {
   vendorAllocationId?: string | null;
   allocationEconomicTransferId?: string | null;
   dryRun?: boolean;
   db?: FinanceIntegrityScannerDbClient;
 }): Promise<FinanceIntegrityScannerResult> {
-  const db = input.db ?? prisma;
+  const db: FinanceIntegrityScannerDbClient = input.db ?? prisma;
   const requestedVendorAllocationId = input.vendorAllocationId?.trim() || null;
   const allocationEconomicTransferId = input.allocationEconomicTransferId?.trim() || null;
   const dryRun = input.dryRun ?? true;
@@ -552,6 +550,7 @@ export async function runFinanceIntegrityScannerDiagnostics(input: {
     );
   }
 
+  if(!dryRun)await coordinateIntegrityAuthority(db,[{vendorAllocationId:resolvedVendorAllocationId,allocationEconomicTransferId}]);
   const allocation = await loadAllocationSnapshot(resolvedVendorAllocationId, db);
   if (!allocation) {
     throw new FinanceIntegrityScannerValidationError(
@@ -588,7 +587,7 @@ export async function rescanFinanceIntegrityAlert(input: {
   dryRun?: boolean;
   db?: FinanceIntegrityScannerDbClient;
 }): Promise<FinanceIntegrityAlertRescanResult> {
-  const db = input.db ?? prisma;
+  const db: FinanceIntegrityScannerDbClient = input.db ?? prisma;
   const dryRun = true;
   const alert = await db.financeIntegrityAlert.findUnique({
     where: {
@@ -626,10 +625,10 @@ export async function rescanFinanceIntegrityAlert(input: {
   };
 }
 
-export async function resolveFinanceIntegrityAlertWithScannerValidation(
+async function resolveFinanceIntegrityAlertInTransaction(
   input: ResolveFinanceIntegrityAlertWithScannerValidationInput,
 ): Promise<FinanceIntegrityAlertActionResult> {
-  const db = input.db ?? prisma;
+  const db: FinanceIntegrityScannerDbClient = input.db ?? prisma;
   const note = readResolutionNote(input.note);
   const alert = await db.financeIntegrityAlert.findUnique({
     where: {
@@ -671,6 +670,9 @@ export async function resolveFinanceIntegrityAlertWithScannerValidation(
     throw new FinanceIntegrityAlertLifecycleError('Finance integrity alert has no allocation or transfer scope to validate.', 400);
   }
 
+  await coordinateIntegrityAuthority(db,[alert]);
+  const current=await db.financeIntegrityAlert.findUnique({where:{id:alert.id}});
+  if(!current || current.updatedAt.getTime()!==alert.updatedAt.getTime())throw new FinanceIntegrityAlertLifecycleError('Integrity alert changed before validation.');
   const validation = await runFinanceIntegrityScannerDiagnostics({
     vendorAllocationId: alert.vendorAllocationId,
     allocationEconomicTransferId: alert.allocationEconomicTransferId,
@@ -707,3 +709,13 @@ export const __financeIntegrityScannerTesting = {
   IN_PROGRESS_TRANSFER_STATUSES,
   FAILED_TRANSFER_STATUSES,
 };
+
+export async function runFinanceIntegrityScannerDiagnostics(input: {vendorAllocationId?:string|null;allocationEconomicTransferId?:string|null;dryRun?:boolean;db?:FinanceIntegrityScannerDbClient}):Promise<FinanceIntegrityScannerResult>{
+  return input.dryRun===false && (!input.db || input.db===prisma)
+    ? prisma.$transaction(tx=>runFinanceIntegrityScannerDiagnosticsInTransaction({...input,db:tx}))
+    : runFinanceIntegrityScannerDiagnosticsInTransaction(input);
+}
+
+export async function resolveFinanceIntegrityAlertWithScannerValidation(input:ResolveFinanceIntegrityAlertWithScannerValidationInput):Promise<FinanceIntegrityAlertActionResult>{
+  return !input.db || input.db===prisma ? prisma.$transaction(tx=>resolveFinanceIntegrityAlertInTransaction({...input,db:tx})) : resolveFinanceIntegrityAlertInTransaction(input);
+}

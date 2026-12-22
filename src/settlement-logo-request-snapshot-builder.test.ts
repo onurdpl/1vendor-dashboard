@@ -417,4 +417,10 @@ describe('immutable settlement Logo request snapshot builder', () => {
       ]),
     );
   });
+  it('WP3B quantity namespace is compatible with execution guard and new invoice snapshot while leaving immutable inputs untouched',async()=>{
+    const approval=buildApproval();const quantity={version:1,producer:'ORDER_INGESTION',items:[{allocationItemId:'a',localOrderItemId:'o',quantity:2}]};
+    approval.lines[0].sourceSnapshotJson={...approval.lines[0].sourceSnapshotJson,saleQuantityEvidenceV1:quantity};const before=JSON.stringify(approval);prismaMock.settlementApproval.findUnique.mockResolvedValue(approval);
+    const result=await buildSettlementLogoCommissionInvoiceRequestSnapshot('approval-1','2026-06-15');expect(result.status).toBe('READY');expect(result.requestSnapshotJson).toMatchObject({settlementLineSnapshotSummary:{lines:[{sourceSnapshotJson:{saleQuantityEvidenceV1:quantity}}]}});expect(JSON.stringify(approval)).toBe(before);expect(prismaMock.settlementCommissionInvoice.create).not.toHaveBeenCalled();
+  });
+
 });

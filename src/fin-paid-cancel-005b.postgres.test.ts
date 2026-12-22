@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { PrismaClient } from '../backend/node_modules/@prisma/client/index.js';
+import { PrismaPg } from '../backend/node_modules/@prisma/adapter-pg/dist/index.mjs';
 
 const url = process.env.TEST_DATABASE_URL?.trim();
 const databaseName = 'fin_paid_cancel_005b_validation';
@@ -57,8 +58,8 @@ suite('FIN-PAID-CANCEL-005B isolated PostgreSQL cancellation authority', () => {
     }
     const maintenanceUrl = new URL(url!);
     maintenanceUrl.pathname = '/postgres';
-    maintenance = new PrismaClient({ datasources: { db: { url: maintenanceUrl.toString() } } });
-    db = new PrismaClient({ datasources: { db: { url } } });
+    maintenance = new PrismaClient({ adapter: new PrismaPg({ connectionString: maintenanceUrl.toString() }) });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     await maintenance.$connect();
     await db.$connect();
     const identitySql = `SELECT current_database() AS database, current_user AS username,

@@ -1,8 +1,25 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { Prisma } from '../backend/node_modules/@prisma/client/index.js';
 
-const allocationSplitEventModel = Prisma.dmmf.datamodel.models.find((model) => model.name === 'AllocationSplitEvent');
-const vendorAllocationModel = Prisma.dmmf.datamodel.models.find((model) => model.name === 'VendorAllocation');
+// Prisma7's runtime DMMF is intentionally reduced; verify model declarations
+// from the unchanged schema, whose SQL catalog is also checked independently.
+const schema = readFileSync(resolve('backend/prisma/schema.prisma'), 'utf8');
+function schemaModel(name: string) {
+  const body = schema.match(new RegExp(`model ${name} \\{([\\s\\S]*?)^\\}`, 'm'))?.[1];
+  if (!body) return undefined;
+  return { name, fields: body.split('\n').flatMap((line) => {
+    const match = line.match(/^\s*(\w+)\s+(\w+)(\[\]|\?)?\s*(.*)$/);
+    if (!match) return [];
+    const [, fieldName, type, suffix, attributes] = match;
+    return [{ name: fieldName, type, kind: ['String','Int','Boolean','DateTime','Json','Decimal','Float','BigInt','Bytes'].includes(type) ? 'scalar' : 'object',
+      isId: /@id\b/.test(attributes), isRequired: suffix !== '?', isList: suffix === '[]',
+      relationName: attributes.match(/@relation\("([^"\n]+)"/)?.[1] }];
+  }) };
+}
+const allocationSplitEventModel = schemaModel('AllocationSplitEvent');
+const vendorAllocationModel = schemaModel('VendorAllocation');
 
 function field(model: NonNullable<typeof allocationSplitEventModel>, name: string) {
   const found = model.fields.find((candidate) => candidate.name === name);
@@ -14,6 +31,7 @@ function field(model: NonNullable<typeof allocationSplitEventModel>, name: strin
 
 describe('allocation split lineage schema', () => {
   it('defines an authoritative allocation split event model with audit fields', () => {
+    expect(Prisma.dmmf.datamodel.models.some((model) => model.name === 'AllocationSplitEvent')).toBe(true);
     expect(allocationSplitEventModel).toBeDefined();
     if (!allocationSplitEventModel) {
       throw new Error('AllocationSplitEvent model was not generated.');

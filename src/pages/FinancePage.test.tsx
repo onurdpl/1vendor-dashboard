@@ -1,3 +1,7 @@
+import {matchesFinanceLegacyReferences} from '../lib/financePresentation';
+import {registryRequest} from '../lib/api/contracts';
+import {positionFixture} from '../../tests/support/finance-position-ui-fixtures';
+import type {FinancePositionScope} from '../lib/api/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -10,8 +14,10 @@ import { setCurrentUser, setCurrentVendorId, setToken } from '../lib/auth';
 import { verifyAdminVendorSelection } from '../lib/auth/vendorContext';
 import { formatCurrency } from '../services/real/formatting';
 
+const getFinancePositionMock = vi.fn<(scope:FinancePositionScope)=>Promise<ReturnType<typeof positionFixture>>>();
 const getFinanceDashboardMock = vi.fn<(options?: { vendorId?: string | null }) => Promise<FinanceDashboard>>();
 const getFinanceTransactionsMock = vi.fn();
+const getFinanceReferenceCandidatesMock = vi.fn();
 const getFinanceRecordByIdMock = vi.fn();
 const getVendorDebtHistoryMock = vi.fn();
 const getPayoutOffsetObligationsMock = vi.fn();
@@ -20,12 +26,19 @@ const attachShippingCostMock = vi.fn();
 const listAdminSupportTicketsMock = vi.fn();
 const listVendorSupportTicketsMock = vi.fn();
 
+const r03DebtEvents=vi.hoisted(()=>new Map<string,any>());
+vi.mock('../lib/api/finance',async()=>{const actual=await vi.importActual<typeof import('../lib/api/finance')>('../lib/api/finance');return {...actual,
+ getDebtHistoryPage:async(v:string,a:string,view:string,query:Record<string,string>)=>{const data=await getVendorDebtHistoryMock({vendorId:v});if(data.vendorId!==v)throw Error('Debt history scope mismatch.');for(const e of data.events)r03DebtEvents.set(v+':'+e.id,e);const all=view==='events'?data.events.map(({offsetHistory,...e}:any)=>e):data.events[0]?.offsetHistory??[],matching=all.filter((e:any)=>!query.q||[e.id,e.sourceReference,e.orderNumber,e.shopifyOrderId,e.refundReference,e.refundRecordId,e.payoutBatchId,e.financeLedgerEntryId].some(s=>typeof s==='string'&&s.toLowerCase().includes(query.q))),offset=Number(query.cursor??0),rows=matching.slice(offset,offset+50);return {scope:{vendorId:v,audience:a},asOf:new Date().toISOString(),summary:data.summary,page:{requestCursor:query.cursor??null,nextCursor:offset+50<matching.length?String(offset+50):null,totalRecords:all.length,matchingCount:matching.length,query:{q:query.q??''}},...(view==='events'?{events:rows}:{offsets:rows})};},
+ getDebtHistoryEvent:async(v:string,id:string)=>({scope:{vendorId:v},event:r03DebtEvents.get(v+':'+id)}),
+};});
 vi.mock('../features/finance/api', async () => {
   const actual = await vi.importActual<typeof import('../features/finance/api')>('../features/finance/api');
   return {
     ...actual,
+    getFinancePosition: (scope:FinancePositionScope) => getFinancePositionMock(scope),
     getFinanceDashboard: (options?: { vendorId?: string | null }) => getFinanceDashboardMock(options),
     getFinanceTransactions: (...args: unknown[]) => getFinanceTransactionsMock(...args),
+    getFinanceReferenceCandidates: (...args: unknown[]) => getFinanceReferenceCandidatesMock(...args),
     getFinanceRecordById: (...args: unknown[]) => getFinanceRecordByIdMock(...args),
     getVendorDebtHistory: (...args: unknown[]) => getVendorDebtHistoryMock(...args),
     getPayoutOffsetObligations: (...args: unknown[]) => getPayoutOffsetObligationsMock(...args),
@@ -519,6 +532,7 @@ function getSidePanel(container: HTMLElement) {
 
 describe('FinancePage control center', () => {
   beforeEach(() => {
+  getFinancePositionMock.mockReset().mockImplementation(scope=>Promise.resolve(positionFixture(scope)));
     cleanup();
     runtimeConfig.apiMode = 'mock';
     window.localStorage.clear();
@@ -537,7 +551,10 @@ describe('FinancePage control center', () => {
     });
     getFinanceDashboardMock.mockReset();
     getFinanceTransactionsMock.mockReset();
-    getFinanceRecordByIdMock.mockReset();
+    getFinanceReferenceCandidatesMock.mockReset().mockImplementation(async ({vendorId,aliases})=>({vendorId,
+      records:(await getFinanceDashboardMock({vendorId})).transactions.filter(r=>matchesFinanceLegacyReferences(r,aliases))}));
+    getFinanceRecordByIdMock.mockReset().mockImplementation(async ({vendorId,ledgerId})=>({vendorId,
+      record:(await getFinanceDashboardMock({vendorId})).transactions.find(r=>r.id===ledgerId)??null}));
     getVendorDebtHistoryMock.mockReset();
     getVendorDebtHistoryMock.mockResolvedValue(emptyVendorDebtHistory);
     getPayoutOffsetObligationsMock.mockReset();
@@ -552,6 +569,105 @@ describe('FinancePage control center', () => {
     listAdminSupportTicketsMock.mockResolvedValue([]);
     listVendorSupportTicketsMock.mockReset();
     listVendorSupportTicketsMock.mockResolvedValue([]);
+  });
+
+  it('R04F2 resolves an older legacy alias independently of loaded records', async () => {
+    const older = { ...financeDashboard.transactions[0], id: 'older-alias', shopifyOrderNumber: 'OLD' };
+    getFinanceDashboardMock.mockResolvedValue(financeDashboard);
+    getFinanceReferenceCandidatesMock.mockResolvedValue({vendorId:'demo-vendor-a',records:[older]});
+    getFinanceRecordByIdMock.mockResolvedValue({vendorId:'demo-vendor-a',record:older});
+    renderFinancePage(['/finance?orderId=older-local']);
+    expect(await screen.findByRole('heading',{name:'Order #OLD'})).toBeInTheDocument();
+  });
+
+  it('R04F2 requires explicit selection for multiple same-type canonical matches', async () => {
+    const records = financeDashboard.transactions.slice(0,2).map((r,i)=>({...r,id:'candidate-'+i,shopifyOrderNumber:'1021'}));
+    getFinanceDashboardMock.mockResolvedValue({...financeDashboard,transactions:records});
+    getFinanceReferenceCandidatesMock.mockResolvedValue({vendorId:'demo-vendor-a',records});
+    getFinanceRecordByIdMock.mockImplementation(({ledgerId}:{ledgerId:string})=>Promise.resolve({vendorId:'demo-vendor-a',record:records.find(r=>r.id===ledgerId)}));
+    renderFinancePage(['/finance?order=1021']);
+    expect(await screen.findByRole('region',{name:'Choose financial record'})).toBeInTheDocument();
+    expect(screen.queryByRole('heading',{name:'Order #1021'})).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'Open candidate-1'}));
+    expect(await screen.findByRole('heading',{name:'Order #1021'})).toBeInTheDocument();
+    expect(getFinanceRecordByIdMock).toHaveBeenCalledWith(expect.objectContaining({ledgerId:'candidate-1'}));
+  });
+
+  it('R04F2 unions aliases of different identity types without precedence', async () => {
+    const records=financeDashboard.transactions.slice(0,2);
+    getFinanceDashboardMock.mockResolvedValue(financeDashboard);
+    getFinanceReferenceCandidatesMock.mockResolvedValue({vendorId:'demo-vendor-a',records});
+    renderFinancePage(['/finance?order=1021&refundId=501']);
+    expect(await screen.findByRole('region',{name:'Choose financial record'})).toBeInTheDocument();
+    expect(getFinanceReferenceCandidatesMock).toHaveBeenCalledWith(expect.objectContaining({
+      aliases:expect.arrayContaining([{type:'order',value:'1021'},{type:'refund',value:'501'}])}));
+  });
+
+  it('R04F2 distinguishes complete zero matches from failed verification and supports Retry',async()=>{
+    getFinanceDashboardMock.mockResolvedValue(financeDashboard);
+    getFinanceReferenceCandidatesMock.mockRejectedValueOnce(Error('Incomplete verification')).mockResolvedValueOnce({vendorId:'demo-vendor-a',records:[]});
+    const {container}=renderFinancePage(['/finance?orderId=no-match']);
+    const panel=getSidePanel(container);
+    expect(await panel.findByText('Financial reference verification failed')).toBeInTheDocument();
+    expect(panel.queryByText('Linked transaction unavailable')).not.toBeInTheDocument();
+    await userEvent.click(panel.getByRole('button',{name:'Retry'}));
+    expect(await panel.findByText('Linked transaction unavailable')).toBeInTheDocument();
+    expect(getFinanceRecordByIdMock).not.toHaveBeenCalled();
+  });
+  it('R04F2 dismisses ambiguous results and restores ordinary navigation',async()=>{
+    getFinanceDashboardMock.mockResolvedValue(financeDashboard);
+    getFinanceReferenceCandidatesMock.mockResolvedValue({vendorId:'demo-vendor-a',records:financeDashboard.transactions.slice(0,2)});
+    renderFinancePage(['/finance?order=1021']);
+    await userEvent.click(await screen.findByRole('button',{name:'Dismiss reference'}));
+    expect(screen.queryByRole('region',{name:'Choose financial record'})).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading',{name:'Order #1021'})).toBeInTheDocument();
+  });
+  it('R04F2 invalid aliases do not authorize discovery or exact detail',async()=>{
+    getFinanceDashboardMock.mockResolvedValue(financeDashboard);
+    renderFinancePage(['/finance?orderId=']);
+    expect(await screen.findByText('Invalid financial reference')).toBeInTheDocument();
+    expect(getFinanceReferenceCandidatesMock).not.toHaveBeenCalled();
+    expect(getFinanceRecordByIdMock).not.toHaveBeenCalled();
+  });
+  it('R04F2 rejects foreign candidate results without exposing their identity',async()=>{
+    getFinanceDashboardMock.mockResolvedValue(financeDashboard);
+    getFinanceReferenceCandidatesMock.mockResolvedValue({vendorId:'foreign',records:[{...financeDashboard.transactions[0],id:'foreign-secret'}]});
+    renderFinancePage(['/finance?orderId=foreign']);
+    expect(await screen.findByText('Financial reference verification failed')).toBeInTheDocument();
+    expect(screen.queryByText('foreign-secret')).not.toBeInTheDocument();
+    expect(getFinanceRecordByIdMock).not.toHaveBeenCalled();
+  });
+  it('R04F2 ignores delayed candidate responses from an obsolete Vendor generation',async()=>{
+    runtimeConfig.apiMode='real';setCurrentVendorId('demo-vendor-a');await verifyTestAdminVendor('demo-vendor-a');
+    const old=deferred<{vendorId:string;records:FinanceTransaction[]}>();
+    getFinanceDashboardMock.mockImplementation(({vendorId})=>Promise.resolve(vendorId==='demo-vendor-b'?financeDashboardB:financeDashboard));
+    getFinanceTransactionsMock.mockImplementation(({vendorId})=>Promise.resolve({vendorId,records:[],hasNextPage:false,nextCursor:null}));
+    getFinanceReferenceCandidatesMock.mockImplementationOnce(()=>old.promise).mockImplementation(({vendorId})=>Promise.resolve({vendorId,records:[]}));
+    renderFinancePage(['/finance?orderId=ambiguous']);
+    await waitFor(()=>expect(getFinanceReferenceCandidatesMock).toHaveBeenCalledTimes(1));
+    await act(async()=>{setCurrentVendorId('demo-vendor-b');await verifyTestAdminVendor('demo-vendor-b');});
+    await waitFor(()=>expect(getFinanceReferenceCandidatesMock).toHaveBeenCalledWith(expect.objectContaining({vendorId:'demo-vendor-b'})));
+    await act(async()=>{setCurrentVendorId('demo-vendor-a');await verifyTestAdminVendor('demo-vendor-a');});
+    await waitFor(()=>expect(getFinanceReferenceCandidatesMock).toHaveBeenCalledTimes(3));
+    await act(async()=>old.resolve({vendorId:'demo-vendor-a',records:financeDashboard.transactions}));
+    expect(screen.queryByRole('region',{name:'Choose financial record'})).not.toBeInTheDocument();
+    expect(getFinanceRecordByIdMock).not.toHaveBeenCalled();
+  });
+
+  it('R04F2 removes a manually selected row while a different reference is being verified',async()=>{
+    const pending=deferred<{vendorId:string;records:FinanceTransaction[]}>();
+    getFinanceDashboardMock.mockResolvedValue(financeDashboard);
+    getFinanceReferenceCandidatesMock.mockReturnValue(pending.promise);
+    const {container}=renderFinanceNavigationHarness('/finance?orderId=pending-new-reference');
+    const table=container.querySelector('.finance-op-table')!;
+    await waitFor(()=>expect(table.textContent).toContain('#1002'));
+    await userEvent.click(within(table as HTMLElement).getByText('#1002'));
+    expect(await screen.findByRole('heading',{name:'Order #1002'})).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'Navigate to linked finance row'}));
+    expect(await screen.findByText('Checking financial reference')).toBeInTheDocument();
+    expect(screen.queryByRole('heading',{name:'Order #1002'})).not.toBeInTheDocument();
+    await act(async()=>pending.resolve({vendorId:'demo-vendor-a',records:[]}));
+    expect(await screen.findByText('Linked transaction unavailable')).toBeInTheDocument();
   });
 
   it('renders filters and ledger table frame before finance data hydrates', () => {
@@ -2751,7 +2867,10 @@ describe('FinancePage control center', () => {
     expect(screen.queryByRole('region', { name: 'Finance reference scope' })).not.toBeInTheDocument();
     expect(getFinanceTransactionsMock).toHaveBeenLastCalledWith(expect.objectContaining({ reference: undefined, cursor: null }));
     await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
-    expect(screen.getAllByText('$2,947.50').length).toBeGreaterThan(0);
+    const overview=await screen.findByRole('region',{name:'Yetkili finansal genel görünüm'});
+    expect(overview).toHaveTextContent('2.220,00 TRY');
+    expect(overview).not.toHaveTextContent('$2,947.50');
+    expect(getFinancePositionMock).toHaveBeenLastCalledWith({audience:'ADMIN',vendorId:'demo-vendor-a'});
   });
 
   it.each([
@@ -2784,7 +2903,7 @@ describe('FinancePage control center', () => {
     const { container } = renderFinancePage(['/finance?localOrderId=order-local-1']);
     const table = within(container.querySelector('.finance-op-table') as HTMLElement);
     expect(await table.findByText('#9000')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await userEvent.click(within(screen.getByRole('navigation',{name:'Finance transaction pages'})).getByRole('button', { name: 'Next' }));
     expect(await table.findByText('#9100')).toBeInTheDocument();
     expect(getFinanceTransactionsMock).toHaveBeenCalledWith(expect.objectContaining({
       reference: { type: 'localOrderId', id: 'order-local-1' }, cursor: 'page-two',
@@ -2962,7 +3081,7 @@ describe('FinancePage control center', () => {
       vendorId: 'demo-vendor-a', ledgerId: 'historical-ledger-0350',
     }));
     expect(within(container.querySelector('.finance-op-table') as HTMLElement).queryByText('#9350')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    expect(within(screen.getByRole('navigation',{name:'Finance transaction pages'})).getByRole('button', { name: 'Next' })).toBeEnabled();
     expect(getFinanceDashboardMock).toHaveBeenCalledTimes(1);
   });
 
@@ -3703,11 +3822,13 @@ describe('FinancePage control center', () => {
       transactions: [paidSale],
     });
 
+    getFinancePositionMock.mockImplementation(scope=>{const data=positionFixture(scope);data.payments[0].paidAt=paidAt;return Promise.resolve(data);});
     renderFinanceOverviewPage();
 
-    expect(await screen.findByText('Ödendi Jul 4, 2026')).toBeInTheDocument();
-    expect(screen.getAllByText('Ödendi').length).toBeGreaterThan(0);
-    expect(screen.getByText('Sipariş #1021 ödendi.')).toBeInTheDocument();
+    expect(await screen.findByRole('region',{name:'Kayıtlı ödeme bilgisi'})).toHaveTextContent('123,45 TRY');
+    expect(screen.getByText(/Kayıtlı ödeme zamanı/)).toHaveTextContent('04.07.2026');
+    expect(getFinancePositionMock).toHaveBeenCalledWith({audience:'VENDOR',vendorId:'demo-vendor-a'});
+    expect(getFinanceDashboardMock).not.toHaveBeenCalled();
     expect(screen.queryByText('$3,059.10')).not.toBeInTheDocument();
   });
 
@@ -3732,35 +3853,17 @@ describe('FinancePage control center', () => {
 
     renderFinanceOverviewPage();
 
-    const moneySummary = await screen.findByLabelText('Finance money summary');
-    expect(within(moneySummary).getByText('Available balance')).toBeInTheDocument();
-    expect(within(moneySummary).getByText('Estimated payment')).toBeInTheDocument();
-    expect(within(moneySummary).getByText('Waiting to become payable')).toBeInTheDocument();
-    expect(within(moneySummary).getByText('Waiting for review')).toBeInTheDocument();
-
-    expect(screen.queryByLabelText('Balance explanation')).not.toBeInTheDocument();
-    expect(screen.queryByText('How your balance moves')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Payment stages' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Changed recently')).not.toBeInTheDocument();
-
-    const recentActivity = screen.getByLabelText('Recent payment activity');
-    expect(within(recentActivity).getByRole('heading', { name: 'Recent activity' })).toBeInTheDocument();
-    expect(within(recentActivity).queryByText('What changed since your last check')).not.toBeInTheDocument();
-    await within(recentActivity).findByText('Order #2001 is now ready for payment review.');
-    const recentRows = within(recentActivity).getAllByRole('listitem');
-    expect(recentRows).toHaveLength(5);
-    expect(recentRows[0]).toHaveTextContent('Order #2001');
-    expect(recentRows[0]).toHaveTextContent('$1.00');
-    expect(recentRows[4]).toHaveTextContent('Order #2005');
-    expect(within(recentActivity).queryByText('Order #2006 is now ready for payment review.')).not.toBeInTheDocument();
-
-    expect(screen.getByLabelText('Payment progress')).toHaveTextContent('How sales become money paid out');
-    expect(screen.getByRole('tab', { name: 'Transactions' })).toHaveAttribute('aria-selected', 'false');
-
-    await userEvent.click(within(recentRows[0]).getByRole('button'));
-
-    expect(screen.getByRole('tab', { name: 'Transactions' })).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('heading', { name: 'Order #2001' })).toBeInTheDocument();
+    const position=await screen.findByRole('region',{name:'Yetkili finansal genel görünüm'});
+    expect(position).toHaveTextContent('Vadesi beklenen tahmini hakediş');
+    expect(position).toHaveTextContent('Onaylı, henüz ödenmemiş');
+    expect(position).toHaveTextContent('Eski sözleşmeli hakedişler');
+    expect(position).not.toHaveTextContent('$2,947.50');
+    expect(screen.queryByRole('heading',{name:'Payment stages'})).not.toBeInTheDocument();
+    expect(screen.queryByText('What changed since your last check')).not.toBeInTheDocument();
+    expect(getFinanceDashboardMock).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('tab',{name:'Transactions'}));
+    await waitFor(()=>expect(getFinanceDashboardMock).toHaveBeenCalled());
+    expect(screen.queryByRole('region',{name:'Yetkili finansal genel görünüm'})).not.toBeInTheDocument();
   });
 
   it('uses real payment evidence for vendor paid row status and paid date', async () => {
@@ -4025,10 +4128,10 @@ describe('FinancePage control center', () => {
     const table = within(container.querySelector('.finance-op-table') as HTMLElement);
     expect(await table.findByText('#8000')).toBeInTheDocument();
     expect(table.queryByText('#8100')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await userEvent.click(within(screen.getByRole('navigation',{name:'Finance transaction pages'})).getByRole('button', { name: 'Next' }));
     expect(await table.findByText('#8100')).toBeInTheDocument();
     expect(table.queryByText('#8000')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Finance transaction pages' })).getByRole('button', { name: 'Previous' }));
     expect(await table.findByText('#8000')).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText('Search by order #, type, status, amount...'), { target: { value: 'Historical needle' } });
     expect(await table.findByText('#8210')).toBeInTheDocument();
@@ -4115,6 +4218,15 @@ describe('FinancePage control center', () => {
     await act(async () => pendingObligationsB.resolve(obligationsA));
     expect(screen.queryByText('440.00 / 0.00')).not.toBeInTheDocument();
     expect(screen.getAllByText('Unknown').length).toBeGreaterThan(0);
+  });
+  it('WP3B Settlements registry does not confuse inactive detail cache with registry data',async()=>{
+    const api=await import('../lib/api/finance');const {settlementDetailFixture}=await import('../../tests/support/finance-position-ui-fixtures');const d=settlementDetailFixture('demo-vendor-a');
+    const list=vi.spyOn(api,'getSettlementRegistry').mockResolvedValue({version:1,asOf:d.asOf,vendorId:d.vendorId,readOnly:true,page:{requestCursor:null,nextCursor:null,totalRecords:1,matchingCount:1,query:registryRequest('settlements').query},coverage:{limit:50,returned:1,hasMore:false,complete:true},settlements:[d]});const detail=vi.spyOn(api,'getSettlementDetail').mockResolvedValue(d);
+    try{renderFinanceOverviewPage();fireEvent.click(screen.getByRole('tab',{name:'Settlements'}));await screen.findByRole('button',{name:d.settlementId});expect(detail).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:d.settlementId}));await screen.findByRole('region',{name:'Order-based Settlement details'});expect(list).toHaveBeenCalledWith('demo-vendor-a',expect.objectContaining({signal:expect.any(AbortSignal)}));expect(detail).toHaveBeenCalledWith('demo-vendor-a',d.settlementId,expect.any(Object));}finally{list.mockRestore();detail.mockRestore();}
+  });
+  it('WP3B Settlements rejects a foreign registry response instead of presenting it as selected working data',async()=>{
+    const api=await import('../lib/api/finance');const list=vi.spyOn(api,'getSettlementRegistry').mockResolvedValue({version:1,asOf:new Date().toISOString(),vendorId:'foreign',readOnly:true,page:{requestCursor:null,nextCursor:null,totalRecords:0,matchingCount:0,query:registryRequest('settlements').query},coverage:{limit:50,returned:0,hasMore:false,complete:true},settlements:[]});
+    try{renderFinanceOverviewPage();fireEvent.click(screen.getByRole('tab',{name:'Settlements'}));await screen.findByText('Settlement scope mismatch. Select the applicable Vendor manually.');expect(screen.queryByText('No authorized Settlements.')).not.toBeInTheDocument();}finally{list.mockRestore();}
   });
 
 });

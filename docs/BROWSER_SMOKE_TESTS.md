@@ -8,11 +8,9 @@ This suite adds a small Playwright browser layer for runtime regressions that un
 npm run smoke:browser
 ```
 
-The Playwright config starts the Vite app in mock API mode by default:
-
-```bash
-VITE_API_MODE=mock npm run dev -- --host 127.0.0.1
-```
+The Playwright config owns two Vite servers with separate mock and real HTTP
+transport modes. See the portable population contract below; no manual server
+startup or evidence-folder preparation is required.
 
 If Chromium is not installed locally yet, run:
 
@@ -22,7 +20,8 @@ npx playwright install chromium
 
 ## Scope
 
-These eight tests intentionally use stable mock data and lightweight assertions. They do not use a real backend or PostgreSQL, call Shopify, mutate payout/refund/shipment behavior, or depend on production identifiers.
+The 27 mock-mode cases use stable mock data. The 36 guarded HTTP-fixture cases
+exercise real frontend transport with intercepted synthetic responses. They do not use a real backend or PostgreSQL, call Shopify, mutate payout/refund/shipment behavior, or depend on production identifiers.
 
 Covered flows:
 
@@ -41,7 +40,7 @@ acknowledgement, and approved-settlement/no-payout vendor-deduction smokes use
 normal Admin login, a built Vite frontend, a real local backend, and separate disposable
 PostgreSQL 16 databases.
 They are separate from the
-mock-backed `npm run smoke:browser` command.
+frontend-only `npm run smoke:browser` command.
 
 Ensure PostgreSQL 16 is running locally, ports 4000 and 5173 are free, and Chromium is
 installed. Then run:
@@ -98,11 +97,45 @@ settlement remains unchanged, one deduction with active approved coverage is
 created, no vendor debt or payout is created, and no replacement payout is
 created automatically.
 
-GitHub CI installs Chromium with the repository Playwright CLI and runs
-`npm run smoke:browser:real` as a required step in the existing `build-and-test` job.
-The CI step sets `BROWSER_SMOKE_ALLOW_LOCAL_DB=1` and uses
-`BROWSER_SMOKE_ADMIN_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres`
-for its local PostgreSQL service. If that step fails, CI uploads `test-results/` with
-three-day retention; Playwright may place a failure screenshot and trace there. The
-real-smoke config uses a list reporter, not an HTML report. The failure-artifact path
-is configured but has not been exercised by the successful hosted run.
+GitHub CI uses the pinned Playwright Linux image and non-root Chromium sandbox
+through `scripts/ci/p5-06n-browser-shadow.sh` in `build-and-test`. Its six default
+backend-backed scenarios also include controlled Settlement Replacement. The
+runner verifies database cleanup and preserves sanitized login diagnostics and
+standalone Chromium evidence, plus verified browser campaign summaries, with
+three-day artifact retention. It does not publish raw authentication traces.
+
+## PR119 portable browser CI populations
+
+`npm run smoke:browser` discovers the original 63 cases in two non-overlapping
+Playwright projects: `mock` (27 cases, mock frontend on 127.0.0.1:5173) and
+`guarded-http` (36 cases in finance-overview.spec.ts, real frontend transport on
+127.0.0.1:5174 with synthetic intercepted HTTP). Both servers use strict ports,
+are owned by Playwright, and cannot reuse a manually running server. Browser
+contexts and storage remain isolated. The existing egress guard remains active.
+Neither population runs financial writers or calls live providers.
+
+Seven retained synthetic inputs live in `tests/e2e/fixtures/finance`; their
+original publication names and SHA-256 identities are recorded in
+`provenance.json`. Screenshots and request records use each test's Playwright
+output directory. No Finance publication folder or evidence environment variable
+is required. Historical before-correction reproduction switches are not used by
+the acceptance suite.
+
+`node scripts/ci/verify-browser-inventory.mjs --fixtures` verifies input hashes.
+Use `npx playwright test --list --reporter=json > discovery.json`, followed by
+`node scripts/ci/verify-browser-inventory.mjs --list discovery.json`, to verify
+all original file/title/project identities. A JSON execution report is checked
+with `--results report.json [verified-summary.json]`; missing, duplicated or
+unexpected identities, errors, skipped cases, retries and flaky passes fail the
+gate. Retries are disabled. The inventory is an explicit coverage contract,
+not a reason to omit a future authorized test.
+
+The pinned Docker runner executes two clean full campaigns. Each executes all
+63 frontend cases and then all six existing backend-backed financial smokes,
+including their database post-checks and disposable database cleanup. The
+backend-backed harness and its financial assertions remain unchanged. Verified
+per-campaign summaries and existing sanitized diagnostics are retained by CI.
+Local Chromium acceptance does not establish pinned Linux/Docker acceptance;
+final acceptance requires both complete campaigns and the existing PG16/PG18
+GitHub jobs at the published head. No merge, deployment or financial activation
+is authorized by this test-infrastructure change.

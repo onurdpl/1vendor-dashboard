@@ -1,0 +1,14 @@
+import {render,screen,cleanup} from '@testing-library/react';
+import {afterEach,describe,it,expect} from 'vitest';
+import {SettlementOrderSummary} from './SettlementOrderSummary';
+import {settlementDetailFixture} from '../../../tests/support/finance-position-ui-fixtures';
+afterEach(cleanup);
+describe('WP3B shared authoritative Order presentation',()=>{
+ it('renders frozen Order amounts and 8020 net without adding already included Credit again',()=>{const d=settlementDetailFixture();render(<SettlementOrderSummary detail={d}/>);expect(screen.getByText('#10001')).toBeVisible();for(const amount of ['10.000,00 TRY','1.000,00 TRY','200,00 TRY','8.800,00 TRY','8.020,00 TRY','9.000,00 TRY'])expect(screen.getAllByText(amount,{exact:false}).length).toBeGreaterThan(0);expect(screen.getByText(/Already included in base/)).toBeVisible();expect(screen.queryByRole('columnheader',{name:/SKU|product|variant|barcode/i})).not.toBeInTheDocument();});
+ it('keeps UNKNOWN complete quantity distinct from a known partial subtotal',()=>{const d=settlementDetailFixture();d.quantity={verification:'UNKNOWN',total:null,knownSubtotal:'2',records:2,unknownRecords:1};d.orders[0].quantity=d.quantity;render(<SettlementOrderSummary detail={d}/>);expect(screen.getAllByText(/Known partial quantity: 2/)).toHaveLength(2);expect(screen.getByText('8.020,00 TRY')).toBeVisible();});
+ it('non-sale quantity is not applicable and direct signed refund evidence stays separate',()=>{const d=settlementDetailFixture();d.orders=[];d.quantity={verification:'NOT_APPLICABLE',total:null,knownSubtotal:'0',records:0,unknownRecords:0};d.directRefunds=[{lineId:'refund-line',ledgerId:'refund-ledger',localOrderId:'order-a',amountMinor:'1000',commissionMinor:'-100',commissionVatMinor:'-20',payableImpactMinor:'-880',quantity:d.quantity}];render(<SettlementOrderSummary detail={d}/>);expect(screen.getByText('Attributable quantity: Not applicable',{exact:true})).toBeVisible();expect(screen.getByText(/refund-ledger/)).toHaveTextContent('-8,80 TRY');});
+ it('preserves decimal-string precision and currency without converting Order money to floating point',()=>{const d=settlementDetailFixture();d.currency='USD';d.orders[0].salesMinor='900719925474099312345';render(<SettlementOrderSummary detail={d}/>);expect(screen.getByText('9.007.199.254.740.993.123,45 USD',{exact:true})).toBeVisible();expect(screen.queryByText(/TRY/)).not.toBeInTheDocument();});
+
+ it('distinguishes DRAFT and CANCELLED history from payable authority',()=>{const d=settlementDetailFixture();d.status='DRAFT';const view=render(<SettlementOrderSummary detail={d}/>);expect(screen.getByText('DRAFT is not approved or payable authority.')).toBeVisible();d.status='CANCELLED';view.rerender(<SettlementOrderSummary detail={d}/>);expect(screen.getByText('CANCELLED history is not payment authority.')).toBeVisible();});
+
+});

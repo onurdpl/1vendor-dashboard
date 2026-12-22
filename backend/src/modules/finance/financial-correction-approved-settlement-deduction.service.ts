@@ -1,3 +1,5 @@
+import { readMonetaryCalculation } from './settlement-monetary-application.service.js';
+import { coordinateFinancialVendor } from './financial-vendor-coordination.service.js';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
@@ -9,6 +11,8 @@ export class ApprovedSettlementFinancialCorrectionDeductionError extends Error {
     this.name = 'ApprovedSettlementFinancialCorrectionDeductionError';
   }
 }
+
+const isSupportedRoute=(route:string)=>['APPROVED_SETTLEMENT_VENDOR_DEDUCTION','SETTLEMENT_CARRY_FORWARD_VENDOR_DEDUCTION_V1'].includes(route);
 
 const fail = (code: string, statusCode?: number): never => {
   throw new ApprovedSettlementFinancialCorrectionDeductionError(code, statusCode);
@@ -25,7 +29,8 @@ type AppliedDeduction = Prisma.FinancialCorrectionAuthorityGetPayload<{ include:
 
 function serialize(record: AppliedDeduction) {
   const deduction = record.deductionEffect;
-  if (record.applicationRoute !== 'APPROVED_SETTLEMENT_VENDOR_DEDUCTION' ||
+  const target=record.applicationRoute==='SETTLEMENT_CARRY_FORWARD_VENDOR_DEDUCTION_V1';
+  if (!isSupportedRoute(record.applicationRoute) ||
       record.economicDirection !== 'VENDOR_DEDUCTION' || record.currency !== 'TRY' ||
       !record.historicalApprovedSettlementId || !record.historicalApprovedSettlementAt ||
       record.historicalApprovedSettlementNetMinor === null ||
@@ -33,26 +38,26 @@ function serialize(record: AppliedDeduction) {
       record.vendorPayableDifferenceMinor <= 0 || !deduction ||
       deduction.authorityId !== record.id || deduction.vendorId !== record.vendorId ||
       deduction.currency !== 'TRY' || deduction.amountMinor !== record.vendorPayableDifferenceMinor ||
-      !deduction.approvedCoverage || deduction.approvedCoverage.deductionId !== deduction.id ||
+      (target ? !!deduction.approvedCoverage : (!deduction.approvedCoverage || deduction.approvedCoverage.deductionId !== deduction.id ||
       deduction.approvedCoverage.settlementApprovalId !== record.historicalApprovedSettlementId ||
       deduction.approvedCoverage.amountMinor !== deduction.amountMinor ||
       deduction.approvedCoverage.vendorId !== record.vendorId ||
-      deduction.approvedCoverage.currency !== 'TRY' || deduction.approvedCoverage.status !== 'ACTIVE') {
+      deduction.approvedCoverage.currency !== 'TRY' || deduction.approvedCoverage.status !== 'ACTIVE'))) {
     return fail('DEDUCTION_EFFECT_MISMATCH', 500);
   }
   const coverage = deduction.approvedCoverage;
-  const payoutLine = coverage.payoutLines.find((line) => line.status !== 'CANCELLED' &&
+  const payoutLine = coverage?.payoutLines.find((line) => line.status !== 'CANCELLED' &&
     line.payoutBatch.status !== 'CANCELLED');
   return {
     id: record.id, reviewId: record.reviewId, deductionId: deduction.id,
     status: 'APPLIED' as const, direction: 'VENDOR_DEDUCTION' as const,
-    route: 'APPROVED_SETTLEMENT_VENDOR_DEDUCTION' as const,
+    route: record.applicationRoute,
     grossDeductionMinor: deduction.amountMinor, currency: 'TRY' as const,
     historicalApprovedSettlementId: record.historicalApprovedSettlementId,
     historicalApprovedSettlementAt: record.historicalApprovedSettlementAt.toISOString(),
     historicalApprovedSettlementNetMinor: record.historicalApprovedSettlementNetMinor,
-    coverageId: coverage.id, coverageAmountMinor: coverage.amountMinor,
-    coverageStatus: coverage.status,
+    coverageId: coverage?.id ?? null, coverageAmountMinor: coverage?.amountMinor ?? null,
+    coverageStatus: coverage?.status ?? null,
     authorizedByUserId: record.authorizedByUserId, reason: record.reason,
     authorizedAt: record.authorizedAt.toISOString(), appliedAt: record.appliedAt.toISOString(),
     previewFingerprint: record.previewFingerprint,
@@ -121,17 +126,20 @@ async function approvedUnpaidPosition(db: Db, preview: Preview) {
   const signedNet = approval.lines.reduce((sum, line) => sum + line.payableImpactMinor, 0) +
     approval.correctionCreditLines.filter((line) => line.status === 'ACTIVE').reduce((sum, line) => sum + line.amountMinor, 0) -
     approval.correctionDeductionLines.filter((line) => line.status === 'ACTIVE').reduce((sum, line) => sum + line.amountMinor, 0);
+  const target=await readMonetaryCalculation(db as Prisma.TransactionClient,approval.id);
+  if(target&&(target.status!=='FINALIZED'||target.baseNetMinor!==signedNet))return fail('APPROVED_SETTLEMENT_CHANGED');
+  const finalizedNet=signedNet-(target?.negativeAppliedMinor??0);
   const reservedMinor = approval.approvedDeductionCoverages.filter((coverage) => coverage.status === 'ACTIVE')
     .reduce((sum, coverage) => sum + coverage.amountMinor, 0);
-  if (!Number.isSafeInteger(signedNet) || signedNet !== approval.netPayableMinor ||
-      signedNet <= 0 || reservedMinor < 0 || reservedMinor > signedNet) return fail('APPROVED_SETTLEMENT_CHANGED');
+  if (!Number.isSafeInteger(signedNet) || finalizedNet !== approval.netPayableMinor ||
+      (!target && signedNet <= 0) || reservedMinor < 0 || reservedMinor > signedNet) return fail('APPROVED_SETTLEMENT_CHANGED');
   return { id: approval.id, approvedAt: approval.approvedAt, netPayableMinor: approval.netPayableMinor,
-    availableCoverageMinor: signedNet - reservedMinor };
+    availableCoverageMinor: signedNet - reservedMinor, monetaryTarget:!!target };
 }
 
 export async function getApprovedSettlementFinancialCorrectionDeductionState(reviewId: string, db: typeof prisma = prisma) {
   const existing = await db.financialCorrectionAuthority.findUnique({ where: { reviewId }, include: appliedInclude });
-  if (existing) return existing.applicationRoute === 'APPROVED_SETTLEMENT_VENDOR_DEDUCTION'
+  if (existing) return isSupportedRoute(existing.applicationRoute)
     ? { application: serialize(existing), eligible: false, reasonCode: 'DEDUCTION_EFFECT_ALREADY_EXISTS', approvedSettlement: null }
     : { application: null, eligible: false, reasonCode: 'BASELINE_ALREADY_CLAIMED', approvedSettlement: null };
   try {
@@ -176,7 +184,7 @@ export async function applyApprovedSettlementFinancialCorrectionDeduction(input:
   const matchingExisting = async () => {
     const existing = await db.financialCorrectionAuthority.findUnique({ where: { reviewId: input.reviewId }, include: appliedInclude });
     if (!existing) return null;
-    if (existing.applicationRoute === 'APPROVED_SETTLEMENT_VENDOR_DEDUCTION' &&
+    if (isSupportedRoute(existing.applicationRoute) &&
         existing.previewFingerprint === input.previewFingerprint && existing.authorizedByUserId === input.actorUserId &&
         existing.reason === reason) return serialize(existing);
     return fail('DEDUCTION_EFFECT_ALREADY_EXISTS');
@@ -187,16 +195,14 @@ export async function applyApprovedSettlementFinancialCorrectionDeduction(input:
   if (!lockKey?.economicVendorId) return fail('REVIEW_NOT_ELIGIBLE');
   try {
     return await db.$transaction(async (tx) => {
-      const vendorRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        SELECT "id" FROM "Vendor" WHERE "id" = ${lockKey.economicVendorId} FOR UPDATE
-      `);
+      const vendorRows = await coordinateFinancialVendor(tx, lockKey.economicVendorId);
       if (vendorRows.length !== 1) return fail('HISTORICAL_FINANCE_MISMATCH');
       await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT "id" FROM "RefundTerminalEvidenceReview" WHERE "id" = ${input.reviewId} FOR UPDATE
       `);
       const existing = await tx.financialCorrectionAuthority.findUnique({ where: { reviewId: input.reviewId }, include: appliedInclude });
       if (existing) {
-        if (existing.applicationRoute === 'APPROVED_SETTLEMENT_VENDOR_DEDUCTION' &&
+        if (isSupportedRoute(existing.applicationRoute) &&
             existing.previewFingerprint === input.previewFingerprint && existing.authorizedByUserId === input.actorUserId &&
             existing.reason === reason) return serialize(existing);
         return fail('DEDUCTION_EFFECT_ALREADY_EXISTS');
@@ -232,7 +238,7 @@ export async function applyApprovedSettlementFinancialCorrectionDeduction(input:
       });
       if (resolvedEvent?.eventType !== 'RESOLVED' || resolvedEvent.resolutionOutcome !== 'CORRECTION_REQUIRED') return fail('REVIEW_NOT_ELIGIBLE');
       const approval = await approvedUnpaidPosition(tx, preview);
-      if (approval.availableCoverageMinor < preview.difference.vendorPayableReversalMinor) {
+      if (!approval.monetaryTarget && approval.availableCoverageMinor < preview.difference.vendorPayableReversalMinor) {
         return fail('INSUFFICIENT_APPROVED_PAYABLE');
       }
       const authorityId = randomUUID();
@@ -271,15 +277,15 @@ export async function applyApprovedSettlementFinancialCorrectionDeduction(input:
         historicalApprovedSettlementId: approval.id,
         historicalApprovedSettlementAt: approval.approvedAt,
         historicalApprovedSettlementNetMinor: approval.netPayableMinor,
-        applicationRoute: 'APPROVED_SETTLEMENT_VENDOR_DEDUCTION', authorizedByUserId: input.actorUserId, reason,
+        applicationRoute: approval.monetaryTarget ? 'SETTLEMENT_CARRY_FORWARD_VENDOR_DEDUCTION_V1' : 'APPROVED_SETTLEMENT_VENDOR_DEDUCTION', authorizedByUserId: input.actorUserId, reason,
       } });
       await tx.financialCorrectionDeduction.create({ data: {
         authorityId, vendorId: preview.vendorId,
         amountMinor: preview.difference.vendorPayableReversalMinor, currency: 'TRY',
-        approvedCoverage: { create: {
+        ...(!approval.monetaryTarget ? {approvedCoverage: { create: {
           settlementApprovalId: approval.id, vendorId: preview.vendorId,
           amountMinor: preview.difference.vendorPayableReversalMinor, currency: 'TRY', status: 'ACTIVE',
-        } },
+        } }} : {}),
       } });
       const applied = await tx.financialCorrectionAuthority.findUnique({ where: { id: authorityId }, include: appliedInclude });
       if (!applied) return fail('DEDUCTION_EFFECT_WRITE_FAILED', 500);
