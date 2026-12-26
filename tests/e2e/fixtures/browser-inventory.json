@@ -313,5 +313,20 @@
     "project": "mock",
     "file": "shipment-label-opening.spec.ts",
     "title": "I09 browser label opening \u203a opens PDF data through an object URL after an asynchronous read"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "WP5 Vendor Payments complete navigation states exact links failures session and narrow layout"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "WP5 Admin existing Payment Preparation evidence banking timeline and Vendor switching"
+  },
+  {
+    "project": "guarded-http",
+    "file": "finance-overview.spec.ts",
+    "title": "WP6 Admin and Vendor record-created periods preserve complete exact inspection and context"
   }
 ]

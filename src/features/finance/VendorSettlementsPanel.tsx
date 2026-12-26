@@ -7,10 +7,10 @@ import {formatFinanceMinor,formatFinanceTimestamp} from '../../lib/financePositi
 import {useRegistryNavigation,RegistryControls} from './FinancialSourceHistory';
 import {SettlementOrderSummary} from './SettlementOrderSummary';
 /** The caller remounts on verified context generation, never on a stored preference alone. */
-export function VendorSettlementsPanel({vendorId,ownerKey,enabled,audience}:{vendorId:string;ownerKey:string;enabled:boolean;audience:'ADMIN'|'VENDOR'}){
- const [id,setId]=useState<string|null>(null);
+export function VendorSettlementsPanel({vendorId,ownerKey,enabled,audience,initialSettlementId}:{vendorId:string;ownerKey:string;enabled:boolean;audience:'ADMIN'|'VENDOR';initialSettlementId?:string}){
+ const [id,setId]=useState<string|null>(initialSettlementId??null);
  const registry=useRegistryNavigation('settlements',audience,vendorId,ownerKey,enabled,(query,signal)=>getSettlementRegistry(vendorId,{query,signal}));
- useEffect(()=>setId(null),[registry.query,ownerKey,vendorId]);
+ useEffect(()=>setId(initialSettlementId??null),[registry.query,ownerKey,vendorId,initialSettlementId]);
  const detail=useQueryResource(queryKeys.finance.settlements(audience,vendorId,ownerKey,id??''),({signal})=>getSettlementDetail(vendorId,id!,{signal}),{enabled:enabled&&Boolean(id),placeholderData:()=>undefined});
  if(!enabled)return <p role="status">Select a verified Vendor to view Settlements.</p>;
  const mismatch=registry.data?.vendorId!==undefined&&registry.data.vendorId!==vendorId||detail.data&&(detail.data.vendorId!==vendorId||detail.data.settlementId!==id);

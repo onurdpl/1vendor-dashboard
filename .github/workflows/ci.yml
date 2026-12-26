@@ -65,6 +65,20 @@ jobs:
           npm --prefix backend run db:status
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vendor_dashboard_pg18_bootstrap?schema=public
+      - name: Test WP5 and WP6 payment readers on PostgreSQL 18
+        id: wp56-readers
+        run: node scripts/ci/wp5-wp6-read-model.mjs
+        env:
+          WP56_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres?schema=public
+          WP56_POSTGRES_MAJOR: '18'
+          WP56_ARTIFACT_DIR: ${{ runner.temp }}/wp56-pg18
+      - name: Retain WP5 and WP6 PostgreSQL 18 evidence
+        if: ${{ always() && steps.wp56-readers.outcome != 'skipped' && steps.wp56-readers.outcome != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: wp56-readers-pg18
+          path: ${{ runner.temp }}/wp56-pg18
+          if-no-files-found: error
       - name: Test I08B bounded Orders evidence on PostgreSQL 18
         run: |
           set -euo pipefail
@@ -586,6 +600,20 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vendor_dashboard_fresh_bootstrap?schema=public
 
+      - name: Test WP5 and WP6 payment readers on PostgreSQL 16
+        id: wp56-readers
+        run: node scripts/ci/wp5-wp6-read-model.mjs
+        env:
+          WP56_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres?schema=public
+          WP56_POSTGRES_MAJOR: '16'
+          WP56_ARTIFACT_DIR: ${{ runner.temp }}/wp56-pg16
+      - name: Retain WP5 and WP6 PostgreSQL 16 evidence
+        if: ${{ always() && steps.wp56-readers.outcome != 'skipped' && steps.wp56-readers.outcome != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: wp56-readers-pg16
+          path: ${{ runner.temp }}/wp56-pg16
+          if-no-files-found: error
       - name: Test I08B bounded Orders evidence on PostgreSQL 16
         run: |
           set -euo pipefail

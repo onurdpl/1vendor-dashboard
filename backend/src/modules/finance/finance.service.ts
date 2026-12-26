@@ -1,3 +1,4 @@
+import {financeHistoryInterval} from './finance-history-pagination.service.js';
 import { createHash } from 'node:crypto';
 import {historyQuery,historyWindow,referenceMatch} from './finance-history-pagination.service.js';
 import {coordinateManualPaymentReference} from './manual-payment-reference.service.js';
@@ -1478,7 +1479,7 @@ function mapPayoutBatchReference(line?: {
 async function findVendorFinanceEntries(
   vendorId: string,
   options: { limit?: number; offset?: number; keyset?: boolean; cursor?: { createdAt: Date; id: string }; ledgerId?: string;
-    referenceWhere?: Prisma.FinanceLedgerEntryWhereInput } = {},
+    referenceWhere?: Prisma.FinanceLedgerEntryWhereInput; createdFrom?: string; createdBefore?: string } = {},
   readClient:Prisma.TransactionClient=prisma,
 ) {
   return withDashboardTiming('finance.records_fetch', () => readClient.financeLedgerEntry.findMany({
@@ -1486,6 +1487,7 @@ async function findVendorFinanceEntries(
         vendorId,
         ...(options.ledgerId ? { id: options.ledgerId } : {}),
         ...options.referenceWhere,
+        ...((options.createdFrom||options.createdBefore)?{createdAt:{...(options.createdFrom?{gte:new Date(options.createdFrom)}:{}),...(options.createdBefore?{lt:new Date(options.createdBefore)}:{})}}:{}),
         ...activeFinanceLedgerWhere,
         ...(options.cursor ? { OR: [
           { createdAt: { lt: options.cursor.createdAt } },
@@ -1889,6 +1891,7 @@ export type FinanceTransactionsSearchOptions = {
   legacyReferences?: FinanceLegacyReference[];
   audience: 'admin' | 'vendor';
   vendorName: string;
+  createdFrom?: string; createdBefore?: string;
 };
 
 type FinanceTransactionsCursor = {
@@ -1904,6 +1907,7 @@ type FinanceTransactionsCursor = {
   legacyReferences?: string;
   createdAt: string;
   id: string;
+  createdFrom?: string; createdBefore?: string;
 };
 
 function decodeFinanceTransactionsCursor(encoded: string, expected: Omit<FinanceTransactionsCursor, 'createdAt' | 'id'>) {
@@ -1915,7 +1919,7 @@ function decodeFinanceTransactionsCursor(encoded: string, expected: Omit<Finance
     if (cursor.version !== expected.version || cursor.vendorId !== expected.vendorId ||
         cursor.audience !== expected.audience || cursor.search !== expected.search ||
         cursor.status !== expected.status || cursor.category !== expected.category ||
-        cursor.workflow !== expected.workflow || typeof cursor.id !== 'string' || !cursor.id ||
+        cursor.workflow !== expected.workflow || cursor.createdFrom !== expected.createdFrom || cursor.createdBefore !== expected.createdBefore || typeof cursor.id !== 'string' || !cursor.id ||
         cursor.referenceType !== expected.referenceType || cursor.referenceId !== expected.referenceId ||
         cursor.legacyReferences !== expected.legacyReferences ||
         typeof cursor.createdAt !== 'string' || !cursor.createdAt ||
@@ -1929,11 +1933,13 @@ function decodeFinanceTransactionsCursor(encoded: string, expected: Omit<Finance
 }
 
 export async function getVendorFinanceTransactionsPage(vendorId: string, options: FinanceTransactionsSearchOptions) {
+  let interval:ReturnType<typeof financeHistoryInterval>;try{interval=financeHistoryInterval(options.createdFrom,options.createdBefore);}catch{throw new FinanceTransactionsCursorError('Invalid financial record creation interval.');}
   const search = (options.search ?? '').trim().toLowerCase();
   const status = options.status ?? 'all';
   const category = options.category ?? 'all';
   const workflow = options.workflow ?? 'all';
   const binding = { version: 1 as const, vendorId, audience: options.audience, search, status, category, workflow,
+    ...(interval.from?{createdFrom:interval.from}:{}),...(interval.before?{createdBefore:interval.before}:{}),
     ...(options.legacyReferences ? { legacyReferences: createHash('sha256').update(JSON.stringify(options.legacyReferences)).digest('hex') } : {}),
     ...(options.reference ? { referenceType: options.reference.type, referenceId: options.reference.id } : {}) };
   let cursor = options.cursor ? decodeFinanceTransactionsCursor(options.cursor, binding) : undefined;
@@ -1945,7 +1951,7 @@ export async function getVendorFinanceTransactionsPage(vendorId: string, options
   const referenceWhere = financeTransactionsReferenceWhere(options.reference, vendorId);
 
   while (matches.length < 101 && !exhausted) {
-    const entries = await findVendorFinanceEntries(vendorId, { limit: batchSize, keyset: true, cursor, referenceWhere });
+    const entries = await findVendorFinanceEntries(vendorId, { limit: batchSize, keyset: true, cursor, referenceWhere, createdFrom:interval.from, createdBefore:interval.before });
     scanned += entries.length;
     if (entries.length < batchSize) exhausted = true;
     if (!entries.length) break;
@@ -5417,6 +5423,7 @@ function buildSearchHaystack(item: HistoryQueueItem, vendorLabel: string,zone:st
     item.vendorId,
     payment.primary,
     payment.secondary,
+    ...(item.source==='batch'?[item.batch.id,item.batch.paymentReference]:[]),
     getQueueStatus(item),
     getNextAction(item),
     getIssues(item).join(' '),

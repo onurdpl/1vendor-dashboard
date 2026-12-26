@@ -131,3 +131,5 @@ export async function listPayoutHistory(input:{vendorId:string;query:HistoryRead
  assertHistoryResponse(data,input.vendorId,'ADMIN',query,data.items.length+Number(Boolean(data.ready)));if(new Set(data.items.map(r=>r.id)).size!==data.items.length)throw Error('Duplicate history identity.');if(data.ready?.payoutBatchSummary?.latestBatch&&data.ready.payoutBatchSummary.latestBatch.vendorId!==input.vendorId)throw Error('Readiness payment does not match the selected Vendor.');if(data.items.some(r=>r.vendorId!==input.vendorId))throw Error('Payment history row scope mismatch.');return {...data,ready:data.ready?mapFinanceDashboardResponse(data.ready):null};
 }
 export async function getPaymentHistoryDetail(vendorId:string,id:string,signal?:AbortSignal){const data=await apiClient.get<PayoutBatch>('/admin/payout-batches/'+encodeURIComponent(id),{signal});if(data.vendorId!==vendorId||data.id!==id)throw Error('Payment detail scope mismatch.');return data;}
+
+export {getPaymentEvidence} from '../../lib/api/finance';

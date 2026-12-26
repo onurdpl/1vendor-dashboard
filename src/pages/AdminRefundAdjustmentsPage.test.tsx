@@ -452,6 +452,8 @@ describe('AdminRefundAdjustmentsPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Refund Adjustments' })).toBeInTheDocument();
     expect(screen.getByText('ADMIN FINANCE')).toBeInTheDocument();
+    expect(screen.getByText('Updated day from (UTC)')).toBeVisible();
+    expect(screen.getByText('Updated day through (UTC)')).toBeVisible();
     expect(screen.getByText('Review selected-Vendor adjustments and refund conflicts before vendor payment.')).toBeInTheDocument();
 
     const tabs = screen.getByLabelText('Refund adjustment workflow tabs');

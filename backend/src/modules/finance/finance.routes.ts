@@ -419,6 +419,29 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
     };
   };
 
+  // WP5 observations only; never payment execution authority.
+  for (const path of ['/finance/payments', '/finance/payments/:id']) app.get(path, {
+    preHandler: [authMiddleware.authenticateRequest, resolveFinanceReadVendor],
+  }, async (request, reply) => {
+    const vendorId = request.vendorContext?.vendorId;
+    if (!vendorId) return reply.code(400).send({message:'Vendor context required.'});
+    const scope = {vendorId, audience:request.authUser!.role==='admin'?'ADMIN' as const:'VENDOR' as const};
+    const id = (request.params as {id?:string}).id;
+    const readers = await import('./finance-read-model.service.js');
+    try {
+      if (id) {
+        if (Object.keys(request.query as object).length) return reply.code(400).send({message:'Payment detail accepts no query override.'});
+        const detail = await readers.getPaymentEvidence(scope,id);
+        return detail ?? reply.code(404).send({message:'Payment not found.'});
+      }
+      return await readers.getPaymentRegistry(scope,request.authUser!.id,request.query);
+    } catch (error) {
+      if (error instanceof FinanceHistoryQueryError) return reply.code(400).send({message:error.message});
+      if (error instanceof Error && error.message.startsWith('PAYMENT_EVIDENCE_')) return reply.code(409).send({message:'Related payment evidence ownership, membership or amount is inconsistent.'});
+      throw error;
+    }
+  });
+
   // WP1 GET observations only. Target payment mutations remain unregistered.
   app.get('/finance/position', {
     preHandler:[authMiddleware.authenticateRequest,resolveFinanceReadVendor],
@@ -590,6 +613,7 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
       try {
         return await getVendorFinanceTransactionsPage(vendorId, {
           search, status, category, workflow, cursor, reference, legacyReferences,
+          createdFrom: readOptionalQueryString(query, 'createdFrom') ?? undefined, createdBefore: readOptionalQueryString(query, 'createdBefore') ?? undefined,
           audience: request.authUser?.role === 'admin' ? 'admin' : 'vendor',
           vendorName: request.vendorContext?.vendorName ?? vendorId,
         });

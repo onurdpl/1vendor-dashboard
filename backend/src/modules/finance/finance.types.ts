@@ -490,10 +490,26 @@ export type RegistryPage={requestCursor:string|null;nextCursor:string|null;total
 export type RegistryReadOptions={query?:unknown;actorId?:string};
 
 /** R03 opt-in display history only; legacy DTOs and financial authority remain unchanged. */
-export type FinanceHistoryKind='payouts'|'adjustments'|'debt-events'|'debt-offsets';
+export type FinanceHistoryKind='payments'|'payouts'|'adjustments'|'debt-events'|'debt-offsets';
 export type FinanceHistoryScope={actorId:string;audience:'ADMIN'|'VENDOR';vendorId:string};
 export type FinanceHistoryPage={requestCursor:string|null;nextCursor:string|null;totalRecords:number;matchingCount:number;query:Record<string,string>};
 export type PaymentQueueHistory={scope:Omit<FinanceHistoryScope,'actorId'>;asOf:string;page:FinanceHistoryPage;items:PayoutBatchDto[];ready:FinanceDashboardDto|null;payoutTotalRecords:number;payoutMatchingCount:number;readinessMatches:0|1;workflowCounts:Record<string,number>;periodOptions:string[]};
 export type RefundAdjustmentHistoryPage={scope:Omit<FinanceHistoryScope,'actorId'>;asOf:string;page:FinanceHistoryPage;count:number;statuses:Record<string,number>;workflowCounts:Record<string,number>;records:unknown[]};
 export type DebtEventHistoryPage={scope:Omit<FinanceHistoryScope,'actorId'>;asOf:string;page:FinanceHistoryPage;summary:VendorDebtHistoryDto['summary'];events:Array<Omit<VendorDebtHistoryEventDto,'offsetHistory'>>};
 export type DebtOffsetHistoryPage={scope:Omit<FinanceHistoryScope,'actorId'>;asOf:string;page:FinanceHistoryPage;summary:VendorDebtHistoryDto['summary'];offsets:VendorDebtHistoryOffsetDto[]};
+
+/** Read-only WP5 financial evidence. Never an operational Payout/action DTO. */
+export type PaymentHistoryRow={id:string;vendorId:string;currency:string;status:string;createdAt:string;paidAt:string|null;amountMinor:string;paymentReference:string|null};
+export type PaymentHistoryRegistry={version:1;scope:{vendorId:string;audience:'ADMIN'|'VENDOR'};asOf:string;readOnly:true;page:FinanceHistoryPage;items:PaymentHistoryRow[]};
+export type PaymentEvidence=PaymentHistoryRow&{
+ version:1;scope:{vendorId:string;audience:'ADMIN'|'VENDOR'};asOf:string;readOnly:true;updatedAt:string;
+ amounts:{approvedMinor:string|null;executableMinor:string;frozenMinor:string;recordedMinor:string|null;grossMinor:string;commissionMinor:string;commissionVatMinor:string;shippingMinor:string;refundMinor:string;creditMinor:string;deductionMinor:string;r1OffsetMinor:string};
+ members:Array<{id:string;ledgerId:string;settlementLineId:string|null;settlementId:string|null;amountMinor:string}>;
+ settlements:Array<{id:string;status:string;contract:string;currentAuthority:boolean}>;
+ sources:Array<{reference:FinancialSourceReference;recordId:string;representation:string;status:string;amountMinor:string|null;authorityVerification:'VERIFIED'|'UNKNOWN';authorityReason:string|null}>;
+ offsets:Array<{id:string;amountMinor:string;representation:'ATTRIBUTABLE_R1_OFFSET'|'HISTORICAL_AGGREGATE_OFFSET';sourceReference:FinancialSourceReference|null}>;
+ relatedAttempts:Array<{id:string;status:string;settlementId:string}>;
+ lifecycle:{createdAt:string;paidAt:string|null;recordedAt:string|null;destinationCapturedAt:string|null;releasedAt:string|null;cashlessCompletedAt:string|null;eftExecutedAt:string|null;eftDeclaredAt:string|null};
+ coverage:{membership:'VERIFIED'|'UNKNOWN';approvedAmount:'VERIFIED'|'UNKNOWN';referencedSourceAuthority:'VERIFIED'|'UNKNOWN'|'NOT_APPLICABLE';reasons:string[]};
+ admin?:{captured:null|{iban:string;beneficiary:string;profileId:string;version:number;recordedBy:string;recordedAt:string;capturedBy:string;capturedAt:string};current:null|{iban:string|null;beneficiary:string|null;profileId:string;version:number;recordedBy:string|null;recordedAt:string|null};destinationComparison:'SAME'|'DIFFERENT'|'UNKNOWN';paidBy:string|null;attestedBy:string|null;eftAmountMinor:string|null;cancellation:null|{actorId:string|null;reason:string|null;confirmedEftNotSent:boolean};sentEftReconciliation:null|{confirmedExecutedToFrozenDestination:true;amountMinor:string;currency:string;attestedAt:string;actorId:string}};
+};

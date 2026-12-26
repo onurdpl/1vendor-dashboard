@@ -2,14 +2,21 @@ import type {FinanceHistoryKind,FinanceHistoryScope,FinanceHistoryPage} from './
 /** Resource-local R03 display protocol. No writer, balance, eligibility or financial ownership logic. */
 export class FinanceHistoryQueryError extends Error {}
 const invalid=():never=>{throw new FinanceHistoryQueryError('Invalid history query or cursor context.');};
+/** Canonical UTC inspection interval; never financial execution authority. */
+export function financeHistoryInterval(from:unknown,before:unknown){
+ const value=(v:unknown)=>{if(v===undefined||v==='')return undefined;if(typeof v!=='string'||!Number.isFinite(Date.parse(v))||new Date(v).toISOString()!==v)return invalid();return v;};
+ const start=value(from),end=value(before);if(start&&end&&start>=end)return invalid();return {from:start,before:end};
+}
 export function historyQuery(kind:FinanceHistoryKind,input:unknown,scope:FinanceHistoryScope){
  if(!input||typeof input!=='object'||Array.isArray(input))return invalid();const raw=input as Record<string,unknown>;if(raw.cursor!==undefined&&raw.cursor==='')return invalid();
- const defaults:Record<string,string>=kind==='payouts'?{q:'',status:'all',workflow:'all',period:'all',highValueOnly:'false',labelTimeZone:''}:kind==='adjustments'?{q:'',status:'all',workflow:'all',periodStart:'',periodEnd:'',highValueOnly:'false'}:{q:''};
- const allowed=[...Object.keys(defaults),'pagination','cursor',...(kind.startsWith('debt-')?['view']:['vendorId'])];
+ const defaults:Record<string,string>=kind==='payments'?{q:'',status:'all'}:kind==='payouts'?{q:'',status:'all',workflow:'all',period:'all',highValueOnly:'false',labelTimeZone:''}:kind==='adjustments'?{q:'',status:'all',workflow:'all',periodStart:'',periodEnd:'',highValueOnly:'false'}:{q:''};
+ const allowed=[...Object.keys(defaults),'pagination','cursor',...(kind==='payments'?['paidFrom','paidBefore']:kind.startsWith('debt-')?['view']:['vendorId'])];
  if(Object.keys(raw).some(k=>!allowed.includes(k))||Object.values(raw).some(v=>typeof v!=='string')||raw.pagination!=='keyset')return invalid();
- if(kind.startsWith('debt-')){if(raw.view!==(kind==='debt-events'?'events':'offsets'))return invalid();}else if(raw.vendorId!==scope.vendorId)return invalid();
+ if(kind.startsWith('debt-')){if(raw.view!==(kind==='debt-events'?'events':'offsets'))return invalid();}else if(kind!=='payments'&&raw.vendorId!==scope.vendorId)return invalid();
  const query={...defaults};for(const k of Object.keys(defaults))if(raw[k]!==undefined)query[k]=String(raw[k]);query.q=query.q.trim().toLowerCase();if(query.q.length>512)return invalid();
+ if(kind==='payments'){const interval=financeHistoryInterval(raw.paidFrom,raw.paidBefore);if(interval.from)query.paidFrom=interval.from;if(interval.before)query.paidBefore=interval.before;}
  if('highValueOnly'in query&&!['true','false'].includes(query.highValueOnly))return invalid();
+ if(kind==='payments'&&!['all','DRAFT','REVIEW','PAID','CANCELLED','CASHLESS_COMPLETED','APPROVED','EXECUTION_PENDING','PAID_PLACEHOLDER'].includes(query.status))return invalid();
  if(kind==='payouts'){
   if(!['all','ready_to_prepare','draft','review','approved','execution_pending','paid','cashless_completed','paid_placeholder','cancelled'].includes(query.status)||!['all','ready_to_prepare','draft','review','approved','paid','cashless_completed','cancelled'].includes(query.workflow)||!['all','current','unknown'].includes(query.period)&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(query.period))return invalid();
   try{if(!query.labelTimeZone) return invalid();new Intl.DateTimeFormat('en-US',{timeZone:query.labelTimeZone}).format(new Date(0));}catch{return invalid();}

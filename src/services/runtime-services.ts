@@ -1904,6 +1904,12 @@ export const runtimeServices = {
     },
   },
   finance: {
+    payments: (vendorId:string,audience:'ADMIN'|'VENDOR',query:import('../lib/api/contracts').HistoryReadQuery,signal?:AbortSignal) => runtimeConfig.apiMode==='real'
+      ? realFinance.getPaymentRegistry(vendorId,audience,query,signal)
+      : Promise.resolve({version:1 as const,scope:{vendorId,audience},asOf:new Date().toISOString(),readOnly:true as const,page:{requestCursor:query.cursor??null,nextCursor:null,totalRecords:0,matchingCount:0,query:{q:query.q??'',status:query.status??'all',...(query.paidFrom?{paidFrom:query.paidFrom}:{}),...(query.paidBefore?{paidBefore:query.paidBefore}:{})}},items:[]}),
+    payment: (vendorId:string,audience:'ADMIN'|'VENDOR',id:string,signal?:AbortSignal) => runtimeConfig.apiMode==='real'
+      ? realFinance.getPaymentEvidence(vendorId,audience,id,signal)
+      : Promise.reject(new Error('No synthetic payment evidence exists.')),
     sources: (vendorId:string,audience:'ADMIN'|'VENDOR',options:ReadRequestOptions&{query?:import('../lib/api/contracts').RegistryQuery&{cursor?:string}}={}) => runtimeConfig.apiMode==='real'
       ? realFinance.getFinancialSources(vendorId,audience,options)
       : Promise.resolve({version:1 as const,asOf:new Date().toISOString(),timezone:'Europe/Istanbul' as const,scope:{vendorId,audience},readOnly:true as const,page:{requestCursor:options.query?.cursor??null,nextCursor:null,totalRecords:0,matchingCount:0,query:registryRequest('sources',options.query).query},coverage:{limit:50 as const,returned:0,totalSourceRecords:0,hasMore:false,complete:!options.query?.cursor},sources:[]} as import('../lib/api/contracts').FinancialSourceRegistry),
@@ -1929,7 +1935,7 @@ export const runtimeServices = {
             record: getMockFinanceDashboard(vendorId).transactions.find((record) => record.id === ledgerId) ?? null,
           }),
     transactions: (vendorId = getCurrentVendorId(), options: {
-      search?: string; status?: string; category?: string; workflow?: string;
+      search?: string; status?: string; category?: string; workflow?: string; createdFrom?:string; createdBefore?:string;
       cursor?: string | null; reference?: FinanceTransactionReference; legacyReferences?: FinanceLegacyReference[];
       signal?: AbortSignal; audience?: 'admin' | 'vendor';
     } = {}) => {
@@ -1938,6 +1944,7 @@ export const runtimeServices = {
       const vendorName = getCurrentVendorContext().vendorName;
       const search = (options.search ?? '').trim().toLowerCase();
       const filtered = getMockFinanceDashboard(vendorId).transactions.filter((record) => {
+        if(options.createdFrom&&record.date<options.createdFrom||options.createdBefore&&record.date>=options.createdBefore)return false;
         if (options.legacyReferences && !matchesFinanceLegacyReferences(record, options.legacyReferences)) return false;
         if (options.reference) {
           const { type, id } = options.reference;

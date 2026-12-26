@@ -1,3 +1,5 @@
+import {formatFinanceTimestamp} from '../lib/financePositionPresentation';
+import {useSearchParams} from 'react-router-dom';
 import {useFinanceHistory,FinanceHistoryNavigation} from '../features/finance/FinanceHistoryPagination';
 import {listRefundAdjustmentHistory,getRefundAdjustmentHistoryDetail} from '../features/finance/refundAdjustmentsApi';
 import {FinancialSourceHistory} from '../features/finance/FinancialSourceHistory';
@@ -55,7 +57,7 @@ import { useQueryResource, type QueryResourceContext } from '../hooks/useQueryRe
 import { useAppReadiness } from '../lib/appReadiness';
 import { getPageReadinessState } from '../lib/pageReadiness';
 import { getCurrentVendorContext, onVendorChange, onSessionReset } from '../lib/auth';
-import { formatCurrency, formatDateTime } from '../services/real/formatting';
+import { formatCurrency } from '../services/real/formatting';
 
 type WorkflowTab = 'all' | 'needs_review' | 'partially_applied' | 'applied' | 'blocked' | 'cancelled';
 type StatusFilter = 'all' | RefundAdjustmentStatus;
@@ -95,13 +97,13 @@ function formatDate(value: string | null | undefined) {
   if (!value) {
     return 'No finance activity recorded yet.';
   }
-  return formatDateTime(value, {
+  return formatFinanceTimestamp(value, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  });
+  },'en-US');
 }
 
 function formatRecordedMoney(amount: string | null, amountMinor: number | null, currency: string | null) {
@@ -267,6 +269,7 @@ function validateReviewScope(data: AdminRefundReviewsResponse, vendorId: string 
 }
 
 export function AdminRefundAdjustmentsPage() {
+  const [linkedParams]=useSearchParams();
   const readiness = useAppReadiness();
   const generationRef = useRef(0), sessionRef = useRef(0);
   const [generation, setGeneration] = useState(0), [sessionGeneration, setSessionGeneration] = useState(0);
@@ -293,7 +296,7 @@ export function AdminRefundAdjustmentsPage() {
   return <section className="op-page refund-adjustments-page">
     <div className="op-page-heading"><div><p className="eyebrow">ADMIN FINANCE</p><h1>Refund Adjustments</h1>
       <p className="page-description">Review selected-Vendor adjustments and refund conflicts before vendor payment.</p></div></div>
-    {ready ? <><FinancialSourceHistory key={'sources:'+workingKey} vendorId={vendor.vendorId} audience="ADMIN" ownerKey={workingKey} enabled={ready}/><RefundVendorWorkspace key={workingKey} ownerKey={workingKey} currentVendorId={vendor.vendorId}
+    {ready ? <><FinancialSourceHistory initialReference={linkedParams.get('sourceType')&&linkedParams.get('sourceId')?{type:linkedParams.get('sourceType')!,id:linkedParams.get('sourceId')!}:undefined} key={'sources:'+workingKey} vendorId={vendor.vendorId} audience="ADMIN" ownerKey={workingKey} enabled={ready}/><RefundVendorWorkspace key={workingKey} ownerKey={workingKey} currentVendorId={vendor.vendorId}
       currentVendorName={vendor.vendorName || vendor.vendorId} isCurrent={currentWorking}/></>
       : <section role="status" className="op-panel-section"><h2>Verified Vendor selection required</h2>
         <p>Use the shared Vendor selector. Ordinary financial reads, actions and Legacy Sync require verified selection and session.</p></section>}
@@ -948,11 +951,11 @@ function RefundVendorWorkspace({ currentVendorId, currentVendorName, ownerKey, i
             </select>
           </label>
           <label>
-            <span>Date from</span>
+            <span>Updated day from (UTC)</span>
             <input type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} />
           </label>
           <label>
-            <span>Date to</span>
+            <span>Updated day through (UTC)</span>
             <input type="date" value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} />
           </label>
           <label className="op-checkbox-row settlement-review-high-value">

@@ -20,7 +20,7 @@ npx playwright install chromium
 
 ## Scope
 
-The 27 mock-mode cases use stable mock data. The 36 guarded HTTP-fixture cases
+The 27 mock-mode cases use stable mock data. The 39 guarded HTTP-fixture cases
 exercise real frontend transport with intercepted synthetic responses. They do not use a real backend or PostgreSQL, call Shopify, mutate payout/refund/shipment behavior, or depend on production identifiers.
 
 Covered flows:
@@ -36,7 +36,7 @@ Covered flows:
 ## Real-backend Financial Correction smokes
 
 The REVIEW vendor-credit, DRAFT vendor-deduction, PAID vendor-deduction, zero-net
-acknowledgement, and approved-settlement/no-payout vendor-deduction smokes use
+acknowledgement, approved-settlement/no-payout vendor-deduction, and controlled Settlement Replacement smokes use
 normal Admin login, a built Vite frontend, a real local backend, and separate disposable
 PostgreSQL 16 databases.
 They are separate from the
@@ -106,9 +106,9 @@ three-day artifact retention. It does not publish raw authentication traces.
 
 ## PR119 portable browser CI populations
 
-`npm run smoke:browser` discovers the original 63 cases in two non-overlapping
+`npm run smoke:browser` discovers 66 cases (63 inherited, two WP5 and one WP6) in two non-overlapping
 Playwright projects: `mock` (27 cases, mock frontend on 127.0.0.1:5173) and
-`guarded-http` (36 cases in finance-overview.spec.ts, real frontend transport on
+`guarded-http` (39 cases in finance-overview.spec.ts, real frontend transport on
 127.0.0.1:5174 with synthetic intercepted HTTP). Both servers use strict ports,
 are owned by Playwright, and cannot reuse a manually running server. Browser
 contexts and storage remain isolated. The existing egress guard remains active.
@@ -131,7 +131,7 @@ gate. Retries are disabled. The inventory is an explicit coverage contract,
 not a reason to omit a future authorized test.
 
 The pinned Docker runner executes two clean full campaigns. Each executes all
-63 frontend cases and then all six existing backend-backed financial smokes,
+66 frontend cases and then all six existing backend-backed financial smokes,
 including their database post-checks and disposable database cleanup. The
 backend-backed harness and its financial assertions remain unchanged. Verified
 per-campaign summaries and existing sanitized diagnostics are retained by CI.
@@ -139,3 +139,12 @@ Local Chromium acceptance does not establish pinned Linux/Docker acceptance;
 final acceptance requires both complete campaigns and the existing PG16/PG18
 GitHub jobs at the published head. No merge, deployment or financial activation
 is authorized by this test-infrastructure change.
+
+
+## Combined WP5/WP6 reader gate
+
+Both required GitHub jobs run `node scripts/ci/wp5-wp6-read-model.mjs` in addition to their retained financial matrices and two clean Docker browser campaigns. The runner requires `WP56_ADMIN_DATABASE_URL` (explicit loopback `/postgres` maintenance connection), `WP56_POSTGRES_MAJOR` (16 or 18) and optional `WP56_ARTIFACT_DIR` (default Playwright-compatible test-results directory). These are test infrastructure settings, not application runtime controls.
+
+Each invocation creates a uniquely named disposable database, verifies cluster identity, owner and a random database provenance marker, uses the existing snapshot/bootstrap and unchanged migration identities, and runs all WP5 payment-history and WP6 search/date PostgreSQL cases by namespace. Both namespaces must contain only successful selected cases; filtered unrelated suites are not counted as acceptance. Actual identities, case results and independently verified database cleanup are retained as CI artifacts. The initial local runner failures and corrected results belong to the combined publication, not suppressed test outcomes.
+
+The combined browser harness waits for the existing Vendor selector shell before choosing its role-specific control. Exact related-source navigation first opens its existing disclosure and uses matching typed synthetic source identities. No production timing, financial assertion, retry or timeout policy changed.
