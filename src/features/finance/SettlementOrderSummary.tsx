@@ -6,7 +6,7 @@ function Quantity({value}:{value:SettlementQuantity}){
  return <>{value.total} <small>Verified quantity</small></>;
 }
 /** Backend financial rows only. No product allocation or client-side financial totals. */
-export function SettlementOrderSummary({detail}:{detail:SettlementOrderDetail}){
+export function SettlementOrderSummary({detail,audience='VENDOR'}:{detail:SettlementOrderDetail;audience?:'ADMIN'|'VENDOR'}){
  const money=(amount:string|null)=>formatFinanceMinor(amount,detail.currency);
  return <section aria-label="Order-based Settlement details" className="finance-overview-panel" style={{minWidth:0,overflowWrap:'anywhere'}}>
   <h3>Order-based Settlement details</h3>
@@ -25,7 +25,7 @@ export function SettlementOrderSummary({detail}:{detail:SettlementOrderDetail}){
   <section aria-label="Settlement financial applications"><h4>Settlement-level applications</h4><p>Applications are not allocated to Orders. Credit included in the applicable base must not be added again.</p>{detail.applications.length?detail.applications.map(a=><p key={a.id}>{a.type} · {money(a.signedEffectMinor)} · {a.status} · {a.representation}{a.includedInBase?' · Already included in base':''}</p>):<p>No separate financial applications.</p>}</section>
   <p>Frozen Settlement net: <strong>{money(detail.totals.netMinor)}</strong>{detail.totals.baseNetMinor!==null?<> · Applicable base: {money(detail.totals.baseNetMinor)}</>:null}</p>
   <p>Settlement header, executable payment and recorded payment are separate authorities. Approval is not evidence of bank payment.</p>
-  {detail.payments.map(p=><p key={p.payoutId}>Payment unit {p.payoutId} · {p.kind} · {money(p.amountMinor)} · {p.verification}{p.paidAt?` · ${formatFinanceTimestamp(p.paidAt)}`:''}</p>)}
+  {detail.payments.map(p=><p key={p.payoutId}>Payment unit <a href={`${audience==='ADMIN'?'/admin/finance/payment-preparation':'/finance'}?paymentId=${encodeURIComponent(p.payoutId)}`}>{p.payoutId}</a> · {p.kind} · {money(p.amountMinor)} · {p.verification}{p.paidAt?` · ${formatFinanceTimestamp(p.paidAt)}`:''}</p>)}
   {detail.replacesSettlementId&&<p>Predecessor: {detail.replacesSettlementId}</p>}{detail.replacementSettlementId&&<p>Replacement: {detail.replacementSettlementId}</p>}
  </section>;
 }

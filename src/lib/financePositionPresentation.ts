@@ -29,12 +29,35 @@ export function formatFinanceMinor(raw:string|null,currency:string){
   const absolute=value<0n?-value:value;
   return `${value<0n?'-':''}${(absolute/100n).toLocaleString('tr-TR')},${(absolute%100n).toString().padStart(2,'0')} ${currency}`;
 }
-export function formatFinanceTimestamp(value:string|null){
+export function formatFinanceTimestamp(value:string|null,options?:Intl.DateTimeFormatOptions,locale='tr-TR'){
   if(!value||!Number.isFinite(Date.parse(value)))return 'Tarih doğrulanamadı';
-  return new Intl.DateTimeFormat('tr-TR',{timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(value));
+  return new Intl.DateTimeFormat(locale,{...(options??{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}),timeZone:'Europe/Istanbul'}).format(new Date(value));
 }
 export function financeAmountDetail(a:FinancePositionAmount){
   const estimate=['PENDING_MATURITY','ELIGIBLE_UNAPPROVED'].includes(a.position);
   if(a.totalMinor===null||a.verification==='UNKNOWN')return `Toplam bilinmiyor. Bilinen ${estimate?'tahmini ':''}alt toplam: ${formatFinanceMinor(a.knownSubtotalMinor,a.currency)}. Doğrulanamayan kayıt: ${a.unknownRecords}.`;
   return estimate||a.verification==='ESTIMATE'?'Tahmin; kesinleşmiş ödeme yetkisi değildir.':'Doğrulanmış tutar';
+}
+
+/** Calendar-only inspection controls. These bounds never define financial eligibility. */
+export type FinanceRecordPeriod='all'|'week'|'month';
+function calendarParts(at:Date){return Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(at).map(p=>[p.type,p.value]));}
+function utcCalendar(day:string){const at=new Date(day+'T00:00:00.000Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(at.getTime())||at.toISOString().slice(0,10)!==day)throw Error('Enter a valid calendar date.');return at;}
+export function financeCalendarStart(day:string){
+ const target=utcCalendar(day).getTime();let candidate=target;
+ for(let i=0;i<4;i++){const p=calendarParts(new Date(candidate));const observed=Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}.000Z`);const delta=target-observed;if(delta===0)return new Date(candidate).toISOString();candidate+=delta;}
+ throw Error('This calendar boundary cannot be verified.');
+}
+function calendarDay(at:Date){return at.toISOString().slice(0,10);}
+export function financePaidCalendarRange(fromDay:string,throughDay:string){
+ if(fromDay&&throughDay&&fromDay>throughDay)throw Error('Recorded paid through must not precede from.');
+ const from=fromDay?financeCalendarStart(fromDay):undefined;let before:string|undefined;
+ if(throughDay){const day=utcCalendar(throughDay);day.setUTCDate(day.getUTCDate()+1);before=financeCalendarStart(calendarDay(day));}
+ return {...(from?{paidFrom:from}:{}),...(before?{paidBefore:before}:{})};
+}
+export function financeRecordPeriod(period:FinanceRecordPeriod,now=new Date()):{createdFrom?:string;createdBefore?:string}{
+ if(period==='all')return {};const p=calendarParts(now),start=utcCalendar(`${p.year}-${p.month}-${p.day}`),end=new Date(start);
+ if(period==='week'){start.setUTCDate(start.getUTCDate()-(start.getUTCDay()+6)%7);end.setTime(start.getTime());end.setUTCDate(end.getUTCDate()+7);}
+ else{start.setUTCDate(1);end.setTime(start.getTime());end.setUTCMonth(end.getUTCMonth()+1);}
+ return {createdFrom:financeCalendarStart(calendarDay(start)),createdBefore:financeCalendarStart(calendarDay(end))};
 }

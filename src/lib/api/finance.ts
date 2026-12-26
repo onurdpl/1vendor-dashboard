@@ -19,7 +19,7 @@ export function getFinanceDashboard(options: { vendorId?: string | null; signal?
 }
 
 export function getFinanceTransactions(options: {
-  vendorId?: string | null; search?: string; status?: string; category?: string;
+  vendorId?: string | null; search?: string; status?: string; category?: string; createdFrom?:string; createdBefore?:string;
   workflow?: string; cursor?: string | null; reference?: FinanceTransactionReference; legacyReferences?: FinanceLegacyReference[];
   audience: 'admin' | 'vendor'; signal?: AbortSignal;
 }) {
@@ -244,3 +244,6 @@ export async function getFinanceReferenceCandidates(options: {
 export const getScheduledJobHistory=(options:{cursor?:string;signal?:AbortSignal}={})=>runtimeServices.finance.scheduledJobHistory(options);
 export const getScheduledJobHistoryDetail=(id:string,options:{signal?:AbortSignal}={})=>runtimeServices.finance.scheduledJobHistoryDetail(id,options);
 export const getScheduledJobEvidence=(id:string,kind:import('./contracts').ScheduledJobEvidenceKind,options:{cursor?:string;signal?:AbortSignal}={})=>runtimeServices.finance.scheduledJobEvidence(id,kind,options);
+
+export const getPaymentRegistry=(vendorId:string,audience:'ADMIN'|'VENDOR',query:import('./contracts').HistoryReadQuery,signal?:AbortSignal)=>runtimeServices.finance.payments(vendorId,audience,query,signal);
+export const getPaymentEvidence=(vendorId:string,audience:'ADMIN'|'VENDOR',id:string,signal?:AbortSignal)=>runtimeServices.finance.payment(vendorId,audience,id,signal);

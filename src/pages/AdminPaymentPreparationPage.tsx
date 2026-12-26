@@ -1,3 +1,7 @@
+import {formatFinanceTimestamp} from '../lib/financePositionPresentation';
+import {useSearchParams} from 'react-router-dom';
+import {getPaymentEvidence} from '../features/finance/paymentPreparationApi';
+import {PaymentEvidenceAmounts,PaymentEvidenceRelationships,PaymentEvidenceTimeline,PaymentBankEvidence} from '../features/finance/VendorPaymentsPanel';
 import {useFinanceHistory,FinanceHistoryNavigation} from '../features/finance/FinanceHistoryPagination';
 import {listPayoutHistory,getPaymentHistoryDetail} from '../features/finance/paymentPreparationApi';
 import { PayoutPreparationFailureHistory } from '../features/finance/PayoutPreparationFailureHistory';
@@ -94,21 +98,21 @@ const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
 ];
 
 function formatDate(value: string | null | undefined) {
-  return formatDateTime(value, {
+  return value?formatFinanceTimestamp(value, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  }, 'No finance activity recorded yet.');
+  },'en-US'):'No finance activity recorded yet.';
 }
 
 function formatShortDate(value: string | null | undefined) {
-  return formatDateTime(value, {
+  return value?formatFinanceTimestamp(value, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
-  }, 'No payment period');
+  },'en-US'):'No payment period';
 }
 
 function getAmountValue(value: string | null | undefined) {
@@ -188,7 +192,7 @@ function getPaymentPeriodKey(item: PaymentQueueItem) {
   return date ? `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}` : 'unknown';
 }
 
-function getPaymentPeriodLabel(key: string) {
+export function getPaymentPeriodLabel(key: string) {
   if (key === 'current') {
     return 'Current readiness';
   }
@@ -199,7 +203,7 @@ function getPaymentPeriodLabel(key: string) {
   if (!year || !month) {
     return 'No payment period';
   }
-  return formatDateTime(Date.UTC(year, month - 1, 1), { month: 'short', year: 'numeric' }, 'No payment period');
+  return formatDateTime(Date.UTC(year, month - 1, 1), { month: 'short', year: 'numeric',timeZone:'UTC' }, 'No payment period');
 }
 
 function getPaymentLabel(item: PaymentQueueItem) {
@@ -385,6 +389,7 @@ function buildSearchHaystack(item: PaymentQueueItem, vendorLabel: string) {
     item.vendorId,
     payment.primary,
     payment.secondary,
+    ...(item.source==='batch'?[item.batch.id,item.batch.paymentReference]:[]),
     getQueueStatus(item),
     getNextAction(item),
     getIssues(item).join(' '),
@@ -643,6 +648,9 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
   const [periodFilter, setPeriodFilter] = useState('all');
   const [highValueOnly, setHighValueOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [linkedParams,setLinkedParams]=useSearchParams();
+  const linkedPaymentId=linkedParams.get('paymentId')?.trim()??'';
+  const linked=useWorkingResource(['linked-payment',linkedPaymentId||'inactive'],({signal})=>getPaymentHistoryDetail(currentVendorId,linkedPaymentId,signal),{enabled:Boolean(linkedPaymentId)});
   const [pendingAction, setPendingAction] = useState<PendingPaymentAction | null>(null);
   const [actionSubmitting, setActionSubmitting] = useState(false);
   const submittingRef = useRef(false);
@@ -673,7 +681,7 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
       endpoint: '/admin/finance/r1-payout-obligations', placeholderData: () => undefined },
   );
 
-  const historyQuery=useMemo(()=>({q:search.trim().toLowerCase(),status:statusFilter,workflow:workflowTab,period:periodFilter,highValueOnly:String(highValueOnly),labelTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}),[search,statusFilter,workflowTab,periodFilter,highValueOnly]);
+  const historyQuery=useMemo(()=>({q:search.trim().toLowerCase(),status:statusFilter,workflow:workflowTab,period:periodFilter,highValueOnly:String(highValueOnly),labelTimeZone:'Europe/Istanbul'}),[search,statusFilter,workflowTab,periodFilter,highValueOnly]);
   const history=useFinanceHistory('payouts','ADMIN',currentVendorId,ownerKey,historyQuery,async(query,signal)=>{if(!current())throw Error('Payment context changed.');const data=await listPayoutHistory({vendorId:currentVendorId,query,signal});if(!current())throw Error('Payment context changed.');return data;});
   const batchesQuery={...history,data:history.data?.items??null};
   const readinessQuery={...history,data:history.data?.ready??null};
@@ -683,10 +691,12 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
   const periodOptions=history.data?.periodOptions??[];
   const workflowCounts=history.data?.workflowCounts??Object.fromEntries(WORKFLOW_TABS.map(t=>[t.id,0]));
   const visibleItems=queueItems;
-  const baseSelectedItem=visibleItems.find(i=>i.id===selectedId)??visibleItems[0]??null;
+  const queueSelectedItem=visibleItems.find(i=>i.id===selectedId)??visibleItems[0]??null;
+  const baseSelectedItem=linkedPaymentId?(linked.data?{source:'batch' as const,id:'batch:'+linked.data.id,vendorId:currentVendorId,batch:linked.data}:null):queueSelectedItem;
   const exact=useWorkingResource(['admin','payment-history-detail',baseSelectedItem?.source==='batch'?baseSelectedItem.batch.id:'inactive',baseSelectedItem?.source==='batch'?baseSelectedItem.batch.updatedAt:'',baseSelectedItem?.source==='batch'?baseSelectedItem.batch.status:''],({signal})=>getPaymentHistoryDetail(currentVendorId,baseSelectedItem!.source==='batch'?baseSelectedItem!.batch.id:'',signal),{enabled:baseSelectedItem?.source==='batch',placeholderData:()=>undefined});
   const selectedItem:PaymentQueueItem|null=baseSelectedItem?.source==='batch'&&exact.data?.id===baseSelectedItem.batch.id?{...baseSelectedItem,batch:exact.data}:baseSelectedItem;
   useEffect(()=>{setSelectedId(null);setPendingAction(null);},[history.data?.page.requestCursor,historyQuery]);
+  const evidence=useWorkingResource(['payment-evidence',selectedItem?.source==='batch'?selectedItem.batch.id:'inactive',selectedItem?.source==='batch'?selectedItem.batch.updatedAt:''],({signal})=>getPaymentEvidence(currentVendorId,'ADMIN',selectedItem!.source==='batch'?selectedItem!.batch.id:'',signal),{enabled:selectedItem?.source==='batch'});
   const selectedTarget = selectedItem && !history.error && !exact.error && (selectedItem.source==='ready'||Boolean(exact.data)) && !exact.isFetching && !batchesQuery.isFetching && !readinessQuery.isFetching ? JSON.stringify(selectedItem) : '';
   const selectedTargetRef = useRef(''); selectedTargetRef.current = selectedTarget;
   const selectedWaitingReason = selectedItem ? getWaitingReason(selectedItem) : null;
@@ -810,6 +820,7 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
   return (
     <section className="payment-preparation-workspace" aria-label="Selected Vendor payment working area">
       <p>Selected Vendor: <strong>{currentVendorName}</strong> · {currentVendorId}</p>
+      {linked.error ? <p role="alert">The referenced payment is unavailable in this Vendor context. Verify the reference and switch Vendor manually if appropriate.</p> : null}
       {actionSuccess ? <p className="action-feedback action-success" role="status">{actionSuccess}</p> : null}
       {actionError ? <p className="action-feedback action-error" role="alert">{actionError}</p> : null}
 
@@ -843,7 +854,7 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
             </select>
           </label>
           <label>
-            <span>Payment Period</span>
+            <span>Preparation month (UTC)</span>
             <select value={periodFilter} onChange={(event) => setPeriodFilter(event.target.value)}>
               <option value="all">All periods</option>
               {periodOptions.map((option) => (
@@ -900,7 +911,8 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
                     key={item.id}
                     selected={item.id === selectedItem?.id}
                     onSelect={() => {
-                      if (item.id !== selectedItem?.id) {
+                      if (linkedPaymentId || item.id !== selectedItem?.id) {
+                        if(linkedPaymentId){const next=new URLSearchParams(linkedParams);next.delete('paymentId');setLinkedParams(next,{replace:true});}
                         contextVersionRef.current += 1;
                         setPendingAction(null);
                         setSelectedId(item.id);
@@ -935,8 +947,9 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
               {selectedItem ? (
                 <>
                   <MetadataGroup title="Summary">
+                    {selectedItem.source==='batch'&&<><MetadataRow label="Exact payment identity" value={selectedItem.batch.id}/><MetadataRow label="Currency" value={selectedItem.batch.currency}/></>}
                     <MetadataRow label="Vendor" value={getSafeVendorLabel(selectedItem.vendorId, currentVendorId, currentVendorName)} />
-                    <MetadataRow label="Payment Period" value={getPaymentPeriodLabel(getPaymentPeriodKey(selectedItem))} />
+                    <MetadataRow label="Preparation month (UTC)" value={getPaymentPeriodLabel(getPaymentPeriodKey(selectedItem))} />
                     <MetadataRow label="Gross Amount" value={formatPaymentAmount(getGrossAmount(selectedItem))} />
                     <MetadataRow label="Net Payable" value={formatPaymentAmount(getNetPayable(selectedItem))} />
                     <MetadataRow label="Current Status" value={getQueueStatus(selectedItem)} />
@@ -1044,7 +1057,9 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
                     </MetadataGroup>
                   ) : null}
 
+                  {selectedItem.source==='batch'&&(evidence.error?<SectionErrorRetry title="Payment inspection evidence unavailable" description={evidence.error} onRetry={()=>void evidence.refetch()}/>:evidence.data?<PaymentEvidenceAmounts detail={evidence.data}/>:<p>Loading payment inspection evidence…</p>)}
                   <MetadataGroup title="Payment Impact">
+                    {selectedItem.source==='batch'&&<MetadataRow label="Commission VAT" value={formatPaymentAmount(selectedItem.batch.commissionVatAmount)}/>}
                     {(selectedItem.source === 'batch' && hasAmount(selectedItem.batch.correctionCreditAmount)) ||
                       (selectedItem.source === 'ready' && hasAmount(selectedItem.dashboard.payoutBatchSummary?.eligibleCreditAmount)) ? (
                       <MetadataRow label="Financial correction credit" value={selectedItem.source === 'batch'
@@ -1091,57 +1106,9 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
                     />
                   </MetadataGroup>
 
-                  <MetadataGroup title="Related Records">
-                    <MetadataRow
-                      label="Settlements"
-                      value={
-                        selectedItem.source === 'batch'
-                          ? `${selectedItem.batch.lineCount} ${hasAmount(selectedItem.batch.correctionCreditAmount) || hasAmount(selectedItem.batch.correctionDeductionAmount) ? 'settlement sources' : 'settlement rows'}`
-                          : `${selectedItem.dashboard.payoutBatchSummary?.eligibleRowCount ?? 0} eligible settlement rows${(selectedItem.dashboard.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0 ? ` · ${selectedItem.dashboard.payoutBatchSummary?.eligibleCreditCount} correction credit` : ''}`
-                      }
-                    />
-                    <MetadataRow
-                      label="Refund Adjustments"
-                      value={
-                        selectedItem.source === 'batch' && hasAmount(selectedItem.batch.refundAmount)
-                          ? 'Refund deductions present'
-                          : 'No refund adjustment'
-                      }
-                    />
-                    <MetadataRow label="Support" value="No linked support" />
-                  </MetadataGroup>
-
-                  <section className="op-panel-section">
-                    <h4>Timeline</h4>
-                    <ul className="settlement-review-timeline">
-                      {selectedItem.source === 'batch' ? (
-                        <>
-                          <li><strong>Payment draft created</strong><span>{formatDate(selectedItem.batch.createdAt)}</span></li>
-                          {['review', 'approved', 'execution_pending', 'paid', 'paid_placeholder'].includes(selectedItem.batch.status) ? (
-                            <li><strong>Review started</strong><span>{formatDate(selectedItem.batch.updatedAt)}</span></li>
-                          ) : null}
-                          {['approved', 'execution_pending', 'paid'].includes(selectedItem.batch.status) ? (
-                            <li><strong>Approved</strong><span>{formatDate(selectedItem.batch.updatedAt)}</span></li>
-                          ) : null}
-                          {selectedItem.batch.status === 'paid' && selectedItem.batch.paidAt ? (
-                            <li>
-                              <strong>Paid</strong>
-                              <span>{formatDate(selectedItem.batch.paidAt)}</span>
-                              {selectedItem.batch.eftDeclaredAt ? <small>Admin-attested bank EFT time {selectedItem.batch.eftDeclaredAt}</small> : null}
-                              {selectedItem.batch.paymentReference ? <small>Payment reference {selectedItem.batch.paymentReference}</small> : null}
-                            </li>
-                          ) : null}
-                          {selectedItem.batch.status === 'cashless_completed' ? (
-                            <li><strong>Cashless offset completed — no EFT</strong>
-                              <span>{formatDate(selectedItem.batch.updatedAt)}</span></li>
-                          ) : null}
-                          {selectedItem.batch.status === 'cancelled' ? <li><strong>Cancelled</strong><span>{formatDate(selectedItem.batch.updatedAt)}</span></li> : null}
-                        </>
-                      ) : (
-                        <li><strong>No finance activity recorded yet.</strong></li>
-                      )}
-                    </ul>
-                  </section>
+                  {selectedItem.source==='ready'&&<><MetadataGroup title="Related Records"><MetadataRow label="Eligible ledger rows" value={String(selectedItem.dashboard.payoutBatchSummary?.eligibleRowCount??0)}/><MetadataRow label="Refund Adjustments" value="No refund adjustment"/><MetadataRow label="Support" value="No linked support"/></MetadataGroup><section className="op-panel-section"><h4>Timeline</h4><p>No finance activity recorded yet.</p></section></>}
+                  {selectedItem.source==='batch'&&evidence.data&&<><PaymentEvidenceRelationships detail={evidence.data}/><PaymentBankEvidence detail={evidence.data}/><PaymentEvidenceTimeline detail={evidence.data}/></>}
+                  {selectedItem.source==='ready'&&<p>No persisted payment evidence yet.</p>}
                 </>
               ) : (
                 <p className="settlement-compact-empty">Select a payment preparation item to review.</p>

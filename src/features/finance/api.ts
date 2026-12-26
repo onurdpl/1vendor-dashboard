@@ -42,3 +42,5 @@ export type {
   VendorDebtHistory,
   VendorFinancialProfile,
 } from '../../lib/api/contracts';
+
+export {getPaymentRegistry,getPaymentEvidence} from '../../lib/api/finance';

@@ -3428,3 +3428,5 @@ export function assertHistoryResponse(data:{scope:{vendorId:string;audience:stri
  const stable=(q:object)=>JSON.stringify(Object.entries(q).sort(([a],[b])=>a<b?-1:a>b?1:0));const {cursor,pagination,view,vendorId:ignored,...filters}=query;
  if(!data||data.scope.vendorId!==vendorId||data.scope.audience!==audience||!data.page||data.page.requestCursor!==(cursor??null)||stable(data.page.query)!==stable(filters)||!Number.isSafeInteger(data.page.totalRecords)||!Number.isSafeInteger(data.page.matchingCount)||data.page.totalRecords<0||data.page.matchingCount<rows||data.page.matchingCount>data.page.totalRecords||rows>50||typeof data.page.nextCursor!=='string'&&data.page.nextCursor!==null||data.page.nextCursor!==null&&data.page.nextCursor===cursor)throw Error('History page scope/query identity mismatch.');
 }
+
+export type {PaymentHistoryRow,PaymentHistoryRegistry,PaymentEvidence} from '../../../backend/src/modules/finance/finance.types';

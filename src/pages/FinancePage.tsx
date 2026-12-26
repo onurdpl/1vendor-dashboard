@@ -1,3 +1,5 @@
+import {formatFinanceTimestamp,financeRecordPeriod,type FinanceRecordPeriod} from '../lib/financePositionPresentation';
+import {VendorPaymentsPanel} from '../features/finance/VendorPaymentsPanel';
 import {useQueryClient} from '@tanstack/react-query';
 import {DebtHistoryWorkspace} from '../features/finance/FinanceHistoryPagination';
 import {FinancialSourceHistory} from '../features/finance/FinancialSourceHistory';
@@ -51,7 +53,7 @@ import {
   type OperationalLinkInput,
 } from '../lib/operationalCrossLinks';
 import type { FinanceLegacyReference } from '../lib/financePresentation';
-import { formatCurrency, formatDateParts as formatSafeDateParts, formatDateTime, getSafeTimestamp, safeArray, safeStatusLabel } from '../services/real/formatting';
+import { formatCurrency, getSafeTimestamp, safeArray, safeStatusLabel } from '../services/real/formatting';
 import { getFinanceWorkflowAction, type WorkflowActionGuidance as WorkflowActionGuidanceModel } from '../lib/workflowActionGuidance';
 import {
   VENDOR_BLOCKED_FINANCE_HOLD_REASON,
@@ -94,7 +96,7 @@ function getFinanceReferenceScope(searchParams: URLSearchParams): FinanceReferen
   return { kind: 'valid', reference: { type, id } };
 }
 
-type FinanceWorkspaceTab = 'overview' | 'transactions' | 'settlements' | 'sources';
+type FinanceWorkspaceTab = 'overview' | 'transactions' | 'settlements' | 'payments' | 'sources';
 
 type FinanceTimelineItem = {
   label: string;
@@ -108,13 +110,13 @@ type FinanceTimelineItem = {
 const FINANCE_TIMELINE_HELPER = 'Activity entries are previews until settlement review is completed.';
 
 function formatDate(value: string) {
-  return formatDateTime(value, {
+  return formatFinanceTimestamp(value, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  });
+  },'en-US');
 }
 
 function formatOptionalDate(value: string | null | undefined) {
@@ -122,7 +124,8 @@ function formatOptionalDate(value: string | null | undefined) {
 }
 
 function formatDateParts(value: string) {
-  return formatSafeDateParts(value);
+  if(!Number.isFinite(Date.parse(value)))return {date:'—',time:''};
+  return {date:formatFinanceTimestamp(value,{year:'numeric',month:'short',day:'numeric'},'en-US'),time:formatFinanceTimestamp(value,{hour:'2-digit',minute:'2-digit'},'en-US')};
 }
 
 function formatMinorCurrency(valueMinor: number | null | undefined, currency = 'TRY') {
@@ -516,7 +519,7 @@ function getRelativeActivityDay(value: string, audience: 'admin' | 'vendor' = 'a
 }
 
 function getRecordActivityDate(record: FinanceTransaction) {
-  return hasReliablePaidEvidence(record) ? getPaymentEvidenceDate(record) ?? record.date : record.date;
+  return record.date;
 }
 
 function getRecentChangeTitle(record: FinanceTransaction, audience: 'admin' | 'vendor' = 'admin') {
@@ -1441,7 +1444,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
     Boolean(currentVendor.vendorId) &&
     getCurrentVendorContext().vendorId === currentVendor.vendorId;
   const authContextReady = pageReadiness.ready && isCurrentVendorContext();
-  const [activeFinanceTab, setActiveFinanceTab] = useState<FinanceWorkspaceTab>('overview');
+  const [activeFinanceTab, setActiveFinanceTab] = useState<FinanceWorkspaceTab>(()=>searchParams.has('paymentId')?'payments':searchParams.has('settlementId')?'settlements':searchParams.has('sourceId')?'sources':'overview');
   const financeResource = useQueryResource<FinanceDashboard>(
     [...queryKeys.finance.summary(currentVendor.vendorId), vendorGeneration],
     ({ signal }) => isCurrentVendorContext()
@@ -1476,6 +1479,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [recordPeriod,setRecordPeriod]=useState<{value:FinanceRecordPeriod;bounds:ReturnType<typeof financeRecordPeriod>}>({value:'all',bounds:{}});
   const [selectedRecordChoice, setSelectedRecordChoice] = useState<{id:string;requestKey:string} | null>(null);
   const isAdmin = currentUser?.role === 'admin';
   const isVendorUser = currentUser?.role === 'vendor';
@@ -1516,7 +1520,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
   }
   const activeWorkflowFilter = useMemo(() => getFinanceWorkflowFilter(searchParams.get('workflow'), financeAudience), [financeAudience, searchParams]);
   const workflow = activeWorkflowFilter ? 'settlement-review' : 'all';
-  const paginationKey = JSON.stringify([currentVendor.vendorId, vendorGeneration, financeAudience, searchTerm.trim().toLowerCase(), statusFilter, categoryFilter, workflow,
+  const paginationKey = JSON.stringify([currentVendor.vendorId, vendorGeneration, financeAudience, searchTerm.trim().toLowerCase(), statusFilter, categoryFilter, workflow,recordPeriod.bounds,
     reference?.type ?? null, reference?.id ?? null]);
   const [pagination, setPagination] = useState<{ key: string; cursors: Array<string | null>; index: number }>({ key: '', cursors: [null], index: 0 });
   const currentPageIndex = pagination.key === paginationKey ? pagination.index : 0;
@@ -1525,7 +1529,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
     [...queryKeys.finance.transactions(currentVendor.vendorId), paginationKey, currentCursor],
     ({ signal }) => isCurrentVendorContext()
       ? getFinanceTransactions({ vendorId: currentVendor.vendorId, audience: financeAudience, search: searchTerm,
-          status: statusFilter, category: categoryFilter, workflow, cursor: currentCursor, reference, signal })
+          status: statusFilter, category: categoryFilter, workflow, ...recordPeriod.bounds, cursor: currentCursor, reference, signal })
       : Promise.reject(new Error('Vendor context changed.')),
     { enabled: (runtimeConfig.apiMode === 'real' || Boolean(reference)) && referenceScope?.kind !== 'invalid' &&
         authContextReady && activeFinanceTab === 'transactions', placeholderData: () => undefined },
@@ -1572,6 +1576,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
     setSearchTerm('');
     setStatusFilter('all');
     setCategoryFilter('all');
+    setRecordPeriod({value:'all',bounds:{}});
   }
 
   const preparePayoutBatchMutation = useMutationAction(
@@ -1670,7 +1675,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
     : safeArray(transactionsPage?.records).filter((record) => {
         const query = searchTerm.trim().toLowerCase();
         const displayStatus = getPayoutActivityStatusLabel(record, financeAudience);
-        return (!activeWorkflowFilter || isSettlementReviewWorkflowRecord(record, financeAudience)) &&
+        return (!recordPeriod.bounds.createdFrom||record.date>=recordPeriod.bounds.createdFrom)&&(!recordPeriod.bounds.createdBefore||record.date<recordPeriod.bounds.createdBefore)&&(!activeWorkflowFilter || isSettlementReviewWorkflowRecord(record, financeAudience)) &&
           (statusFilter === 'all' || displayStatus === statusFilter) &&
           (categoryFilter === 'all' || record.category === categoryFilter) &&
           (!query || getFinanceSearchableText(record, financeAudience, currentVendor).includes(query));
@@ -1960,6 +1965,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
           Transactions
         </button>
         <button type="button" role="tab" aria-selected={activeFinanceTab==='settlements'} onClick={()=>setActiveFinanceTab('settlements')}>Settlements</button>
+        {isVendorUser&&<button type="button" role="tab" aria-selected={activeFinanceTab==='payments'} onClick={()=>setActiveFinanceTab('payments')}>Payments</button>}
         <button type="button" role="tab" aria-selected={activeFinanceTab==='sources'} onClick={()=>setActiveFinanceTab('sources')}>Adjustments &amp; Debt</button>
       </div>
 
@@ -1967,10 +1973,12 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
         <FinanceOverviewPanel scope={isAdmin?{audience:'ADMIN',vendorId:currentVendor.vendorId}:{audience:'VENDOR',vendorId:currentVendor.vendorId}}
           ownerKey={`${currentUser?.email??''}:${vendorGeneration}`} enabled={authContextReady}/>
 
+      ) : activeFinanceTab==='payments' ? (
+        isVendorUser?<VendorPaymentsPanel key={`${currentVendor.vendorId}:${vendorGeneration}`} vendorId={currentVendor.vendorId} audience="VENDOR" ownerKey={`${currentUser?.email??''}:${vendorGeneration}`} enabled={authContextReady} initialPaymentId={searchParams.get('paymentId')??undefined}/>:<p>Admin payment inspection remains in the existing workspace. <Link to={'/admin/finance/payment-preparation'+(searchParams.get('paymentId')?'?paymentId='+encodeURIComponent(searchParams.get('paymentId')!):'')}>Open existing Admin Payment Preparation</Link></p>
       ) : activeFinanceTab==='sources' ? (
-        <FinancialSourceHistory key={`${currentVendor.vendorId}:${currentUser?.email??''}:${vendorGeneration}`} audience={isAdmin?'ADMIN':'VENDOR'} vendorId={currentVendor.vendorId} ownerKey={`${currentUser?.email??''}:${vendorGeneration}`} enabled={authContextReady}/>
+        <FinancialSourceHistory initialReference={searchParams.get('sourceType')&&searchParams.get('sourceId')?{type:searchParams.get('sourceType')!,id:searchParams.get('sourceId')!}:undefined} key={`${currentVendor.vendorId}:${currentUser?.email??''}:${vendorGeneration}`} audience={isAdmin?'ADMIN':'VENDOR'} vendorId={currentVendor.vendorId} ownerKey={`${currentUser?.email??''}:${vendorGeneration}`} enabled={authContextReady}/>
       ) : activeFinanceTab==='settlements' ? (
-        <VendorSettlementsPanel key={`${currentVendor.vendorId}:${currentUser?.email??''}:${vendorGeneration}`} audience={isAdmin?'ADMIN':'VENDOR'} vendorId={currentVendor.vendorId} ownerKey={`${currentUser?.email??''}:${vendorGeneration}`} enabled={authContextReady}/>
+        <VendorSettlementsPanel initialSettlementId={searchParams.get('settlementId')??undefined} key={`${currentVendor.vendorId}:${currentUser?.email??''}:${vendorGeneration}`} audience={isAdmin?'ADMIN':'VENDOR'} vendorId={currentVendor.vendorId} ownerKey={`${currentUser?.email??''}:${vendorGeneration}`} enabled={authContextReady}/>
       ) : (
         <>
       {isAdmin ? (
@@ -2062,11 +2070,11 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
                 <option value="Payout">{isVendorUser ? 'Ödeme' : 'Payment review'}</option>
                 <option value="Adjustment">{isVendorUser ? 'Bakiye Düzeltmesi' : 'Adjustment'}</option>
               </select>
-              <select defaultValue="week" aria-label="Date range">
+              <label>Financial record created · Europe/Istanbul<select value={recordPeriod.value} aria-label="Financial record created period" onChange={event=>{const value=event.target.value as FinanceRecordPeriod;setRecordPeriod({value,bounds:financeRecordPeriod(value)});setSelectedRecordId(null);}}>
                 <option value="week">This week</option>
                 <option value="month">This month</option>
                 <option value="all">All time</option>
-              </select>
+              </select></label>
               <button
                 type="button"
                 className="button button-secondary"
@@ -2076,6 +2084,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
               </button>
             </FilterBar>
           </OperationalToolbar>
+          <p>Financial record creation · Europe/Istanbul. This history is not a sales-period report; maturity and recorded payment evidence remain separate.</p>
 
           {activeWorkflowFilter ? (
             <div className="workflow-filter-banner" aria-label="Active workflow filter">
@@ -2105,8 +2114,8 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
 
           <OperationalTable
             columns={isVendorUser
-              ? ['Tarih', 'İşlem Tipi', 'Sipariş', 'Durum', 'Tutar', 'Ödeme Etkisi', 'İşlem']
-              : ['Date', 'Type', 'Order', 'Status', 'Source amount', 'Settlement impact', 'Action']}
+              ? ['Kayıt oluşturulma · İstanbul', 'İşlem Tipi', 'Sipariş', 'Durum', 'Tutar', 'Ödeme Etkisi', 'İşlem']
+              : ['Record created · Istanbul', 'Type', 'Order', 'Status', 'Source amount', 'Settlement impact', 'Action']}
             className="finance-op-table finance-op-table-v2"
           >
             {referenceScope?.kind === 'invalid' ? (
@@ -2722,7 +2731,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
                           <MetadataRow
                             label="Timeline"
                             value={adjustment.events
-                              .map((event) => `${formatAdjustmentStatus(event.eventType)} · ${formatDateTime(event.createdAt)}`)
+                              .map((event) => `${formatAdjustmentStatus(event.eventType)} · ${formatFinanceTimestamp(event.createdAt)}`)
                               .join(', ')}
                           />
                         ) : null}

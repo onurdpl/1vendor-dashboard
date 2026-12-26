@@ -1,4 +1,5 @@
-import {paymentHistoryFixture} from '../../tests/support/finance-position-ui-fixtures';
+import {getPaymentPeriodLabel} from './AdminPaymentPreparationPage';
+import {paymentHistoryFixture,paymentEvidenceFixture} from '../../tests/support/finance-position-ui-fixtures';
 import {getCurrentVendorContext} from '../lib/auth/vendorContext';
 const historyFixtureRecords=vi.hoisted(()=>new Map<string,PayoutBatch>());
 import { StrictMode } from 'react';
@@ -32,6 +33,7 @@ vi.mock('../features/finance/paymentPreparationApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../features/finance/paymentPreparationApi')>();
   return {
     ...actual,
+    getPaymentEvidence:vi.fn(async(v,_a,id)=>{const b=historyFixtureRecords.get(v+':'+id);const d=paymentEvidenceFixture(v,'ADMIN',b?.status.toUpperCase()??'PAID',id);d.paymentReference=b?.paymentReference??null;d.paidAt=b?.paidAt??null;d.lifecycle.paidAt=d.paidAt;return d;}),
     listPayoutPreparationFailures: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
     cancelPayoutBatch: vi.fn(),
     cancelR1ReviewPayout: vi.fn(),
@@ -679,7 +681,7 @@ describe('AdminPaymentPreparationPage', () => {
 
     const panel = screen.getByLabelText('Payment preparation detail panel');
     expect(within(panel).getAllByText('Paid').length).toBeGreaterThan(0);
-    expect(within(panel).getByText('Payment reference EFT-2026-07-04')).toBeInTheDocument();
+    expect(await within(panel).findByText('Payment reference: EFT-2026-07-04')).toBeInTheDocument();
     expect(within(panel).queryByText('Marked paid')).not.toBeInTheDocument();
   });
 
@@ -952,3 +954,5 @@ describe('Correction04 verified canonical payment context', () => {
 it('R03B Ready counts within50, failed Next retains page and retries to every older Payout',async()=>{
  const rows=Array.from({length:101},(_,i)=>makeBatch({id:'r03-'+String(i).padStart(3,'0'),status:'draft',vendorId:'yalispor'}));listPayoutBatchesMock.mockResolvedValue(rows);renderPage();await waitFor(()=>expect(getQueueRows()).toHaveLength(50));expect(screen.getByText(/102 matching \/ 102 authorized/)).toBeVisible();const api=await import('../features/finance/paymentPreparationApi');vi.mocked(api.listPayoutHistory).mockRejectedValueOnce(new Error('Synthetic Next failed'));fireEvent.click(screen.getByRole('button',{name:'Next',exact:true}));await screen.findByText(/confirmed page remains visible/);expect(getQueueRows()).toHaveLength(50);expect(screen.getByRole('button',{name:'Previous',exact:true})).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'Retry page'}));await waitFor(()=>expect(getQueueRows()).toHaveLength(50));await waitFor(()=>expect(screen.getByRole('button',{name:'Next',exact:true})).toBeEnabled());fireEvent.click(screen.getByRole('button',{name:'Next',exact:true}));await waitFor(()=>expect(getQueueRows()).toHaveLength(2));expect(screen.getByRole('button',{name:'Next',exact:true})).toBeDisabled();fireEvent.click(getQueueRows()[1]);await screen.findByRole('button',{name:'Mark for Review',exact:true});expect(preparePayoutBatchMock).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Previous',exact:true}));await waitFor(()=>expect(getQueueRows()).toHaveLength(50));
 });
+
+for(const zone of ['Europe/Istanbul','UTC','America/Los_Angeles'])it(`WP6 preserves literal UTC preparation month labels in ${zone}`,()=>{const old=process.env.TZ;process.env.TZ=zone;try{expect(getPaymentPeriodLabel('2026-03')).toBe('Mar 2026');expect(getPaymentPeriodLabel('2027-01')).toBe('Jan 2027');expect(getPaymentPeriodLabel('current')).toBe('Current readiness');}finally{process.env.TZ=old;}});

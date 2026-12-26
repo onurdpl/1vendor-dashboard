@@ -678,7 +678,7 @@ describe('FinancePage control center', () => {
 
     expect(screen.getByRole('heading', { name: 'Finance' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Search by order #, type, status, amount...')).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Date' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Record created · Istanbul' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Source amount' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Settlement impact' })).toBeInTheDocument();
     expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
@@ -783,7 +783,7 @@ describe('FinancePage control center', () => {
     expect(screen.queryByText('Values update as orders become eligible, refunds are processed, or reviews are completed.')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'This week' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Export' })).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Date range' })).toHaveValue('week');
+    expect(screen.getByRole('combobox', { name: 'Financial record created period' })).toHaveValue('all');
     expect(screen.getByRole('option', { name: 'This week' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'This month' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'All time' })).toBeInTheDocument();
@@ -3866,7 +3866,7 @@ describe('FinancePage control center', () => {
     expect(screen.queryByRole('region',{name:'Yetkili finansal genel görünüm'})).not.toBeInTheDocument();
   });
 
-  it('uses real payment evidence for vendor paid row status and paid date', async () => {
+  it('preserves paid evidence while keeping the original ledger record date as primary', async () => {
     setVendorFinanceUser();
     const paidAt = '2026-07-04T11:30:00Z';
     getFinanceDashboardMock.mockResolvedValue({
@@ -3898,7 +3898,8 @@ describe('FinancePage control center', () => {
     const table = within(container.querySelector('.finance-op-table') as HTMLElement);
 
     expect(await table.findByText('Ödendi')).toBeInTheDocument();
-    expect(table.getByText('Jul 4, 2026')).toBeInTheDocument();
+    expect(table.getByText(new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Istanbul',month:'short',day:'numeric',year:'numeric'}).format(new Date(financeDashboard.transactions[0].date)))).toBeInTheDocument();
+    expect(table.queryByText('Jul 4, 2026')).not.toBeInTheDocument();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Aç' }));
     const panel = getSidePanel(container);
@@ -4228,5 +4229,7 @@ describe('FinancePage control center', () => {
     const api=await import('../lib/api/finance');const list=vi.spyOn(api,'getSettlementRegistry').mockResolvedValue({version:1,asOf:new Date().toISOString(),vendorId:'foreign',readOnly:true,page:{requestCursor:null,nextCursor:null,totalRecords:0,matchingCount:0,query:registryRequest('settlements').query},coverage:{limit:50,returned:0,hasMore:false,complete:true},settlements:[]});
     try{renderFinanceOverviewPage();fireEvent.click(screen.getByRole('tab',{name:'Settlements'}));await screen.findByText('Settlement scope mismatch. Select the applicable Vendor manually.');expect(screen.queryByText('No authorized Settlements.')).not.toBeInTheDocument();}finally{list.mockRestore();}
   });
+
+  it('WP5 keeps Admin payment references in existing Payment Preparation without a second registry',async()=>{renderFinanceOverviewPage(['/finance?paymentId=off-page-payment']);expect(screen.queryByRole('tab',{name:'Payments',exact:true})).not.toBeInTheDocument();expect(screen.getByRole('link',{name:'Open existing Admin Payment Preparation'})).toHaveAttribute('href','/admin/finance/payment-preparation?paymentId=off-page-payment');expect(screen.queryByRole('region',{name:'Vendor Payments'})).not.toBeInTheDocument();});
 
 });

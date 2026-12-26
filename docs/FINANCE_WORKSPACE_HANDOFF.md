@@ -2,7 +2,21 @@
 
 This is the reading guide. [FINANCE_WORKSPACE_OBLIGATIONS.json](FINANCE_WORKSPACE_OBLIGATIONS.json) is the authoritative portable register for the record-accessibility reconciliation and outstanding cross-module obligations. [FINANCIAL_BUGS.md](FINANCIAL_BUGS.md) remains the original financial bug/policy register; this guide does not replace financial authority or the automation roadmap.
 
-## Current stage and owner decision
+## Current WP5 + WP6 disposition
+
+WP5 and WP6 passed combined local acceptance in the isolated release checkout based on released main 0a621dae3c235cb15c20243fe2230914acae0201. The original implementation checkout and accepted WP5 checkpoint remain unchanged. The owner authorized one Draft PR on codex/fin-workspace-wp5-wp6; final-head GitHub CI and owner review remain mandatory before any merge. No production deployment, activation or WP7 authorization. See the combined acceptance section and portable register; earlier package boundaries below remain historical evidence.
+
+## Historical accepted WP5 disposition (original package boundary)
+
+WP5 is implemented with focused local acceptance. All four owner decisions are applied: extend Admin Payment Preparation detail, add Vendor Payments between Settlements and Adjustments & Debt, include authorized DRAFT/REVIEW financial subsets alongside PAID/CANCELLED/CASHLESS_COMPLETED, and reuse WP5D Option A without credential binding. Historical sections below retain their original chronology.
+
+New actual acceptance: 20 focused reader/authorization cases on each of PostgreSQL 16.15 and 18.3; 561 unique unit/component/contract cases; all 65 local browser identities (63 retained plus two WP5), without retries/skips; backend/frontend builds/typechecks, dependency-isolated frontend compilation and diff check. New browser payment evidence uses guarded synthetic HTTP through real frontend transport, distinct from actual database reader proof. Fresh database bootstrap applied the supported schema snapshot and baselined the unchanged 141 migrations; it did not sequentially replay all historical migration SQL.
+
+The 42-entry LOCAL PASS register and inherited obligations remain unchanged. WP5 functionality is not counted as multiple issue fixes. One separate corrected root, WP5-TIMELINE-01, removes unsupported generic updatedAt transition claims; absent historical transition dates remain unavailable. Financial writers, banking/execution policy, source consumption, locks, activation, schema and migrations remain unchanged.
+
+The implementation is detached, unstaged and uncommitted in an isolated worktree. Owner review and separately authorized GitHub publication/remote CI remain next; the two-campaign Docker gate remains intact and was not executed locally because Docker is unavailable. No deployment, production acceptance, target activation or WP6 continuation is authorized. See `wp5Implementation` in the portable obligation register and the WP5 API contract for exact scope.
+
+## Historical R06 stage and owner decision
 
 The owner selected **Option A** in R06: complete the original Finance Workspace pathway, validate corrected Finance accessibility together, and retain independent findings for review when their related development chapters begin. This is sequencing, not correction, permanent acceptance of arbitrary limits, a release waiver or permission to change financial/provider rules.
 
@@ -67,3 +81,21 @@ The exact 42 LOCAL PASS entries and original limitations are embedded verbatim i
 Logo J01–J06 and its provider questionnaire are preserved verbatim. Full frozen financial membership was evaluated independently of abbreviated source references in retained builders. Do not rewrite immutable requests, restore hidden issuance controls, call providers or add retry/ownership rules.
 
 Historical quantity/Order/debt/bank/provenance gaps remain UNKNOWN. Production occurrence, retention, workload, logging/cache, external consumers, non-Chromium coverage, deployed flags/activation, financial integration and separate P05/01C/01D remain gated. Older automation documents contain dated deployment observations; those do not establish current deployment configuration for this candidate.
+
+
+## WP6 approved implementation handoff
+
+WP6 search/date corrections are implemented locally over the accepted unpublished WP5 checkpoint. Use the actual API contract section and FIN_HOTFIX_01B3_6_WP6_SEARCH_DATE_FILTER_IMPLEMENTATION report for exact local evidence, original failures and corrected reruns. Transactions uses ledger record creation; Payments has one retained recorded-paid interval; default history is All time. Istanbul calendar/display and existing UTC operational period identities coexist explicitly. Current balances, source residuals, financial writers/actions, banking, activation and ownership remain unchanged.
+
+All42 inherited LOCAL PASS entries and WP5-TIMELINE-01 remain preserved. The five WP6 roots are separate entries after local validation. Historical quantity/Order/refund/payment/bank/transition provenance remains UNKNOWN where unsupported; no backfill or new financial rule. Combined WP5/WP6 acceptance, remote CI including both complete Docker campaigns and separately authorized publication remain pending. No commit/push/merge/deployment is authorized here. Do not start WP7. Earlier readiness and acceptance sections above remain historical evidence rather than the current stage.
+
+
+## Combined WP5/WP6 local acceptance and Draft publication
+
+The complete default suite passed 5,420 executed cases; 1,596 database-gated cases in 77 PostgreSQL files were reported separately. Focused actual reader/route acceptance passed 26 unique cases on both PostgreSQL 16.15 and 18.3, including exact related payment/Settlement evidence within a paid-period investigation while an older unpaid Settlement remains current authority. The repository-portable CI runner reproduced these cases on both majors with identity/provenance checks and verified cleanup. Fresh bootstrap used the existing schema snapshot plus 141 unchanged migration baselines, not sequential historical migration SQL.
+
+All 66 frontend browser identities passed once without retries, skips or flaky passes (27 mock and 39 guarded HTTP). All six existing real local-backend financial browser scenarios passed their database post-checks. Backend smoke, local API dry run, backend/frontend compilation, dependency-isolated frontend compilation, three process timezones and diff checks passed. Synthetic HTTP browser evidence remains distinct from actual database and real-backend proof. Original failures and corrected results are retained in FIN_HOTFIX_01B3_6_WP5_WP6_COMBINED_ACCEPTANCE_AND_GITHUB_PUBLICATION.
+
+Additional corrections affect test infrastructure only: hydration-safe existing Vendor-selector lookup, disclosure-aware exact typed source fixture navigation, and explicit WP5/WP6 PostgreSQL coverage in both required CI jobs. No financial or application production correction was needed during combined acceptance. All 48 existing corrected-root entries remain verbatim; these harness changes do not inflate that register.
+
+The two complete pinned Docker campaigns were unavailable locally and remain required remote final-head gates, together with all retained financial matrices. New frontend payment readers and interval queries require the new backend API; older frontend requests remain compatible. This diff changes no schema, migration, writer, lifecycle, locking, banking or activation authority and does not establish a need for PR119 maintenance/suspension procedures. Any deployment needs separate owner authorization and proportionate ordering review. Historical UNKNOWNs, production workload/retention, external consumers, FIN-DESIGN-011, 01C/01D, providers, activation/reversal, invoice concurrency, WP7 and P05 remain open where previously established.

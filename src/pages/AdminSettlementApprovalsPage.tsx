@@ -52,7 +52,7 @@ import {
   type SettlementLogoCommissionInvoicePreview,
   type LogoOutgoingInvoiceSyncPreview,
 } from '../features/finance/settlementApprovalsApi';
-import { formatCurrency, formatDateTime, safeArray, safeStatusLabel } from '../services/real/formatting';
+import { formatCurrency, safeArray, safeStatusLabel } from '../services/real/formatting';
 
 type ActionName =
   | 'preview'
@@ -299,7 +299,7 @@ function formatDate(value: string | null | undefined) {
 }
 
 function formatQueueTimelineDate(value: string | null | undefined) {
-  return formatDateTime(value, undefined, 'No finance activity recorded yet.');
+  return value?formatFinanceTimestamp(value,undefined,'en-US'):'No finance activity recorded yet.';
 }
 
 function valueOrDash(value: unknown) {
@@ -3706,7 +3706,7 @@ export function AdminSettlementApprovalsPage() {
         onRequestSettlementAction={handleRequestSettlementAction}
       />
 
-      {visibleApproval?.orderSummary && visibleApproval.orderSummary.vendorId===canonicalVendorId && visibleApproval.orderSummary.settlementId===visibleApproval.id ? <SettlementOrderSummary detail={visibleApproval.orderSummary}/> : null}
+      {visibleApproval?.orderSummary && visibleApproval.orderSummary.vendorId===canonicalVendorId && visibleApproval.orderSummary.settlementId===visibleApproval.id ? <SettlementOrderSummary detail={visibleApproval.orderSummary} audience="ADMIN"/> : null}
 
       {visibleApproval ? <RecordedFinancialInspection key={`${canonicalVendorId}:${vendorGeneration}:${visibleApproval.id}`} approval={visibleApproval}/> : null}
 

@@ -202,6 +202,7 @@ export function mapFinanceRecords(records: FinanceDashboardDto['records']): Fina
 }
 
 export async function getFinanceTransactions(options: {
+  createdFrom?:string; createdBefore?:string;
   vendorId?: string | null;
   search?: string;
   status?: string;
@@ -212,6 +213,8 @@ export async function getFinanceTransactions(options: {
   signal?: AbortSignal;
 }): Promise<{ vendorId: string; records: FinanceTransaction[]; hasNextPage: boolean; nextCursor: string | null }> {
   const params = new URLSearchParams();
+  if (options.createdFrom) params.set('createdFrom',options.createdFrom);
+  if (options.createdBefore) params.set('createdBefore',options.createdBefore);
   if (options.search) params.set('search', options.search);
   if (options.status && options.status !== 'all') params.set('status', options.status);
   if (options.category && options.category !== 'all') params.set('category', options.category);
@@ -642,4 +645,15 @@ export async function getScheduledJobEvidence(id:string,kind:import('../../lib/a
     '/admin/finance/settlement-schedules/auto-draft-job-runs/'+encodeURIComponent(id)+'/evidence?'+query,{skipVendorContext:true,signal:options.signal});
   if(value?.jobRunId!==id||value.kind!==kind)throw new Error('Recorded evidence identity mismatch.');
   assertJobInspectionPage(value);return value;
+}
+
+export async function getPaymentRegistry(vendorId:string,audience:'ADMIN'|'VENDOR',query:import('../../lib/api/contracts').HistoryReadQuery,signal?:AbortSignal){
+ const request={q:'',status:'all',...query,pagination:'keyset'};
+ const data=await apiClient.get<import('../../lib/api/contracts').PaymentHistoryRegistry>('/finance/payments?'+new URLSearchParams(request),{vendorId,signal});
+ const {assertHistoryResponse}=await import('../../lib/api/contracts');assertHistoryResponse(data,vendorId,audience,request,data.items.length);
+ if(data.version!==1||!data.readOnly||new Set(data.items.map(x=>x.id)).size!==data.items.length||data.items.some(x=>x.vendorId!==vendorId))throw Error('Payment registry identity mismatch.');return data;
+}
+export async function getPaymentEvidence(vendorId:string,audience:'ADMIN'|'VENDOR',id:string,signal?:AbortSignal){
+ const data=await apiClient.get<import('../../lib/api/contracts').PaymentEvidence>('/finance/payments/'+encodeURIComponent(id),{vendorId,signal});
+ if(data.version!==1||!data.readOnly||data.id!==id||data.vendorId!==vendorId||data.scope.vendorId!==vendorId||data.scope.audience!==audience||audience==='VENDOR'&&data.admin!==undefined)throw Error('Payment evidence scope mismatch.');return data;
 }
