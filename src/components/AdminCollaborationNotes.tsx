@@ -1,3 +1,4 @@
+import {formatBusinessDateTime} from '../services/real/formatting';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import type { CurrentUser } from '../lib/auth';
 import { MentionText } from './MentionText';
@@ -49,12 +50,12 @@ function writeNotes(notes: AdminCollaborationNote[]) {
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat('en-US', {
+  return formatBusinessDateTime(new Date(value), {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  }).format(new Date(value));
+  });
 }
 
 export function AdminCollaborationNotes({

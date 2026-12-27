@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCurrentUser, setCurrentVendorId, setToken } from '../lib/auth';
 import { queryKeys } from '../lib/api/queryKeys';
 import type { ShopifyOrderBreakdown } from '../features/orders/api';
-import { formatDateTime } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime } from '../services/real/formatting';
 import { AdminShopifyOrderPage } from './AdminShopifyOrderPage';
 
 const getAdminShopifyOrderBreakdownMock = vi.fn<(shopifyOrderId: string) => Promise<ShopifyOrderBreakdown>>();

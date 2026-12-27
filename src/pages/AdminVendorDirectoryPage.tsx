@@ -17,7 +17,7 @@ import { queryKeys } from '../lib/api/queryKeys';
 import { getPageReadinessState } from '../lib/pageReadiness';
 import type { VendorDirectoryItem, VendorDirectoryStatusFilter } from '../lib/api/contracts';
 import { runtimeServices } from '../services/runtime-services';
-import { formatDateTime, parseSafeDate, safeArray } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime, parseSafeDate, safeArray } from '../services/real/formatting';
 
 const STATUS_OPTIONS: Array<{ value: VendorDirectoryStatusFilter; label: string }> = [
   { value: 'all', label: 'All' },

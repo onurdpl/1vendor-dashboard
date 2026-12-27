@@ -17,7 +17,7 @@ import { useAppReadiness } from '../lib/appReadiness';
 import { getPageReadinessState } from '../lib/pageReadiness';
 import { listVendorSupportTicketsPage, type SupportTicket } from '../features/support/api';
 import { formatSupportLabel, getSupportStatusTone } from './AdminSupportTicketsPage';
-import { formatDateTime } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime } from '../services/real/formatting';
 
 function formatDate(value: string | null | undefined) {
   return formatDateTime(value, {

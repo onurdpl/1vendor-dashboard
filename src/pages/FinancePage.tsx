@@ -53,10 +53,11 @@ import {
   type OperationalLinkInput,
 } from '../lib/operationalCrossLinks';
 import type { FinanceLegacyReference } from '../lib/financePresentation';
-import { formatCurrency, getSafeTimestamp, safeArray, safeStatusLabel } from '../services/real/formatting';
+import { formatCurrency, businessDayDistance, getSafeTimestamp, safeArray, safeStatusLabel } from '../services/real/formatting';
 import { getFinanceWorkflowAction, type WorkflowActionGuidance as WorkflowActionGuidanceModel } from '../lib/workflowActionGuidance';
 import {
   VENDOR_BLOCKED_FINANCE_HOLD_REASON,
+  PREPARATION_ESTIMATE_NOTE,
   getFinanceNeedsReviewBreakdown,
   getFinanceOperationalProjection,
   getPayoutBatchStatusLabel,
@@ -500,15 +501,8 @@ function getVendorPayoutBatchStatusLabel(status: string, hasPaidEvidence = false
 }
 
 function getRelativeActivityDay(value: string, audience: 'admin' | 'vendor' = 'admin') {
-  const timestamp = getSafeTimestamp(value);
-  if (!timestamp) {
-    return audience === 'vendor' ? 'Yakın zamanda' : 'Recent';
-  }
-  const today = new Date();
-  const activity = new Date(timestamp);
-  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-  const activityStart = new Date(activity.getFullYear(), activity.getMonth(), activity.getDate()).getTime();
-  const dayDifference = Math.round((todayStart - activityStart) / 86_400_000);
+  const dayDifference = businessDayDistance(value);
+  if (dayDifference === null) return audience === 'vendor' ? 'Yakın zamanda' : 'Recent';
   if (dayDifference <= 0) {
     return audience === 'vendor' ? 'Bugün' : 'Today';
   }
@@ -1996,9 +1990,9 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
           <div className="finance-compact-group finance-compact-card finance-compact-card-primary" aria-label="Settlement">
             <span className="finance-compact-label">SETTLEMENT</span>
             <div className="finance-compact-metrics">
-              <span><strong className={(financeView.payoutBatchSummary?.eligibleRowCount ?? 0) === 0 ? 'finance-summary-value-muted' : undefined}>{financeView.payoutBatchSummary?.eligibleRowCount ?? 0}</strong> Review-ready rows</span>
+              <span><strong className={(financeView.payoutBatchSummary?.eligibleRowCount ?? 0) === 0 ? 'finance-summary-value-muted' : undefined}>{financeView.payoutBatchSummary?.eligibleRowCount ?? 0}</strong> Eligible ledger records</span>
               {typeof eligibleNetEstimate === 'string' && eligibleNetEstimate.trim() ? (
-                <span><strong className={isZeroCurrencyValue(eligibleNetEstimate) ? 'finance-summary-value-muted' : undefined}>{eligibleNetEstimate}</strong> Eligible net estimate</span>
+                <span><strong className={isZeroCurrencyValue(eligibleNetEstimate) ? 'finance-summary-value-muted' : undefined}>{eligibleNetEstimate}</strong> Ledger / Credit net estimate</span>
               ) : null}
             </div>
           </div>
@@ -2262,7 +2256,7 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
           ) : null}
 
           <div className="finance-info-footer">
-            <section className="finance-footer-card">
+            {!isVendorUser&&(<section className="finance-footer-card">
               <div>
                 <p className="eyebrow">{isVendorUser ? 'Satıcı Profili' : 'Vendor profile'}</p>
                 <h3>{isVendorUser ? `${currentVendor.vendorName} ödeme koşulları` : `${currentVendor.vendorName} marketplace terms`}</h3>
@@ -2281,48 +2275,38 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
                 <MetadataRow label={isVendorUser ? 'Ödeme bekleme süresi' : 'Settlement delay'} value={isVendorUser ? `${financeView.profile?.settlementDelayDays ?? 21} gün` : `${financeView.profile?.settlementDelayDays ?? 21} days`} />
               </div>
               <StatusBadge tone="neutral">{isVendorUser ? 'Salt okunur ödeme koşulları' : 'Read-only finance policy'}</StatusBadge>
-            </section>
+            </section>)}
 
             <section className="finance-footer-card">
               <div>
-                <p className="eyebrow">{isVendorUser ? 'İncelemede' : 'Settlement review'}</p>
-                <h3>{isVendorUser ? 'İncelemede Bekleyen Tutar' : 'Draft settlement payment review'}</h3>
+                <p className="eyebrow">{isVendorUser ? 'Salt okunur' : 'Prospective preparation'}</p>
+                <h3>{isVendorUser ? 'Ödeme hazırlığı önizlemesi' : 'Preparation estimate'}</h3>
                 <p className="page-description">
                   {isVendorUser
-                    ? 'İncelemede bekleyen ödeme hareketlerinin salt okunur görünümü.'
-                    : 'Prepare eligible estimate rows for review. No payment is executed here.'}
+                    ? 'Bu önizleme kesinleşmiş ödeme tutarı değildir. Diğer düzeltmeler ve hazırlama koşulları ödeme hazırlanırken doğrulanır.'
+                    : PREPARATION_ESTIMATE_NOTE}
                 </p>
               </div>
               <div className="finance-profile-summary">
-                <MetadataRow label={isVendorUser ? 'İncelemede bekleyen hareket' : 'Rows pending review'} value={financeView.payoutBatchSummary?.eligibleRowCount ?? 0} />
-                <MetadataRow label={isVendorUser ? 'Düzeltme öncesi tahmini ödeme' : 'Estimated payment before adjustments'} value={financeValueOrUnknown(financeView.payoutBatchSummary?.eligibleNetAmount ?? financeView.summary.payableBalance ?? financeView.summary.payoutEstimate)} />
+                {isAdmin&&<><MetadataRow label="Eligible ledger records" value={financeView.payoutBatchSummary?.eligibleRowCount??0}/><MetadataRow label="Eligible Correction Credits" value={financeView.payoutBatchSummary?.eligibleCreditCount??0}/></>}
+                <MetadataRow label={isVendorUser ? 'Kayıt ve Credit tahmini' : 'Ledger / Credit net estimate'} value={financeValueOrUnknown(financeView.payoutBatchSummary?.eligibleNetAmount)} />
                 <MetadataRow
-                  label={isVendorUser ? 'Açık bakiye düzeltmesi' : 'Outstanding balance adjustment'}
+                  label={isVendorUser ? 'Açık bakiye borcu' : 'Outstanding balance debt'}
                   value={<span className={isZeroCurrencyValue(financeView.payoutBatchSummary?.outstandingDebtAmount) ? undefined : 'finance-deduction-value'}>
                     {financeValueOrUnknown(financeView.payoutBatchSummary?.outstandingDebtAmount ?? financeView.summary.outstandingVendorDebt)}
                   </span>}
                 />
-                <MetadataRow label={isVendorUser ? 'Bakiye düzeltmesi önizlemesi' : 'Balance adjustment preview'} value={financeValueOrUnknown(financeView.payoutBatchSummary?.debtOffsetPreviewAmount)} />
+                <MetadataRow label={isVendorUser ? 'Tahmini borç mahsubu' : 'Debt offset preview'} value={financeValueOrUnknown(financeView.payoutBatchSummary?.debtOffsetPreviewAmount)} />
                 <MetadataRow
-                  label={isVendorUser ? 'Düzeltme sonrası net tutar' : 'Net after balance adjustment'}
-                  value={<span className={getBalanceTone(financeView.payoutBatchSummary?.netEligibleAfterDebtOffset ?? financeView.summary.netPayableAfterDebt) === 'danger' ? 'finance-deduction-value' : 'finance-payout-value'}>
-                    {financeValueOrUnknown(financeView.payoutBatchSummary?.netEligibleAfterDebtOffset ?? financeView.summary.netPayableAfterDebt)}
+                  label={isVendorUser ? 'Mahsup sonrası tahmini tutar' : 'After debt preview'}
+                  value={<span className={getBalanceTone(financeView.payoutBatchSummary?.netEligibleAfterDebtOffset) === 'danger' ? 'finance-deduction-value' : 'finance-payout-value'}>
+                    {financeValueOrUnknown(financeView.payoutBatchSummary?.netEligibleAfterDebtOffset)}
                   </span>}
-                />
-                <MetadataRow label={isVendorUser ? 'İnceleme bekleyen' : 'Needs review'} value={financeView.payoutBatchSummary?.blockedRowCount ?? 0} />
-                <MetadataRow
-                  label={isVendorUser ? 'Son inceleme durumu' : 'Latest draft review'}
-                  value={
-                    financeView.payoutBatchSummary?.latestBatch
-                      ? `${isVendorUser ? getVendorPayoutBatchStatusLabel(financeView.payoutBatchSummary.latestBatch.status, Boolean(financeView.payoutBatchSummary.latestBatch.paidAt)) : getPayoutBatchStatusLabel(financeView.payoutBatchSummary.latestBatch.status, financeAudience)} · ${financeView.payoutBatchSummary.latestBatch.netAmount}`
-                      : isVendorUser
-                        ? 'Planlanan inceleme yok'
-                        : 'No draft prepared'
-                  }
                 />
                 {hasR1Payment && latestR1Batch ? (
                   <>
-                    <MetadataRow label={isVendorUser ? 'Onaylanmış hak ediş' : 'Approved entitlement'}
+                    {isAdmin&&<>
+                    <MetadataRow label={isVendorUser ? 'R1 öncesi kayıtlı tutar' : 'Recorded amount before R1 offset'}
                       value={financeValueOrUnknown(latestR1Batch.r1ApprovedPayable)} />
                     <MetadataRow label={isVendorUser ? 'Doğrulanmış iade mahsubu' : 'Verified refund offset'}
                       value={financeValueOrUnknown(latestR1Batch.r1RefundOffsetAmount)} />
@@ -2332,7 +2316,8 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
                       value={latestR1Batch.status === 'cashless_completed' ? '0.00 TRY — EFT yapılmadı' :
                         latestR1Batch.status === 'paid' ? latestR1Batch.netAmount :
                           isVendorUser ? 'Henüz ödenmedi' : 'Not paid yet'} />
-                    <MetadataRow label={isVendorUser ? 'Açık iade / borç yükümlülüğü' : 'Outstanding refund / debt obligation'}
+                    </>}
+                    <MetadataRow label={isVendorUser ? 'Güncel açık iade / borç yükümlülüğü' : 'Outstanding refund / debt obligation'}
                       value={payoutOffsetObligations?.status === 'VERIFIED'
                         ? `${payoutOffsetObligations.outstandingRefundAmount} / ${payoutOffsetObligations.outstandingDebtAmount}`
                         : isVendorUser ? 'Doğrulanamadı' : 'Unknown'} />
@@ -2351,16 +2336,16 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
                     disabled={!authContextReady || !finance || preparePayoutBatchMutation.isPending || ((financeView.payoutBatchSummary?.eligibleRowCount ?? 0) === 0 && (financeView.payoutBatchSummary?.eligibleCreditCount ?? 0) === 0)}
                     onClick={() => preparePayoutBatchMutation.mutate(undefined)}
                   >
-                    {preparePayoutBatchMutation.isPending ? 'Preparing...' : 'Prepare draft review'}
+                    {preparePayoutBatchMutation.isPending ? 'Preparing...' : 'Request preparation'}
                   </button>
                   <StatusBadge tone={(financeView.payoutBatchSummary?.eligibleRowCount ?? 0) > 0 || (financeView.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0 ? 'success' : 'neutral'}>
                     {(financeView.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0
                       ? `${financeView.payoutBatchSummary?.eligibleCreditCount} correction credit ready`
-                      : (financeView.payoutBatchSummary?.eligibleRowCount ?? 0) > 0 ? 'Rows pending review' : 'No review rows'}
+                      : (financeView.payoutBatchSummary?.eligibleRowCount ?? 0) > 0 ? 'Eligible ledger records' : 'No eligible financial records in this estimate'}
                   </StatusBadge>
                 </div>
               ) : (
-                <StatusBadge tone="neutral">Salt okunur tahmini ödeme</StatusBadge>
+                <p><Link to="/vendor/profile#vendor-profile-finance">Ödeme koşullarım</Link> · Hazırlanan ve kaydedilen ödemeler için Ödemeler sekmesini kullanın. Güncel yükümlülükler geçmiş ödeme kesintilerinden ayrıdır.</p>
               )}
             </section>
           </div>

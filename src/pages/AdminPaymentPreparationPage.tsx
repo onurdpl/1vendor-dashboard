@@ -1,3 +1,4 @@
+import {getPaymentPreparationGuidance,type PaymentPreparationIssue} from '../lib/financeOperationalProjection';
 import {formatFinanceTimestamp} from '../lib/financePositionPresentation';
 import {useSearchParams} from 'react-router-dom';
 import {getPaymentEvidence} from '../features/finance/paymentPreparationApi';
@@ -39,9 +40,9 @@ import { formatCurrency, formatDateTime, parseSafeDate } from '../services/real/
 
 type WorkflowTab = 'all' | 'ready_to_prepare' | 'draft' | 'review' | 'approved' | 'paid' | 'cashless_completed' | 'cancelled';
 type StatusFilter = 'all' | 'ready_to_prepare' | PayoutBatchStatus;
-type QueueStatus = 'Ready' | 'Needs Review' | 'In Review' | 'Approved' | 'Paid' | 'Cashless Completed' | 'Cancelled';
-type NextAction = 'Prepare Batch' | 'Mark for Review' | 'Mark Paid' | 'Complete Cashless' | 'No action available';
-type IssueLabel = 'Refund' | 'Debt' | 'Hold' | 'Ready';
+type QueueStatus = 'Preparation estimate' | 'Needs Review' | 'In Review' | 'Approved' | 'Paid' | 'Cashless Completed' | 'Cancelled';
+type NextAction = 'Request preparation' | 'Mark for Review' | 'Mark Paid' | 'Complete Cashless' | 'No action available';
+type IssueLabel = PaymentPreparationIssue;
 type PaymentAction = 'prepare' | 'mark_review' | 'mark_paid' | 'cancel' | 'cancel_review' | 'complete_cashless';
 
 type PaymentQueueItem =
@@ -75,7 +76,7 @@ const HIGH_VALUE_AMOUNT = 100000;
 
 const WORKFLOW_TABS: Array<{ id: WorkflowTab; label: string }> = [
   { id: 'all', label: 'All' },
-  { id: 'ready_to_prepare', label: 'Ready' },
+  { id: 'ready_to_prepare', label: 'To prepare' },
   { id: 'draft', label: 'Needs Review' },
   { id: 'review', label: 'In Review' },
   { id: 'approved', label: 'Approved' },
@@ -86,7 +87,7 @@ const WORKFLOW_TABS: Array<{ id: WorkflowTab; label: string }> = [
 
 const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
   { value: 'all', label: 'All statuses' },
-  { value: 'ready_to_prepare', label: 'Ready' },
+  { value: 'ready_to_prepare', label: 'To prepare' },
   { value: 'draft', label: 'Needs Review' },
   { value: 'review', label: 'In Review' },
   { value: 'approved', label: 'Approved' },
@@ -104,7 +105,7 @@ function formatDate(value: string | null | undefined) {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  },'en-US'):'No finance activity recorded yet.';
+  },'en-US'):'Current estimate — no persisted Payout date';
 }
 
 function formatShortDate(value: string | null | undefined) {
@@ -139,14 +140,14 @@ function getAmountValue(value: string | null | undefined) {
 
 function formatPaymentAmount(value: string | null | undefined, currency = 'TRY') {
   if (!value) {
-    return 'No payment evidence yet';
+    return 'Amount unavailable';
   }
   if (!/\d/.test(value)) {
     return value;
   }
   const amount = getAmountValue(value);
   if (!Number.isFinite(amount)) {
-    return 'No payment evidence yet';
+    return 'Amount unavailable';
   }
   return formatCurrency(amount.toFixed(2), currency);
 }
@@ -181,7 +182,7 @@ function getSafeVendorLabel(vendorId: string, currentVendorId: string, currentVe
 }
 
 function getItemUpdatedAt(item: PaymentQueueItem) {
-  return item.source === 'batch' ? item.batch.updatedAt : item.dashboard.payoutBatchSummary?.latestBatch?.updatedAt ?? null;
+  return item.source === 'batch' ? item.batch.updatedAt : null;
 }
 
 function getPaymentPeriodKey(item: PaymentQueueItem) {
@@ -194,7 +195,7 @@ function getPaymentPeriodKey(item: PaymentQueueItem) {
 
 export function getPaymentPeriodLabel(key: string) {
   if (key === 'current') {
-    return 'Current readiness';
+    return 'Current estimate';
   }
   if (key === 'unknown') {
     return 'No payment period';
@@ -209,8 +210,8 @@ export function getPaymentPeriodLabel(key: string) {
 function getPaymentLabel(item: PaymentQueueItem) {
   if (item.source === 'ready') {
     return {
-      primary: 'Ready payment preparation',
-      secondary: `${item.dashboard.payoutBatchSummary?.eligibleRowCount ?? 0} eligible settlement rows${(item.dashboard.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0 ? ` · ${item.dashboard.payoutBatchSummary?.eligibleCreditCount} correction credit` : ''}`,
+      primary: 'Preparation estimate',
+      secondary: `${item.dashboard.payoutBatchSummary?.eligibleRowCount ?? 0} eligible ledger records${(item.dashboard.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0 ? ` · ${item.dashboard.payoutBatchSummary?.eligibleCreditCount} correction credit` : ''}`,
     };
   }
   return {
@@ -221,7 +222,7 @@ function getPaymentLabel(item: PaymentQueueItem) {
 
 function getGrossAmount(item: PaymentQueueItem) {
   if (item.source === 'ready') {
-    return item.dashboard.summary?.grossSales ?? 'No payment evidence yet';
+    return item.dashboard.payoutBatchSummary?.eligibleNetAmount ?? 'Estimate unavailable';
   }
   return item.batch.grossAmount;
 }
@@ -229,14 +230,14 @@ function getGrossAmount(item: PaymentQueueItem) {
 function getNetPayable(item: PaymentQueueItem) {
   if (item.source === 'ready') {
     const summary = item.dashboard.payoutBatchSummary;
-    return summary?.netEligibleAfterDebtOffset ?? summary?.eligibleNetAmount ?? item.dashboard.summary?.payableBalance ?? 'No payment evidence yet';
+    return summary?.netEligibleAfterDebtOffset ?? summary?.eligibleNetAmount ?? 'Estimate unavailable';
   }
   return item.batch.netAmount;
 }
 
 function getQueueStatus(item: PaymentQueueItem): QueueStatus {
   if (item.source === 'ready') {
-    return 'Ready';
+    return 'Preparation estimate';
   }
   if (item.batch.status === 'draft') {
     return 'Needs Review';
@@ -266,68 +267,21 @@ function getQueueStatus(item: PaymentQueueItem): QueueStatus {
 }
 
 function getStatusTone(status: QueueStatus) {
-  if (status === 'Ready' || status === 'Approved' || status === 'Paid' || status === 'Cashless Completed') return 'success' as const;
+  if (status === 'Preparation estimate') return 'neutral' as const;
+  if ( status === 'Approved' || status === 'Paid' || status === 'Cashless Completed') return 'success' as const;
   if (status === 'Needs Review') return 'info' as const;
   if (status === 'In Review') return 'attention' as const;
   if (status === 'Cancelled') return 'neutral' as const;
   return 'neutral' as const;
 }
 
-function getIssues(item: PaymentQueueItem): IssueLabel[] {
-  const issues: IssueLabel[] = [];
-  if (item.source === 'ready') {
-    const summary = item.dashboard.payoutBatchSummary;
-    if ((summary?.blockedRowCount ?? 0) > 0) {
-      issues.push('Hold');
-    }
-    if (hasAmount(summary?.outstandingDebtAmount) || hasAmount(summary?.debtOffsetPreviewAmount)) {
-      issues.push('Debt');
-    }
-    return issues.length > 0 ? issues : ['Ready'];
-  }
+function getIssues(item: PaymentQueueItem): IssueLabel[] { return getPaymentPreparationGuidance(item).issues; }
 
-  if (hasAmount(item.batch.refundAmount)) {
-    issues.push('Refund');
-  }
-  if (hasAmount(item.batch.outstandingDebtAmount) || hasAmount(item.batch.debtOffsetAmount) || hasAmount(item.batch.remainingDebtAmount)) {
-    issues.push('Debt');
-  }
-  if (item.batch.warning) {
-    issues.push('Hold');
-  }
-  if (item.batch.status === 'execution_pending') {
-    issues.push('Hold');
-  }
-  return issues.length > 0 ? issues : ['Ready'];
-}
-
-function getWaitingReason(item: PaymentQueueItem) {
-  if (item.source === 'ready') {
-    const summary = item.dashboard.payoutBatchSummary;
-    if ((summary?.blockedRowCount ?? 0) > 0) {
-      return 'Missing payment evidence';
-    }
-    if (hasAmount(summary?.outstandingDebtAmount) || hasAmount(summary?.debtOffsetPreviewAmount)) {
-      return 'Refund adjustment pending';
-    }
-    return null;
-  }
-
-  if (item.batch.warning) {
-    return item.batch.warning;
-  }
-  if (hasAmount(item.batch.remainingDebtAmount)) {
-    return 'Vendor hold';
-  }
-  if (item.batch.status === 'execution_pending') {
-    return 'Export not ready';
-  }
-  return null;
-}
+function getWaitingReason(item: PaymentQueueItem) { return getPaymentPreparationGuidance(item).guidance; }
 
 function getNextAction(item: PaymentQueueItem): NextAction {
   if (item.source === 'ready') {
-    return 'Prepare Batch';
+    return 'Request preparation';
   }
   if (item.batch.status === 'draft') {
     return 'Mark for Review';
@@ -391,6 +345,7 @@ function buildSearchHaystack(item: PaymentQueueItem, vendorLabel: string) {
     payment.secondary,
     ...(item.source==='batch'?[item.batch.id,item.batch.paymentReference]:[]),
     getQueueStatus(item),
+    item.source==='ready'?'ready_to_prepare ready':null,
     getNextAction(item),
     getIssues(item).join(' '),
     getWaitingReason(item),
@@ -405,7 +360,7 @@ function buildSearchHaystack(item: PaymentQueueItem, vendorLabel: string) {
 function buildQueueItems(vendorId: string, dashboard: FinanceDashboard | null, batches: PayoutBatch[]) {
   const items: PaymentQueueItem[] = [];
   const summary = dashboard?.payoutBatchSummary;
-  if (vendorId && summary && ((summary.eligibleCreditCount ?? 0) > 0 || (summary.eligibleRowCount > 0 && !summary.latestBatch))) {
+  if (vendorId && summary && ((summary.eligibleCreditCount ?? 0) > 0 || summary.eligibleRowCount > 0)) {
     items.push({
       source: 'ready',
       id: `ready:${vendorId}`,
@@ -479,7 +434,7 @@ function PaymentActionConfirmationModal({
     prepare: {
       title: 'Prepare payout batch?',
       body: 'This will prepare a payout batch for the selected payment period.',
-      confirmLabel: 'Prepare Batch',
+      confirmLabel: 'Request preparation',
       pendingLabel: 'Preparing...',
     },
     mark_review: {
@@ -840,6 +795,7 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
         </div>
 
         <FinanceHistoryNavigation history={history}/>
+        {history.data&&<p>{history.data.payoutMatchingCount} matching / {history.data.payoutTotalRecords} authorized persisted payments · {history.data.readinessMatches} preparation estimate. Navigation totals include the estimate.</p>}
         <div className="op-toolbar settlement-review-filters payment-preparation-filters" aria-label="Payment preparation filters">
           <label className="op-search-input">
             <span>Search</span>
@@ -925,15 +881,15 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
                       <small>{payment.secondary}</small>
                     </span>
                     <span>
-                      <strong>{formatPaymentAmount(getGrossAmount(item))}</strong>
-                      <small>Net payable {formatPaymentAmount(getNetPayable(item))}</small>
+                      <strong>{formatPaymentAmount(getGrossAmount(item))}{item.source==='ready'?' estimate':''}</strong>
+                      <small>{item.source==='ready'?'After debt preview':'Net payable'} {formatPaymentAmount(getNetPayable(item))}</small>
                     </span>
                     <span>
                       <StatusBadge tone={getStatusTone(status)}>{status}</StatusBadge>
                     </span>
                     <span className="settlement-review-issue-list payment-preparation-issues">
                       {issues.map((issue) => (
-                        <StatusBadge key={issue} tone={issue === 'Ready' ? 'success' : 'warning'}>{issue}</StatusBadge>
+                        <StatusBadge key={issue} tone={issue === 'Review required' ? 'warning' : 'neutral'}>{issue}</StatusBadge>
                       ))}
                     </span>
                     <span><strong>{getNextAction(item)}</strong></span>
@@ -950,14 +906,14 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
                     {selectedItem.source==='batch'&&<><MetadataRow label="Exact payment identity" value={selectedItem.batch.id}/><MetadataRow label="Currency" value={selectedItem.batch.currency}/></>}
                     <MetadataRow label="Vendor" value={getSafeVendorLabel(selectedItem.vendorId, currentVendorId, currentVendorName)} />
                     <MetadataRow label="Preparation month (UTC)" value={getPaymentPeriodLabel(getPaymentPeriodKey(selectedItem))} />
-                    <MetadataRow label="Gross Amount" value={formatPaymentAmount(getGrossAmount(selectedItem))} />
-                    <MetadataRow label="Net Payable" value={formatPaymentAmount(getNetPayable(selectedItem))} />
+                    <MetadataRow label={selectedItem.source==='ready'?'Ledger / Credit net estimate':'Gross Amount'} value={formatPaymentAmount(getGrossAmount(selectedItem))} />
+                    <MetadataRow label={selectedItem.source==='ready'?'After debt preview':'Net Payable'} value={formatPaymentAmount(getNetPayable(selectedItem))} />
                     <MetadataRow label="Current Status" value={getQueueStatus(selectedItem)} />
                   </MetadataGroup>
 
                   {selectedWaitingReason ? (
                     <section className="op-panel-section">
-                      <h4>Current Blocker</h4>
+                      <h4>{selectedItem.source==='ready'?'Preparation guidance':'Payment context'}</h4>
                       <p className="page-description">{selectedWaitingReason}</p>
                     </section>
                   ) : null}
@@ -973,7 +929,7 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
                             onClick={() => openAction('prepare')}
                             disabled={actionSubmitting}
                           >
-                            Prepare Batch
+                            Request preparation
                           </button>
                         ) : null}
                         {supportedActions.includes('mark_review') ? (
@@ -1058,55 +1014,17 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
                   ) : null}
 
                   {selectedItem.source==='batch'&&(evidence.error?<SectionErrorRetry title="Payment inspection evidence unavailable" description={evidence.error} onRetry={()=>void evidence.refetch()}/>:evidence.data?<PaymentEvidenceAmounts detail={evidence.data}/>:<p>Loading payment inspection evidence…</p>)}
-                  <MetadataGroup title="Payment Impact">
-                    {selectedItem.source==='batch'&&<MetadataRow label="Commission VAT" value={formatPaymentAmount(selectedItem.batch.commissionVatAmount)}/>}
-                    {(selectedItem.source === 'batch' && hasAmount(selectedItem.batch.correctionCreditAmount)) ||
-                      (selectedItem.source === 'ready' && hasAmount(selectedItem.dashboard.payoutBatchSummary?.eligibleCreditAmount)) ? (
-                      <MetadataRow label="Financial correction credit" value={selectedItem.source === 'batch'
-                        ? formatPaymentAmount(selectedItem.batch.correctionCreditAmount ?? '0')
-                        : formatPaymentAmount(selectedItem.dashboard.payoutBatchSummary?.eligibleCreditAmount ?? '0')} />
-                    ) : null}
-                    {selectedItem.source === 'batch' && hasAmount(selectedItem.batch.correctionDeductionAmount) ? (
-                      <MetadataRow label="Financial correction deduction" value={`-${formatPaymentAmount(selectedItem.batch.correctionDeductionAmount ?? '0')}`} />
-                    ) : null}
-                    <MetadataRow
-                      label={selectedItem.source === 'batch' && hasAmount(selectedItem.batch.r1OffsetAmount)
-                        ? 'Settlement refund deductions' : 'Refund deductions'}
-                      value={
-                        selectedItem.source === 'batch'
-                          ? hasAmount(selectedItem.batch.refundAmount)
-                            ? formatPaymentAmount(selectedItem.batch.refundAmount)
-                            : 'No refund adjustment'
-                          : 'No refund adjustment'
-                      }
-                    />
-                    {selectedItem.source === 'batch' && hasAmount(selectedItem.batch.r1OffsetAmount) ? (
-                      <MetadataRow label="Verified R1 payout offsets (refund/debt)"
-                        value={formatPaymentAmount(selectedItem.batch.r1OffsetAmount ?? '0')} />
-                    ) : null}
-                    <MetadataRow
-                      label="Debt deductions"
-                      value={
-                        selectedItem.source === 'batch'
-                          ? formatOptionalPaymentAmount(selectedItem.batch.debtOffsetAmount ?? selectedItem.batch.outstandingDebtAmount, 'No debt adjustment')
-                          : formatOptionalPaymentAmount(
-                            selectedItem.dashboard.payoutBatchSummary?.debtOffsetPreviewAmount ??
-                              selectedItem.dashboard.payoutBatchSummary?.outstandingDebtAmount,
-                            'No debt adjustment',
-                          )
-                      }
-                    />
-                    <MetadataRow
-                      label="Other adjustments"
-                      value={
-                        selectedItem.source === 'batch'
-                          ? `Commission ${formatPaymentAmount(selectedItem.batch.commissionAmount)} · Shipping ${formatPaymentAmount(selectedItem.batch.shippingDeductionAmount)}`
-                          : 'No payment evidence yet'
-                      }
-                    />
-                  </MetadataGroup>
+                  {selectedItem.source==='batch'&&<MetadataGroup title="Payment Impact">
+                    <MetadataRow label="Commission VAT" value={formatPaymentAmount(selectedItem.batch.commissionVatAmount)}/>
+                    {hasAmount(selectedItem.batch.correctionCreditAmount)&&<MetadataRow label="Financial correction credit" value={formatPaymentAmount(selectedItem.batch.correctionCreditAmount)}/>}
+                    {hasAmount(selectedItem.batch.correctionDeductionAmount)&&<MetadataRow label="Financial correction deduction" value={`-${formatPaymentAmount(selectedItem.batch.correctionDeductionAmount)}`}/>}
+                    <MetadataRow label="Settlement refund deductions" value={formatOptionalPaymentAmount(selectedItem.batch.refundAmount,'No recorded refund deduction')}/>
+                    {hasAmount(selectedItem.batch.r1OffsetAmount)&&<MetadataRow label="Verified R1 payout offsets (refund/debt)" value={formatPaymentAmount(selectedItem.batch.r1OffsetAmount)}/>}
+                    <MetadataRow label="Recorded debt offset" value={formatOptionalPaymentAmount(selectedItem.batch.debtOffsetAmount??selectedItem.batch.outstandingDebtAmount,'No recorded debt offset')}/>
+                    <MetadataRow label="Other recorded components" value={`Commission ${formatPaymentAmount(selectedItem.batch.commissionAmount)} · Shipping ${formatPaymentAmount(selectedItem.batch.shippingDeductionAmount)}`}/>
+                  </MetadataGroup>}
 
-                  {selectedItem.source==='ready'&&<><MetadataGroup title="Related Records"><MetadataRow label="Eligible ledger rows" value={String(selectedItem.dashboard.payoutBatchSummary?.eligibleRowCount??0)}/><MetadataRow label="Refund Adjustments" value="No refund adjustment"/><MetadataRow label="Support" value="No linked support"/></MetadataGroup><section className="op-panel-section"><h4>Timeline</h4><p>No finance activity recorded yet.</p></section></>}
+                  {selectedItem.source==='ready'&&<MetadataGroup title="Estimate scope"><MetadataRow label="Eligible ledger records" value={String(selectedItem.dashboard.payoutBatchSummary?.eligibleRowCount??0)}/><MetadataRow label="Eligible Correction Credits" value={String(selectedItem.dashboard.payoutBatchSummary?.eligibleCreditCount??0)}/>{hasAmount(selectedItem.dashboard.payoutBatchSummary?.eligibleCreditAmount)&&<MetadataRow label="Included Correction Credit" value={formatPaymentAmount(selectedItem.dashboard.payoutBatchSummary?.eligibleCreditAmount)}/>}<MetadataRow label="Debt offset preview" value={formatOptionalPaymentAmount(selectedItem.dashboard.payoutBatchSummary?.debtOffsetPreviewAmount,'Estimate unavailable')}/></MetadataGroup>}
                   {selectedItem.source==='batch'&&evidence.data&&<><PaymentEvidenceRelationships detail={evidence.data}/><PaymentBankEvidence detail={evidence.data}/><PaymentEvidenceTimeline detail={evidence.data}/></>}
                   {selectedItem.source==='ready'&&<p>No persisted payment evidence yet.</p>}
                 </>

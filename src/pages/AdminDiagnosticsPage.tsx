@@ -34,7 +34,7 @@ import { queryKeys } from '../lib/api/queryKeys';
 import { useActionFeedback } from '../lib/ui';
 import { runtimeConfig } from '../config/runtime';
 import { runtimeServices } from '../services/runtime-services';
-import { formatDateTime, safeStatusLabel, toTitleCaseLabel } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime, safeStatusLabel, toTitleCaseLabel } from '../services/real/formatting';
 
 function formatDate(value: string | null | undefined) {
   if (!value) {

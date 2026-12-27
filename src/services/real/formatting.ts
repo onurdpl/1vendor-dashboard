@@ -72,6 +72,36 @@ export function formatDateParts(
   };
 }
 
+/** Human-facing event instants use the approved dashboard calendar, never runtime TZ. */
+export const BUSINESS_TIME_ZONE = 'Europe/Istanbul';
+export function formatBusinessDateTime(
+  value: string | number | Date | null | undefined,
+  options: Intl.DateTimeFormatOptions = {month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit'},
+  fallback = '—',
+) {
+  return formatDateTime(value, {timeZone: BUSINESS_TIME_ZONE, ...options}, fallback);
+}
+export function businessCalendarDay(value: string | number | Date | null | undefined) {
+  const date = parseSafeDate(value);
+  if (!date) return null;
+  const parts = new Intl.DateTimeFormat('en-CA', {timeZone:BUSINESS_TIME_ZONE,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
+  const get = (type:string) => parts.find(part=>part.type===type)?.value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+/** Civil-day distance is presentation only; never use it for maturity or deadlines. */
+export function businessDayDistance(value: string | number | Date | null | undefined, now: Date = new Date()) {
+  const day=businessCalendarDay(value),today=businessCalendarDay(now);
+  return day&&today?Math.round((Date.parse(today+'T00:00:00Z')-Date.parse(day+'T00:00:00Z'))/86400000):null;
+}
+/** Literal reporting/document dates do not represent event instants. */
+export function formatCalendarDate(value: string | null | undefined,
+  options: Intl.DateTimeFormatOptions = {year:'numeric',month:'short',day:'numeric'},fallback='—') {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return fallback;
+  const date=parseSafeDate(value+'T00:00:00.000Z');
+  if (!date || date.toISOString().slice(0,10)!==value) return fallback;
+  return formatDateTime(date,{...options,timeZone:'UTC'},fallback);
+}
+
 export function safeArray<T>(value: readonly T[] | null | undefined): T[];
 export function safeArray<T = unknown>(value: unknown): T[];
 export function safeArray<T = unknown>(value: unknown): T[] {

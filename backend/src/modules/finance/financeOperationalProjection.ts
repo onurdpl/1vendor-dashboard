@@ -1,3 +1,5 @@
+export type {PaymentPreparationIssue} from './finance-presentation-contract.js';
+import type {PaymentPreparationPresentation,PaymentPreparationIssue} from './finance-presentation-contract.js';
 import type { FinanceDashboard, FinanceTransaction } from './finance-presentation-contract.js';
 
 export const VENDOR_BLOCKED_FINANCE_HOLD_REASON = 'Vendor allocation is blocked and awaiting admin resolution.';
@@ -393,4 +395,21 @@ export function getFinanceNeedsReviewBreakdown(
     debtReview,
     unknownCategoriesLabel: 'Unknown categories: exact issue taxonomy unavailable',
   };
+}
+
+export const PREPARATION_ESTIMATE_NOTE = 'Estimate only, not a complete payment quote. Additional adjustments and financial safeguards are checked when preparation is requested.';
+/** Display presence, not a monetary calculation. Accepts existing raw/formatted amounts. */
+const hasDisplayAmount = (value:string|null|undefined) => /[1-9]/.test(value??'');
+/** Shared UI/search wording only; ownership and all writer validation remain independent. */
+export function getPaymentPreparationGuidance(item:PaymentPreparationPresentation):{issues:PaymentPreparationIssue[];guidance:string|null} {
+ if(item.source==='ready') {
+  const summary=item.dashboard.payoutBatchSummary;
+  return {issues:hasDisplayAmount(summary?.debtOffsetPreviewAmount)||hasDisplayAmount(summary?.outstandingDebtAmount)?['Debt preview']:[],guidance:PREPARATION_ESTIMATE_NOTE};
+ }
+ const b=item.batch,issues:PaymentPreparationIssue[]=[];
+ if(hasDisplayAmount(b.refundAmount))issues.push('Refund');
+ if([b.outstandingDebtAmount,b.debtOffsetAmount,b.remainingDebtAmount].some(hasDisplayAmount))issues.push('Debt');
+ if((b.netAmount??'').includes('-')&&hasDisplayAmount(b.netAmount))return {issues:[...issues,'Review required'],guidance:'Negative payout draft requires operator review.'};
+ if(hasDisplayAmount(b.remainingDebtAmount))return {issues,guidance:'Debt remains after this preparation.'};
+ return {issues,guidance:b.warning??(b.status==='execution_pending'?'Execution pending — existing lifecycle evidence.':null)};
 }

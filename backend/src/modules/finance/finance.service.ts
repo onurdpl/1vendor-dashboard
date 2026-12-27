@@ -1,3 +1,4 @@
+import {getPaymentPreparationGuidance} from './financeOperationalProjection.js';
 import {financeHistoryInterval} from './finance-history-pagination.service.js';
 import { createHash } from 'node:crypto';
 import {historyQuery,historyWindow,referenceMatch} from './finance-history-pagination.service.js';
@@ -5266,8 +5267,8 @@ function getPaymentPeriodKey(item: HistoryQueueItem) {
 function getPaymentLabel(item: HistoryQueueItem,zone='UTC') {
   if (item.source === 'ready') {
     return {
-      primary: 'Ready payment preparation',
-      secondary: `${item.dashboard.payoutBatchSummary?.eligibleRowCount ?? 0} eligible settlement rows${(item.dashboard.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0 ? ` · ${item.dashboard.payoutBatchSummary?.eligibleCreditCount} correction credit` : ''}`,
+      primary: 'Preparation estimate',
+      secondary: `${item.dashboard.payoutBatchSummary?.eligibleRowCount ?? 0} eligible ledger records${(item.dashboard.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0 ? ` · ${item.dashboard.payoutBatchSummary?.eligibleCreditCount} correction credit` : ''}`,
     };
   }
   return {
@@ -5278,7 +5279,7 @@ function getPaymentLabel(item: HistoryQueueItem,zone='UTC') {
 
 function getGrossAmount(item: HistoryQueueItem) {
   if (item.source === 'ready') {
-    return item.dashboard.summary?.grossSales ?? 'No payment evidence yet';
+    return item.dashboard.payoutBatchSummary?.eligibleNetAmount ?? 'Estimate unavailable';
   }
   return item.batch.grossAmount;
 }
@@ -5286,14 +5287,14 @@ function getGrossAmount(item: HistoryQueueItem) {
 function getNetPayable(item: HistoryQueueItem) {
   if (item.source === 'ready') {
     const summary = item.dashboard.payoutBatchSummary;
-    return summary?.netEligibleAfterDebtOffset ?? summary?.eligibleNetAmount ?? item.dashboard.summary?.payableBalance ?? 'No payment evidence yet';
+    return summary?.netEligibleAfterDebtOffset ?? summary?.eligibleNetAmount ?? 'Estimate unavailable';
   }
   return item.batch.netAmount;
 }
 
 function getQueueStatus(item: HistoryQueueItem): string {
   if (item.source === 'ready') {
-    return 'Ready';
+    return 'Preparation estimate';
   }
   if (item.batch.status === 'draft') {
     return 'Needs Review';
@@ -5322,61 +5323,13 @@ function getQueueStatus(item: HistoryQueueItem): string {
   return 'In Review';
 }
 
-function getIssues(item: HistoryQueueItem): string[] {
-  const issues: string[] = [];
-  if (item.source === 'ready') {
-    const summary = item.dashboard.payoutBatchSummary;
-    if ((summary?.blockedRowCount ?? 0) > 0) {
-      issues.push('Hold');
-    }
-    if (hasAmount(summary?.outstandingDebtAmount) || hasAmount(summary?.debtOffsetPreviewAmount)) {
-      issues.push('Debt');
-    }
-    return issues.length > 0 ? issues : ['Ready'];
-  }
+function getIssues(item: HistoryQueueItem) { return getPaymentPreparationGuidance(item).issues; }
 
-  if (hasAmount(item.batch.refundAmount)) {
-    issues.push('Refund');
-  }
-  if (hasAmount(item.batch.outstandingDebtAmount) || hasAmount(item.batch.debtOffsetAmount) || hasAmount(item.batch.remainingDebtAmount)) {
-    issues.push('Debt');
-  }
-  if (item.batch.warning) {
-    issues.push('Hold');
-  }
-  if (item.batch.status === 'execution_pending') {
-    issues.push('Hold');
-  }
-  return issues.length > 0 ? issues : ['Ready'];
-}
-
-function getWaitingReason(item: HistoryQueueItem) {
-  if (item.source === 'ready') {
-    const summary = item.dashboard.payoutBatchSummary;
-    if ((summary?.blockedRowCount ?? 0) > 0) {
-      return 'Missing payment evidence';
-    }
-    if (hasAmount(summary?.outstandingDebtAmount) || hasAmount(summary?.debtOffsetPreviewAmount)) {
-      return 'Refund adjustment pending';
-    }
-    return null;
-  }
-
-  if (item.batch.warning) {
-    return item.batch.warning;
-  }
-  if (hasAmount(item.batch.remainingDebtAmount)) {
-    return 'Vendor hold';
-  }
-  if (item.batch.status === 'execution_pending') {
-    return 'Export not ready';
-  }
-  return null;
-}
+function getWaitingReason(item: HistoryQueueItem) { return getPaymentPreparationGuidance(item).guidance; }
 
 function getNextAction(item: HistoryQueueItem): string {
   if (item.source === 'ready') {
-    return 'Prepare Batch';
+    return 'Request preparation';
   }
   if (item.batch.status === 'draft') {
     return 'Mark for Review';
@@ -5425,6 +5378,7 @@ function buildSearchHaystack(item: HistoryQueueItem, vendorLabel: string,zone:st
     payment.secondary,
     ...(item.source==='batch'?[item.batch.id,item.batch.paymentReference]:[]),
     getQueueStatus(item),
+    item.source==='ready'?'ready_to_prepare ready':null,
     getNextAction(item),
     getIssues(item).join(' '),
     getWaitingReason(item),
@@ -5462,7 +5416,7 @@ export async function getPayoutHistoryPage(scope:import('./finance.types.js').Fi
  // Match existing real frontend transport formatting for Ready search/high-value predicates only.
  const money=(v:string)=>Number(v).toLocaleString('en-US',{style:'currency',currency:'TRY',minimumFractionDigits:2,maximumFractionDigits:2});
  const displayed={...dashboard,summary:{...dashboard.summary,grossSales:money(dashboard.summary.grossSales),payableBalance:money(dashboard.summary.payableBalance??'0')},payoutBatchSummary:summary?{...summary,eligibleNetAmount:money(summary.eligibleNetAmount),netEligibleAfterDebtOffset:money(summary.netEligibleAfterDebtOffset)}:summary};
- const ready:HistoryQueueItem|null=summary&&((summary.eligibleCreditCount??0)>0||(summary.eligibleRowCount>0&&!summary.latestBatch))?{source:'ready',id:'ready:'+scope.vendorId,vendorId:scope.vendorId,dashboard:displayed}:null;
+ const ready:HistoryQueueItem|null=summary&&((summary.eligibleCreditCount??0)>0||summary.eligibleRowCount>0)?{source:'ready',id:'ready:'+scope.vendorId,vendorId:scope.vendorId,dashboard:displayed}:null;
  const items:HistoryQueueItem[]=[...(ready?[ready]:[]),...mapped.map(batch=>({source:'batch' as const,id:'batch:'+batch.id,vendorId:batch.vendorId,batch}))];
  const advanced=items.filter(item=>matchesStatusFilter(item,q.status)&&(q.period==='all'||getPaymentPeriodKey(item)===q.period)&&(q.highValueOnly!=='true'||Math.abs(getAmountValue(getNetPayable(item)))>=100000)&&referenceMatch(q.q,[buildSearchHaystack(item,vendor.name,q.labelTimeZone)]));
  const tabs=['all','ready_to_prepare','draft','review','approved','paid','cashless_completed','cancelled'],workflowCounts=Object.fromEntries(tabs.map(tab=>[tab,advanced.filter(item=>matchesWorkflow(item,tab)).length]));

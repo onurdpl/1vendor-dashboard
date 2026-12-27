@@ -1,3 +1,4 @@
+import {formatBusinessDateTime} from '../services/real/formatting';
 import { getCurrentReturnClosure } from '../lib/returnClosure';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -72,13 +73,13 @@ function formatDate(value: string | null | undefined) {
     return '—';
   }
 
-  return new Intl.DateTimeFormat('en-US', {
+  return formatBusinessDateTime(date, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  }).format(date);
+  });
 }
 
 function formatTableRequestedDate(value: string | null | undefined) {
@@ -91,16 +92,16 @@ function formatTableRequestedDate(value: string | null | undefined) {
     return '—';
   }
 
-  const datePart = new Intl.DateTimeFormat('en-US', {
+  const datePart = formatBusinessDateTime(date, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
-  }).format(date);
-  const timePart = new Intl.DateTimeFormat('en-US', {
+  });
+  const timePart = formatBusinessDateTime(date, {
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
-  }).format(date);
+  });
 
   return `${datePart} · ${timePart}`;
 }

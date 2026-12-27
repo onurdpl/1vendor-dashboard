@@ -757,8 +757,8 @@ describe('FinancePage control center', () => {
     expect(screen.getByLabelText('Needs attention')).not.toHaveTextContent('Blocked rows');
     expect(screen.getByLabelText('Needs attention')).not.toHaveTextContent('Refund reviews');
     expect(screen.getByLabelText('Needs attention')).not.toHaveTextContent('Shipping reconciliation');
-    expect(screen.getByLabelText('Settlement')).toHaveTextContent('Review-ready rows');
-    expect(screen.getByLabelText('Settlement')).toHaveTextContent('Eligible net estimate');
+    expect(screen.getByLabelText('Settlement')).toHaveTextContent('Eligible ledger records');
+    expect(screen.getByLabelText('Settlement')).toHaveTextContent('Ledger / Credit net estimate');
     expect(screen.getByLabelText('Settlement')).toHaveTextContent('$3,059.10');
     expect(screen.getByLabelText('Financial summary')).not.toHaveTextContent('Estimated balance');
     expect(screen.getByLabelText('Financial summary')).toHaveTextContent('Refund deductions total');
@@ -846,9 +846,9 @@ describe('FinancePage control center', () => {
     renderFinancePage();
 
     const settlement = await screen.findByLabelText('Settlement');
-    await waitFor(() => expect(settlement).toHaveTextContent('1 Review-ready rows'));
-    expect(settlement).toHaveTextContent('Review-ready rows');
-    expect(settlement).not.toHaveTextContent('Eligible net estimate');
+    await waitFor(() => expect(settlement).toHaveTextContent('1 Eligible ledger records'));
+    expect(settlement).toHaveTextContent('Eligible ledger records');
+    expect(settlement).not.toHaveTextContent('Ledger / Credit net estimate');
     expect(settlement).not.toHaveTextContent(financeDashboard.summary.payoutEstimate);
   });
 
@@ -863,13 +863,13 @@ describe('FinancePage control center', () => {
 
     renderFinancePage();
 
-    await waitFor(() => expect(screen.getByLabelText('Settlement')).toHaveTextContent('1 Review-ready rows'));
+    await waitFor(() => expect(screen.getByLabelText('Settlement')).toHaveTextContent('1 Eligible ledger records'));
     expect(screen.queryByLabelText('Draft status')).not.toBeInTheDocument();
     expect(screen.queryByText('No draft')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Finance workflow summary').querySelectorAll('.finance-compact-card')).toHaveLength(4);
   });
 
-  it('shows a vendor cashless R1 offset as entitlement without claiming a bank payment', async () => {
+  it('preserves current Vendor R1 obligations without duplicating historical payment evidence', async () => {
     setVendorFinanceUser();
     getFinanceDashboardMock.mockResolvedValue({
       ...financeDashboard,
@@ -885,8 +885,9 @@ describe('FinancePage control center', () => {
       availableAfterReservationsRefundAmount: '440.00', availableAfterReservationsDebtAmount: '0.00',
       reasons: [], writesPerformed: false });
     renderFinancePage();
-    expect(await screen.findByText('Onaylanmış hak ediş')).toBeInTheDocument();
-    expect(screen.getByText('0.00 TRY — EFT yapılmadı')).toBeInTheDocument();
+    expect(await screen.findByText('Güncel açık iade / borç yükümlülüğü')).toBeInTheDocument();
+    expect(screen.queryByText('Onaylanmış hak ediş')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:/request preparation/i})).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('Rezervasyon sonrası kalan iade / borç').parentElement)
       .toHaveTextContent('440.00 / 0.00'));
     expect(getPayoutOffsetObligationsMock).toHaveBeenCalled();
@@ -2817,7 +2818,7 @@ describe('FinancePage control center', () => {
     renderFinancePage(['/finance?ledgerId=ledger-refund-failed']);
 
     expect(await screen.findByRole('heading', { name: 'Order #1002' })).toBeInTheDocument();
-    expect(screen.getAllByText('Needs review').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Needs review')).not.toBeInTheDocument();
     expect(getFinanceDashboardMock).toHaveBeenCalledWith(expect.objectContaining({ vendorId: 'demo-vendor-a' }));
   });
 
@@ -3332,12 +3333,12 @@ describe('FinancePage control center', () => {
 
     renderFinancePage();
 
-    expect(await screen.findByRole('heading', { name: 'Draft settlement payment review' })).toBeInTheDocument();
-    expect(screen.getAllByText('Rows pending review').length).toBeGreaterThan(0);
-    expect(screen.getByText('Estimated payment before adjustments')).toBeInTheDocument();
-    expect(screen.getByText('Net after balance adjustment')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /prepare draft review/i })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /prepare draft review/i }));
+    expect(await screen.findByRole('heading', { name: 'Preparation estimate' })).toBeInTheDocument();
+    expect(screen.getAllByText('Eligible ledger records').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Ledger / Credit net estimate').length).toBeGreaterThan(0);
+    expect(screen.getByText('After debt preview')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /request preparation/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /request preparation/i }));
 
     await waitFor(() => expect(preparePayoutBatchMock).toHaveBeenCalledWith('demo-vendor-a'));
   });
@@ -3360,14 +3361,14 @@ describe('FinancePage control center', () => {
     expect(screen.queryByLabelText('Finance workflow summary')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Financial Totals')).not.toBeInTheDocument();
     expect(screen.getAllByText('İncelemede').length).toBeGreaterThan(0);
-    expect(await screen.findByText('Salt okunur ödeme koşulları')).toBeInTheDocument();
-    expect(screen.getByText('Salt okunur tahmini ödeme')).toBeInTheDocument();
-    expect(screen.getByText('Son inceleme durumu')).toBeInTheDocument();
+    expect(await screen.findByRole('link',{name:'Ödeme koşullarım'})).toHaveAttribute('href','/vendor/profile#vendor-profile-finance');
+    expect(screen.getByText(/Bu önizleme kesinleşmiş ödeme tutarı değildir/)).toBeInTheDocument();
+    expect(screen.queryByText('Son inceleme durumu')).not.toBeInTheDocument();
     expect(screen.queryByText('Latest review artifact')).not.toBeInTheDocument();
     expect(screen.queryByText('Draft payout review')).not.toBeInTheDocument();
     expect(screen.queryByText('Draft settlement payout review')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /save vendor profile/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /prepare draft review/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /request preparation/i })).not.toBeInTheDocument();
   });
 
   it('normalizes prefixed Shopify order numbers in the shared vendor table without changing vendor detail markup', async () => {
@@ -3999,8 +4000,8 @@ describe('FinancePage control center', () => {
     renderFinancePage();
 
     expect((await screen.findAllByText('-$125.00')).length).toBeGreaterThan(0);
-    expect(screen.getByText('Salt okunur tahmini ödeme')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /prepare draft review/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Bu önizleme kesinleşmiş ödeme tutarı değildir/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /request preparation/i })).not.toBeInTheDocument();
   });
 
   it('hides A amounts, rows and debt while B loads, then displays only B', async () => {
@@ -4085,8 +4086,8 @@ describe('FinancePage control center', () => {
     preparePayoutBatchMock.mockReturnValue(pendingPost.promise);
     getFinanceDashboardMock.mockImplementation(({ vendorId }) => Promise.resolve(vendorId === 'demo-vendor-b' ? financeDashboardB : financeDashboard));
     renderFinancePage();
-    await waitFor(() => expect(screen.getByRole('button', { name: /prepare draft review/i })).toBeEnabled());
-    await userEvent.click(screen.getByRole('button', { name: /prepare draft review/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /request preparation/i })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: /request preparation/i }));
     expect(preparePayoutBatchMock).toHaveBeenCalledWith('demo-vendor-a');
     act(() => setCurrentVendorId('demo-vendor-b'));
     await act(async () => pendingPost.resolve({ id: 'batch-demo-vendor-a' }));
@@ -4103,7 +4104,7 @@ describe('FinancePage control center', () => {
       vendorAccess: [], vendorDetails: [], canSwitchVendors: false, defaultVendorId: '',
     }));
     expect(screen.queryByText('$3,059.10')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /prepare draft review/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /request preparation/i })).not.toBeInTheDocument();
     expect(getFinanceDashboardMock).toHaveBeenCalledTimes(1);
   });
 

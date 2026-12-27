@@ -460,7 +460,7 @@ function buildOrderFinanceDashboard(options: { estimatedPayout?: string; include
 }
 
 function formatTimelineDateForTest(value: string) {
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat('en-US', {timeZone:'Europe/Istanbul',
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -2628,11 +2628,11 @@ describe('OrderDetailPage shipment provider response visibility', () => {
     const heading = await screen.findByRole('heading', { name: 'Order #1028' });
     const header = heading.closest('.order-detail-topbar');
     expect(header).not.toBeNull();
-    const allocationCreatedAt = new Intl.DateTimeFormat('en-US', {
+    const allocationCreatedAt = new Intl.DateTimeFormat('en-US', {timeZone:'Europe/Istanbul',
       dateStyle: 'medium',
       timeStyle: 'short',
     }).format(new Date(orderWithShipmentSummary.date));
-    const shopifyCreatedAt = new Intl.DateTimeFormat('en-US', {
+    const shopifyCreatedAt = new Intl.DateTimeFormat('en-US', {timeZone:'Europe/Istanbul',
       dateStyle: 'medium',
       timeStyle: 'short',
     }).format(new Date(orderWithShipmentSummary.orderSnapshot!.shopifyCreatedAt!));

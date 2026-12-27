@@ -25,7 +25,7 @@ import {
   type CommunicationEvent,
   type CommunicationFilter,
 } from '../lib/communicationCenter';
-import { formatDateTime, safeArray } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime, safeArray } from '../services/real/formatting';
 
 const FILTERS: Array<{ key: CommunicationFilter; label: string }> = [
   { key: 'all', label: 'All' },

@@ -279,7 +279,7 @@ describe('AdminPaymentPreparationPage', () => {
     expect(screen.getByText('Prepare approved vendor payments before payout execution.')).toBeInTheDocument();
 
     const tabs = screen.getByLabelText('Payment preparation workflow tabs');
-    for (const label of ['All', 'Ready', 'Needs Review', 'In Review', 'Approved', 'Paid', 'Cancelled']) {
+    for (const label of ['All', 'To prepare', 'Needs Review', 'In Review', 'Approved', 'Paid', 'Cancelled']) {
       expect(within(tabs).getByText(label)).toBeInTheDocument();
     }
     expect(within(tabs).queryByText('Ready to Prepare')).not.toBeInTheDocument();
@@ -293,8 +293,8 @@ describe('AdminPaymentPreparationPage', () => {
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
     expect(headers).toEqual(['Vendor', 'Payment', 'Amount', 'Status', 'Issues', 'Next Action', 'Updated']);
     expect(screen.getAllByText('Yalı Spor').length).toBeGreaterThan(0);
-    expect(screen.getByText('Ready payment preparation')).toBeInTheDocument();
-    expect(screen.getAllByText('3 eligible settlement rows').length).toBeGreaterThan(0);
+    expect(screen.getByText('Preparation estimate', {selector:'.payment-preparation-table strong'})).toBeInTheDocument();
+    expect(screen.getAllByText('3 eligible ledger records').length).toBeGreaterThan(0);
     expect(screen.getAllByText('TRY 99,500.00').length).toBeGreaterThan(0);
     expect(screen.queryByText('99500.00')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument();
@@ -320,24 +320,24 @@ describe('AdminPaymentPreparationPage', () => {
   it('renders the right panel hierarchy from queue-safe fields', async () => {
     renderPage();
 
-    await waitFor(() => expect(screen.getByText('Ready payment preparation')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Preparation estimate', {selector:'.payment-preparation-table strong'})).toBeInTheDocument());
 
     const panel = screen.getByLabelText('Payment preparation detail panel');
     for (const section of [
       'Summary',
-      'Current Blocker',
+      'Preparation guidance',
       'Next Action',
-      'Payment Impact',
-      'Related Records',
-      'Timeline',
+      'Estimate scope',
     ]) {
       expect(within(panel).getByText(section)).toBeInTheDocument();
     }
-    expect(within(panel).getByText('Missing payment evidence')).toBeInTheDocument();
-    expect(within(panel).getAllByText('Prepare Batch').length).toBeGreaterThan(0);
+    expect(within(panel).queryByText('Missing payment evidence')).not.toBeInTheDocument();
+    expect(within(panel).getByText(/Estimate only, not a complete payment quote/)).toBeInTheDocument();
+    expect(within(panel).getAllByText('Request preparation').length).toBeGreaterThan(0);
     expect(within(panel).getAllByText('TRY 99,500.00').length).toBeGreaterThan(0);
-    expect(within(panel).getAllByText('No refund adjustment').length).toBeGreaterThan(0);
-    expect(within(panel).getAllByText('No linked support').length).toBeGreaterThan(0);
+    expect(within(panel).queryByText('No refund adjustment')).not.toBeInTheDocument();
+    expect(within(panel).queryByText('No linked support')).not.toBeInTheDocument();
+    expect(within(panel).queryByText('No finance activity recorded yet.')).not.toBeInTheDocument();
     expect(within(panel).queryByText('UNKNOWN')).not.toBeInTheDocument();
     expect(within(panel).queryByText('None loaded')).not.toBeInTheDocument();
     expect(within(panel).queryByText('Not loaded')).not.toBeInTheDocument();
@@ -372,7 +372,7 @@ describe('AdminPaymentPreparationPage', () => {
     await user.click(within(screen.getByLabelText('Payment preparation workflow tabs')).getByRole('button', { name: /Paid/i }));
 
     expect(screen.getAllByText('Paid').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Ready payment preparation')).not.toBeInTheDocument();
+    expect(screen.queryByText('Preparation estimate', {selector:'.payment-preparation-table strong'})).not.toBeInTheDocument();
   });
 
   it('does not show Waiting as the next action when issues are ready', async () => {
@@ -382,7 +382,7 @@ describe('AdminPaymentPreparationPage', () => {
     await waitFor(() => expect(screen.getAllByText('Payment draft').length).toBeGreaterThan(0));
 
     const tableRows = screen.getAllByRole('button').filter((element) => element.classList.contains('op-table-row'));
-    const readyIssueRow = tableRows.find((row) => within(row).queryByText('Ready') && within(row).queryByText('Approved'));
+    const readyIssueRow = tableRows.find((row) => within(row).queryByText('Approved'));
     expect(readyIssueRow).toBeTruthy();
     expect(within(readyIssueRow!).getByText('No action available')).toBeInTheDocument();
     expect(within(readyIssueRow!).queryByText('Waiting')).not.toBeInTheDocument();
@@ -392,10 +392,10 @@ describe('AdminPaymentPreparationPage', () => {
   it('renders only supported payment actions and hides future payment actions', async () => {
     renderPage();
 
-    await screen.findByText('Ready payment preparation');
+    await screen.findByText('Preparation estimate', {selector:'.payment-preparation-table strong'});
 
     const panel = screen.getByLabelText('Payment preparation detail panel');
-    expect(within(panel).getByRole('button', { name: 'Prepare Batch' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Request preparation' })).toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: 'Mark Paid' })).not.toBeInTheDocument();
 
     for (const unsupportedAction of ['Approve Payment', 'Execute Payment', 'Reopen Payment']) {
@@ -408,7 +408,7 @@ describe('AdminPaymentPreparationPage', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await screen.findByText('Ready payment preparation');
+    await screen.findByText('Preparation estimate', {selector:'.payment-preparation-table strong'});
     let panel = screen.getByLabelText('Payment preparation detail panel');
     expect(within(panel).queryByRole('button', { name: 'Mark Paid' })).not.toBeInTheDocument();
 
@@ -436,16 +436,16 @@ describe('AdminPaymentPreparationPage', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await screen.findByText('Ready payment preparation');
+    await screen.findByText('Preparation estimate', {selector:'.payment-preparation-table strong'});
     const initialBatchCalls = listPayoutBatchesMock.mock.calls.length;
     const initialReadinessCalls = getPaymentPreparationReadinessMock.mock.calls.length;
 
     const panel = screen.getByLabelText('Payment preparation detail panel');
-    await user.click(within(panel).getByRole('button', { name: 'Prepare Batch' }));
+    await user.click(within(panel).getByRole('button', { name: 'Request preparation' }));
 
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('This will prepare a payout batch for the selected payment period.');
-    await user.click(within(dialog).getByRole('button', { name: 'Prepare Batch' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Request preparation' }));
 
     await waitFor(() => expect(preparePayoutBatchMock).toHaveBeenCalledWith('yalispor', expect.any(String)));
     expect(await screen.findByText('Payment batch prepared.')).toBeInTheDocument();
@@ -541,10 +541,10 @@ describe('AdminPaymentPreparationPage', () => {
       },
     });
     renderPage();
-    expect(await screen.findByText('Ready payment preparation')).toBeInTheDocument();
+    expect(await screen.findByText('Preparation estimate', {selector:'.payment-preparation-table strong'})).toBeInTheDocument();
     const panel = screen.getByLabelText('Payment preparation detail panel');
-    expect(within(panel).getByText('Financial correction credit').closest('.op-meta-row')).toHaveTextContent('100.00');
-    expect(within(panel).getByRole('button', { name: 'Prepare Batch' })).toBeEnabled();
+    expect(within(panel).getByText('Included Correction Credit').closest('.op-meta-row')).toHaveTextContent('100.00');
+    expect(within(panel).getByRole('button', { name: 'Request preparation' })).toBeEnabled();
   });
 
   it('marks a draft payment batch for review with confirmation', async () => {
@@ -730,10 +730,10 @@ describe('AdminPaymentPreparationPage', () => {
     }));
     renderPage();
 
-    await screen.findByText('Ready payment preparation');
+    await screen.findByText('Preparation estimate', {selector:'.payment-preparation-table strong'});
     const panel = screen.getByLabelText('Payment preparation detail panel');
-    await user.click(within(panel).getByRole('button', { name: 'Prepare Batch' }));
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Prepare Batch' }));
+    await user.click(within(panel).getByRole('button', { name: 'Request preparation' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Request preparation' }));
 
     expect(screen.getByRole('button', { name: 'Preparing...' })).toBeDisabled();
     resolvePrepare(makeBatch({ id: 'batch-prepared-raw-77777777', status: 'draft' }));
@@ -826,7 +826,7 @@ describe('AdminPaymentPreparationPage', () => {
     expect(queryQueueRows()).toHaveLength(1);
     expect(queryQueueRows()[0]).toHaveTextContent('Vendor C');
     expect(screen.getByLabelText('Payment preparation detail panel')).toHaveTextContent('333.00');
-    expect(screen.queryByText('Ready payment preparation')).not.toBeInTheDocument();
+    expect(screen.queryByText('Preparation estimate', {selector:'.payment-preparation-table strong'})).not.toBeInTheDocument();
   });
 
   it('closes a frozen confirmation when the Vendor or selected batch changes', async () => {
@@ -891,7 +891,7 @@ describe('Correction04 verified canonical payment context', () => {
     listPayoutBatchesMock.mockImplementation(async ({vendorId}) => action==='prepare'?[]:[makeBatch({id:'batch-'+vendorId,vendorId:vendorId!,status:action==='mark_paid'?'review':'draft'})]);
     await select(id); renderPage();
     await waitFor(()=>expect(screen.getByLabelText('Payment preparation detail panel')).toBeInTheDocument());
-    fireEvent.click(within(screen.getByLabelText('Payment preparation detail panel')).getByRole('button',{name:action==='prepare'?'Prepare Batch':action==='mark_paid'?'Mark Paid':'Cancel Batch',exact:true}));
+    fireEvent.click(within(screen.getByLabelText('Payment preparation detail panel')).getByRole('button',{name:action==='prepare'?'Request preparation':action==='mark_paid'?'Mark Paid':'Cancel Batch',exact:true}));
     if(action==='mark_paid')enterBankEftTime();
     return screen.getByRole('dialog');
   }
@@ -903,7 +903,7 @@ describe('Correction04 verified canonical payment context', () => {
     renderPage();fireEvent.click(screen.getByText('Existing preparation failure inspection (all Vendors)'));await screen.findByText('Historical failures across all Vendors.');expect(listPayoutBatchesMock).not.toHaveBeenCalled();expect(screen.queryByRole('button',{name:'Mark Resolved'})).not.toBeInTheDocument();
   });
   it.each(['prepare','mark_paid','cancel'] as const)('rejects stale %s confirmation across A-B-A and permits only exact new B action',async action=>{
-    const dialog=await open(action);const label=action==='prepare'?'Prepare Batch':action==='mark_paid'?'Mark Paid':'Cancel Batch';const old=within(dialog).getByRole('button',{name:label,exact:true});
+    const dialog=await open(action);const label=action==='prepare'?'Request preparation':action==='mark_paid'?'Mark Paid':'Cancel Batch';const old=within(dialog).getByRole('button',{name:label,exact:true});
     act(()=>{setCurrentVendorId('vendor-b');fireEvent.click(old);});
     expect(preparePayoutBatchMock).not.toHaveBeenCalled();expect(markPayoutBatchPaidMock).not.toHaveBeenCalled();expect(cancelPayoutBatchMock).not.toHaveBeenCalled();
     await select('yalispor');await screen.findByLabelText('Payment preparation detail panel');expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -922,7 +922,7 @@ describe('Correction04 verified canonical payment context', () => {
   });
   it('rejects foreign readiness latest payment and obligations identities',async()=>{
     await select('yalispor');getPaymentPreparationReadinessMock.mockResolvedValue({...financeDashboard,payoutBatchSummary:{...financeDashboard.payoutBatchSummary!,latestBatch:makeBatch({vendorId:'foreign'})}});getR1PayoutStatusMock.mockResolvedValue({enabled:true});getAdminPayoutOffsetObligationsMock.mockResolvedValue({vendorId:'foreign',currency:'TRY',status:'UNKNOWN',outstandingRefundAmount:null,outstandingDebtAmount:null,reservedRefundAmount:null,reservedDebtAmount:null,availableAfterReservationsRefundAmount:null,availableAfterReservationsDebtAmount:null,reasons:[],writesPerformed:false});renderPage();
-    await screen.findByText('Readiness payment does not match the selected Vendor.');expect(queryQueueRows()).toHaveLength(0);expect(screen.queryByRole('button',{name:'Prepare Batch',exact:true})).not.toBeInTheDocument();
+    await screen.findByText('Readiness payment does not match the selected Vendor.');expect(queryQueueRows()).toHaveLength(0);expect(screen.queryByRole('button',{name:'Request preparation',exact:true})).not.toBeInTheDocument();
   });
   it('rejects mismatched mutation identity without claiming payment success',async()=>{
     const dialog=await open('cancel');cancelPayoutBatchMock.mockResolvedValue(makeBatch({id:'foreign',vendorId:'foreign',status:'cancelled'}));fireEvent.click(within(dialog).getByRole('button',{name:'Cancel Batch',exact:true}));
@@ -932,7 +932,7 @@ describe('Correction04 verified canonical payment context', () => {
     const pending=deferred<PayoutBatch>();cancelPayoutBatchMock.mockReturnValue(pending.promise);const dialog=await open('cancel');fireEvent.click(within(dialog).getByRole('button',{name:'Cancel Batch',exact:true}));await select('vendor-b');await screen.findByLabelText('Payment preparation detail panel');await act(async()=>pending.reject(new Error('old A failure')));expect(screen.queryByText('old A failure')).not.toBeInTheDocument();expect(cancelPayoutBatchMock).toHaveBeenCalledExactlyOnceWith('batch-yalispor');
   });
   it('does not restore delayed readiness through A-B-A or retain old confirmation',async()=>{
-    const old=deferred<FinanceDashboard|null>();await select('yalispor');getPaymentPreparationReadinessMock.mockReturnValueOnce(old.promise);renderPage();await waitFor(()=>expect(getPaymentPreparationReadinessMock).toHaveBeenCalled());await select('vendor-b');await screen.findByLabelText('Payment preparation detail panel');await select('yalispor');await screen.findByLabelText('Payment preparation detail panel');await act(async()=>old.resolve(financeDashboard));expect(screen.queryByText('Ready payment preparation')).not.toBeInTheDocument();expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const old=deferred<FinanceDashboard|null>();await select('yalispor');getPaymentPreparationReadinessMock.mockReturnValueOnce(old.promise);renderPage();await waitFor(()=>expect(getPaymentPreparationReadinessMock).toHaveBeenCalled());await select('vendor-b');await screen.findByLabelText('Payment preparation detail panel');await select('yalispor');await screen.findByLabelText('Payment preparation detail panel');await act(async()=>old.resolve(financeDashboard));expect(screen.queryByText('Preparation estimate', {selector:'.payment-preparation-table strong'})).not.toBeInTheDocument();expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
   it('invalidates confirmation when the exact payment snapshot changes during refresh',async()=>{
     await select('yalispor');const client=renderPage();await screen.findByLabelText('Payment preparation detail panel');fireEvent.click(within(screen.getByLabelText('Payment preparation detail panel')).getByRole('button',{name:'Cancel Batch',exact:true}));expect(screen.getByRole('dialog')).toHaveTextContent('batch-yalispor');
@@ -955,4 +955,12 @@ it('R03B Ready counts within50, failed Next retains page and retries to every ol
  const rows=Array.from({length:101},(_,i)=>makeBatch({id:'r03-'+String(i).padStart(3,'0'),status:'draft',vendorId:'yalispor'}));listPayoutBatchesMock.mockResolvedValue(rows);renderPage();await waitFor(()=>expect(getQueueRows()).toHaveLength(50));expect(screen.getByText(/102 matching \/ 102 authorized/)).toBeVisible();const api=await import('../features/finance/paymentPreparationApi');vi.mocked(api.listPayoutHistory).mockRejectedValueOnce(new Error('Synthetic Next failed'));fireEvent.click(screen.getByRole('button',{name:'Next',exact:true}));await screen.findByText(/confirmed page remains visible/);expect(getQueueRows()).toHaveLength(50);expect(screen.getByRole('button',{name:'Previous',exact:true})).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'Retry page'}));await waitFor(()=>expect(getQueueRows()).toHaveLength(50));await waitFor(()=>expect(screen.getByRole('button',{name:'Next',exact:true})).toBeEnabled());fireEvent.click(screen.getByRole('button',{name:'Next',exact:true}));await waitFor(()=>expect(getQueueRows()).toHaveLength(2));expect(screen.getByRole('button',{name:'Next',exact:true})).toBeDisabled();fireEvent.click(getQueueRows()[1]);await screen.findByRole('button',{name:'Mark for Review',exact:true});expect(preparePayoutBatchMock).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Previous',exact:true}));await waitFor(()=>expect(getQueueRows()).toHaveLength(50));
 });
 
-for(const zone of ['Europe/Istanbul','UTC','America/Los_Angeles'])it(`WP6 preserves literal UTC preparation month labels in ${zone}`,()=>{const old=process.env.TZ;process.env.TZ=zone;try{expect(getPaymentPeriodLabel('2026-03')).toBe('Mar 2026');expect(getPaymentPeriodLabel('2027-01')).toBe('Jan 2027');expect(getPaymentPeriodLabel('current')).toBe('Current readiness');}finally{process.env.TZ=old;}});
+for(const zone of ['Europe/Istanbul','UTC','America/Los_Angeles'])it(`WP6 preserves literal UTC preparation month labels in ${zone}`,()=>{const old=process.env.TZ;process.env.TZ=zone;try{expect(getPaymentPeriodLabel('2026-03')).toBe('Mar 2026');expect(getPaymentPeriodLabel('2027-01')).toBe('Jan 2027');expect(getPaymentPeriodLabel('current')).toBe('Current estimate');}finally{process.env.TZ=old;}});
+
+it('WP7 discovers an independent ledger estimate after a PAID Payout without warning or historical gross leakage',async()=>{
+ const prior=makeBatch({id:'older-paid',status:'paid',netAmount:'500.00'});
+ getPaymentPreparationReadinessMock.mockResolvedValue({...financeDashboard,summary:{...financeDashboard.summary,grossSales:'1000.00'},payoutBatchSummary:{...financeDashboard.payoutBatchSummary!,eligibleRowCount:1,eligibleCreditCount:0,eligibleNetAmount:'500.00',netEligibleAfterDebtOffset:'500.00',blockedRowCount:350,latestBatch:prior}});
+ renderPage();await screen.findByText('Preparation estimate',{selector:'.payment-preparation-table strong'});
+ const panel=screen.getByLabelText('Payment preparation detail panel');expect(panel).toHaveTextContent('Ledger / Credit net estimate');expect(panel).toHaveTextContent('TRY 500.00');expect(panel).not.toHaveTextContent('TRY 1,000.00');expect(panel).not.toHaveTextContent('Missing payment evidence');expect(panel).not.toHaveTextContent('No blockers');expect(within(panel).getByRole('button',{name:'Request preparation'})).toBeEnabled();
+ const row=screen.getByText('Preparation estimate',{selector:'.payment-preparation-table strong'}).closest('.op-table-row');expect(row).toHaveTextContent('Current estimate — no persisted Payout date');
+});

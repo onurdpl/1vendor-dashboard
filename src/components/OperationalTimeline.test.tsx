@@ -79,3 +79,23 @@ describe('OperationalLinkCards', () => {
     expect(screen.getByText('No related records.')).toBeInTheDocument();
   });
 });
+
+import {formatBusinessDateTime,formatCalendarDate,businessCalendarDay,businessDayDistance,formatDateTime} from '../services/real/formatting';
+describe('Approved business timestamp and literal calendar contracts',()=>{
+ it.each(['Europe/Istanbul','Europe/Vienna','UTC','America/Los_Angeles'])('preserves Istanbul instants, literal dates and explicit UTC periods under %s',zone=>{
+  const previous=process.env.TZ;process.env.TZ=zone;
+  try{
+   expect(formatBusinessDateTime('2026-12-26T22:30:00Z',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})).toBe('12/27/2026, 01:30');
+   expect(businessCalendarDay('2026-03-31T22:30:00Z')).toBe('2026-04-01');
+   expect(formatCalendarDate('2026-04-01',{month:'short',day:'numeric'})).toBe('Apr 1');
+   expect(formatCalendarDate('2026-02-30')).toBe('—');
+   expect(businessDayDistance('2026-03-31T22:30:00Z',new Date('2026-04-01T00:30:00Z'))).toBe(0);
+   expect(businessDayDistance('2026-03-30T22:30:00Z',new Date('2026-03-31T22:30:00Z'))).toBe(1);
+   expect(formatBusinessDateTime('2026-03-31T22:30:00Z',{month:'short',timeZone:'UTC'})).toBe('Mar');
+   expect(formatDateTime('2026-03-31T22:30:00Z',{month:'short',timeZone:'UTC'})).toBe('Mar');
+   expect(businessCalendarDay('2026-03-29T00:30:00Z')).toBe('2026-03-29');
+   expect(businessCalendarDay('2026-10-25T22:30:00Z')).toBe('2026-10-26');
+   expect(formatBusinessDateTime('invalid')).toBe('—');
+  }finally{if(previous===undefined)delete process.env.TZ;else process.env.TZ=previous;}
+ });
+});

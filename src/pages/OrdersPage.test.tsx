@@ -17,7 +17,7 @@ import type {
   VendorOrdersWorkflowSummary,
 } from '../features/orders/api';
 import { setCurrentUser, setCurrentVendorId, setSession, setToken } from '../lib/auth';
-import { formatDateTime } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime } from '../services/real/formatting';
 import { getRejectUnavailableReason } from '../lib/rejectEligibility';
 
 const listOrdersMock = vi.fn<(options?: {
@@ -719,9 +719,10 @@ it('formats only the Orders table Updated value compactly while preserving times
     const invalidRow = screen.getByRole('row', { name: /#1104/ });
     const missingRow = screen.getByRole('row', { name: /#1105/ });
 
-    expect(shipmentUpdatedRow.querySelector('.orders-table-updated-value')).toHaveTextContent('Aug 13 · 13:55');
-    expect(fulfilledRow.querySelector('.orders-table-updated-value')).toHaveTextContent('Sep 3 · 12:04');
-    expect(createdRow.querySelector('.orders-table-updated-value')).toHaveTextContent('Dec 1 · 08:07');
+    const expectedUpdated=(value:string)=>new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Istanbul',month:'short',day:'numeric'}).format(new Date(value))+' · '+new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Istanbul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value));
+    expect(shipmentUpdatedRow.querySelector('.orders-table-updated-value')).toHaveTextContent(expectedUpdated(shipmentUpdatedOrder.shipmentUpdatedAt!));
+    expect(fulfilledRow.querySelector('.orders-table-updated-value')).toHaveTextContent(expectedUpdated(fulfilledOrder.fulfilledAt!));
+    expect(createdRow.querySelector('.orders-table-updated-value')).toHaveTextContent(expectedUpdated(createdOrder.date));
     expect(invalidRow.querySelector('.orders-table-updated-value')).toHaveTextContent('Not synced');
     expect(missingRow.querySelector('.orders-table-updated-value')).toHaveTextContent('Not synced');
     expect(shipmentUpdatedRow.querySelector('.orders-table-updated-value')).not.toHaveTextContent(/2026|\b(?:AM|PM)\b/);

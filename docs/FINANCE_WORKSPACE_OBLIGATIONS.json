@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "currentStage": "WP5 and WP6 combined local acceptance passed in isolated release checkout. One Draft PR publication authorized; final-head CI and owner review pending. Original implementation/checkpoints preserved. No merge/deployment/activation/WP7 authorization.",
+  "currentStage": "WP7 consolidated timezone and payment-guidance corrections accepted locally in isolated unstaged candidate. Owner review and separately authorized GitHub CI/publication remain; no production acceptance or formal Workspace closure.",
   "ownerDecision": {
     "option": "A",
     "direction": "Complete the original Finance Workspace pathway; validate corrected Finance accessibility together. Review independent unresolved findings in their relevant future development chapters. This sequencing neither corrects those findings nor approves permanent arbitrary caps or a production-release waiver.",
@@ -13620,5 +13620,137 @@
       "All inherited historical/financial/provider/production/WP7/01C/01D/P05 obligations retained"
     ],
     "compatibility": "New frontend read functionality requires matching backend APIs; old frontend supported; no schema/migration/writer/activation changes"
+  },
+  "wp7ConsolidatedCorrections": {
+    "publication": "FIN_HOTFIX_01B3_6_WP7_CONSOLIDATED_TIMEZONE_AND_PAYMENT_GUIDANCE_IMPLEMENTATION",
+    "baseline": "97f48334e5d2c0465f61d98bceec3143e37c9d59",
+    "approvedDecisions": [
+      "Explicit Istanbul event presentation with exceptions",
+      "M2 limited preparation estimate, unchanged guarded request",
+      "V1 compact Vendor summary preserving unique values"
+    ],
+    "classification": "WP7_CONSOLIDATED_CORRECTIONS_LOCAL_PASS",
+    "newLocalRoots": [
+      {
+        "id": "F-WP7-01",
+        "rootCause": "Human event display inherited browser-local timezone, including shared activity timelines and dormant relative-day helper",
+        "severity": "Moderate presentation",
+        "scope": "Explicit Istanbul shared helpers and verified consumers; legacy generic formatter and execution calendars unchanged",
+        "evidence": [
+          "core-component-original.json",
+          "adjacent-corrected.json",
+          "offsetless-fixture-expected-presentation.json",
+          "implemented-browser-corrected.json"
+        ],
+        "limitations": "Presentation only; historical offset-less provenance not reconstructed; production validation pending",
+        "status": "LOCAL_PASS",
+        "publication": "FIN_HOTFIX_01B3_6_WP7_CONSOLIDATED_TIMEZONE_AND_PAYMENT_GUIDANCE_IMPLEMENTATION",
+        "productionAccepted": false,
+        "remainingReleaseVerification": "Owner review, separately authorized GitHub PR/required two-campaign CI and production release verification. No release authorization here."
+      },
+      {
+        "id": "TZ-LITERAL-01",
+        "rootCause": "Literal Support report date was converted through a browser-local instant formatter",
+        "severity": "Moderate presentation",
+        "scope": "Dedicated validated calendar-date formatter; report query/population unchanged",
+        "evidence": [
+          "core-component-original.json",
+          "implemented-browser-corrected.json"
+        ],
+        "limitations": "Existing report calendar meaning preserved; not a new reporting policy",
+        "status": "LOCAL_PASS",
+        "publication": "FIN_HOTFIX_01B3_6_WP7_CONSOLIDATED_TIMEZONE_AND_PAYMENT_GUIDANCE_IMPLEMENTATION",
+        "productionAccepted": false,
+        "remainingReleaseVerification": "Owner review, separately authorized GitHub PR/required two-campaign CI and production release verification. No release authorization here."
+      },
+      {
+        "id": "F-WP7-02",
+        "rootCause": "Noneligible ledger aggregate interpreted as actionable review, Hold or missing payment evidence",
+        "severity": "Moderate operational guidance",
+        "scope": "Shared UI/backend display guidance; exact-record reasons and preparation errors retained; blockedRowCount API unchanged",
+        "evidence": [
+          "core-component-corrected.json",
+          "pg16-state-matrix.json",
+          "pg18-state-matrix.json",
+          "implemented-guidance-results.json"
+        ],
+        "limitations": "Candidate is a limited estimate, not full guard clearance",
+        "status": "LOCAL_PASS",
+        "publication": "FIN_HOTFIX_01B3_6_WP7_CONSOLIDATED_TIMEZONE_AND_PAYMENT_GUIDANCE_IMPLEMENTATION",
+        "productionAccepted": false,
+        "remainingReleaseVerification": "Owner review, separately authorized GitHub PR/required two-campaign CI and production release verification. No release authorization here."
+      },
+      {
+        "id": "PG-02",
+        "rootCause": "Latest Payout existence suppressed independent preparation candidate discovery",
+        "severity": "Moderate discovery/read model",
+        "scope": "Read-only candidate predicate reuses eligible ledger/Credit counts, independent of latestBatch; exact ownership/writers unchanged",
+        "evidence": [
+          "pg16-state-matrix.json",
+          "pg18-state-matrix.json",
+          "pg16-repository-reader.json",
+          "pg18-repository-reader.json",
+          "portable-browser-original.json"
+        ],
+        "limitations": "Preparation revalidates source/whole-approval/route guards; no complete preflight",
+        "status": "LOCAL_PASS",
+        "publication": "FIN_HOTFIX_01B3_6_WP7_CONSOLIDATED_TIMEZONE_AND_PAYMENT_GUIDANCE_IMPLEMENTATION",
+        "productionAccepted": false,
+        "remainingReleaseVerification": "Owner review, separately authorized GitHub PR/required two-campaign CI and production release verification. No release authorization here."
+      },
+      {
+        "id": "PG-03",
+        "rootCause": "Candidate amount/search reused all-time Vendor gross sales",
+        "severity": "Moderate presentation/search",
+        "scope": "M2 existing ledger/Credit net estimate and debt preview; historical/frozen gross remains in persisted payment evidence",
+        "evidence": [
+          "pg16-state-matrix.json",
+          "pg18-state-matrix.json",
+          "implemented-browser-corrected.json"
+        ],
+        "limitations": "Estimate excludes some Deduction/R1/target constraints; never quote/executable promise",
+        "status": "LOCAL_PASS",
+        "publication": "FIN_HOTFIX_01B3_6_WP7_CONSOLIDATED_TIMEZONE_AND_PAYMENT_GUIDANCE_IMPLEMENTATION",
+        "productionAccepted": false,
+        "remainingReleaseVerification": "Owner review, separately authorized GitHub PR/required two-campaign CI and production release verification. No release authorization here."
+      },
+      {
+        "id": "FIN-UI-006-WP7-PAYMENT-SCOPE",
+        "rootCause": "Debt preview/carry-forward and execution-pending state presented as refund-pending or generic Hold/export problem",
+        "severity": "Moderate operational wording",
+        "scope": "Payment Preparation/shared search and V1 footer only; recorded debt and balance preview distinguished",
+        "evidence": [
+          "core-component-corrected.json",
+          "pg16-guidance-controls.json",
+          "pg18-guidance-controls.json",
+          "implemented-guidance-results.json"
+        ],
+        "limitations": "Related Scheduled Settlements FIN-UI-006 wording outside approved payment guidance is not silently closed; frozen/current debt limits and historical source UNKNOWN remain",
+        "status": "LOCAL_PASS",
+        "publication": "FIN_HOTFIX_01B3_6_WP7_CONSOLIDATED_TIMEZONE_AND_PAYMENT_GUIDANCE_IMPLEMENTATION",
+        "productionAccepted": false,
+        "remainingReleaseVerification": "Owner review, separately authorized GitHub PR/required two-campaign CI and production release verification. No release authorization here."
+      }
+    ],
+    "prior48Unchanged": true,
+    "totalLocalRootEntries": 54,
+    "productionAccepted": false,
+    "financialWriterChanges": false,
+    "schemaOrMigrationChanges": false,
+    "apiFieldsRemoved": [],
+    "preservedObligations": [
+      "Conditional non-UTC Prisma timestamp risk",
+      "Canonical scheduler runtime timezone dependency",
+      "Exact retained Logo field questions",
+      "Historical UNKNOWNs and aggregate attribution",
+      "Production workload/retention and external consumers",
+      "FIN-DESIGN-011",
+      "01C/01D",
+      "Activation/reversal",
+      "Invoice concurrency/interruption",
+      "Provider/Recovery limitations",
+      "P05"
+    ],
+    "FIN_UI_006RemainingScope": "Scheduled Settlements wording and other inherited frozen/current debt obligations outside the approved payment-guidance correction remain open."
   }
 }

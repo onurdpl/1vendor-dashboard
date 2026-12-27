@@ -7,7 +7,7 @@ import {
   type OperationalEventInput,
   type OperationalLinkInput,
 } from '../lib/operationalCrossLinks';
-import { formatDateTime, safeArray } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime, safeArray } from '../services/real/formatting';
 
 function formatTimelineDate(value?: string | null) {
   return formatDateTime(value, {
@@ -42,6 +42,7 @@ export function OperationalTimeline({
         <div>
           {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
           <h3>{title}</h3>
+          <small>Event times · Europe/Istanbul</small>
           {subtitle ? <span>{subtitle}</span> : null}
         </div>
       </div>

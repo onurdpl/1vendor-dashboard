@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupportTicket } from '../lib/api/contracts';
 import { setCurrentUser, setCurrentVendorId, setToken } from '../lib/auth';
-import { formatDateTime } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime } from '../services/real/formatting';
 import { VendorSupportTicketsPage } from './VendorSupportTicketsPage';
 
 const listVendorSupportTicketsMock = vi.fn<() => Promise<SupportTicket[]>>();

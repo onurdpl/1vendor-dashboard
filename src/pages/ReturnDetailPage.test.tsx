@@ -8,7 +8,7 @@ import type { KargonomiReturnPreview, ReturnDetail } from '../features/returns/a
 import { clearToken, setCurrentUser, setCurrentVendorId, setToken } from '../lib/auth';
 import { ApiError } from '../lib/api/errors';
 import type { ReturnFinanceRecordsResponse, SupportTicket, SupportTicketStatus } from '../lib/api/contracts';
-import { formatDateTime } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime } from '../services/real/formatting';
 
 const appReadinessOverride = vi.hoisted(() => ({
   value: null as null | {

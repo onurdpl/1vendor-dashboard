@@ -28,7 +28,7 @@ import {
   getSupportOperationalStory,
   type SupportActionBucket,
 } from '../lib/supportOperationalStory';
-import { formatDateTime, safeStatusLabel } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime, safeStatusLabel } from '../services/real/formatting';
 
 const ALL_STATUSES: Array<SupportTicketStatus | 'all'> = ['all', 'OPEN', 'IN_REVIEW', 'WAITING_FOR_VENDOR', 'RESOLVED', 'CLOSED'];
 const ALL_CATEGORIES: Array<SupportTicketCategory | 'all'> = ['all', 'ORDER', 'RETURN', 'REFUND', 'SHIPMENT', 'TRACKING', 'PAYOUT', 'INVOICE', 'OTHER'];
