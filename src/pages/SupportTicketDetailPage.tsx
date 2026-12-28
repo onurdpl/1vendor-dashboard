@@ -32,7 +32,7 @@ import { MentionText } from '../components/MentionText';
 import { getSnapshotString, type OperationalEventInput, type OperationalLinkInput } from '../lib/operationalCrossLinks';
 import type { OperationsRecommendation } from '../lib/api/contracts';
 import { getSupportOperationalStory } from '../lib/supportOperationalStory';
-import { formatDateTime, safeArray } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime, safeArray } from '../services/real/formatting';
 
 const ADMIN_STATUSES: SupportTicketStatus[] = ['IN_REVIEW', 'WAITING_FOR_VENDOR', 'RESOLVED', 'CLOSED'];
 const ADMIN_REPLY_TEMPLATES = [

@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useMutationAction } from '../hooks/useMutationAction';
 import { useQueryResource } from '../hooks/useQueryResource';
 import { queryKeys } from '../lib/api/queryKeys';
-import { formatDateTime } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime } from '../services/real/formatting';
 import {
   getShippingProviderDiagnostics,
   syncKargonomiWarehouseDetails,

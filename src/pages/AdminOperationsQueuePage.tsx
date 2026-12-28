@@ -28,7 +28,7 @@ import type {
   SupportAttentionTicket,
   VendorBlockedQueueScope,
 } from '../lib/api/contracts';
-import { formatDateTime, safeArray, safeStatusLabel } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime, safeArray, safeStatusLabel } from '../services/real/formatting';
 
 const AUTHORITATIVE_OPERATIONS_TABLE_PAGE_SIZE = 10;
 const VENDOR_BLOCKED_QUEUE_PAGE_SIZE = AUTHORITATIVE_OPERATIONS_TABLE_PAGE_SIZE;

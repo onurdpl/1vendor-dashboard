@@ -877,6 +877,7 @@ export function AdminShell() {
           <PageHeader title="Operational control center" description="Shopify operations, finance, diagnostics, and recovery." />
         )}
         <div className="shell-context-bar">
+          <span className="severity-chip severity-normal">Business event times · Europe/Istanbul</span>
           <span className="severity-chip severity-normal">User {context.currentUser?.name ?? 'Unknown user'}</span>
           <span className="severity-chip severity-attention">Role {context.currentUser?.role ?? 'Unauthenticated'}</span>
           {suppressVendorContext ? (

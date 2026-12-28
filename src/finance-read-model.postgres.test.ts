@@ -27,9 +27,10 @@ const url=process.env.TEST_DATABASE_URL;
   appendFileSync(process.env.READ_MODEL_EVIDENCE!,JSON.stringify(value)+'\n');return {headers,applications,payouts,sources,events};
  },{isolationLevel:'RepeatableRead'});}finally{await fresh.$disconnect();}}
  beforeAll(async()=>{
-  expect(process.env.READ_MODEL_ISOLATED).toBe('1');const target=new URL(url!);expect(target.hostname).toBe('127.0.0.1');expect(target.pathname).toBe('/fin_read_model');
+  expect(process.env.READ_MODEL_ISOLATED).toBe('1');const target=new URL(url!);expect(target.hostname).toBe('127.0.0.1');expect(/^\/(fin_read_model|wp56_read_model_[a-f0-9]{16})$/.test(target.pathname)).toBe(true);
   db=new PrismaClient({adapter:new PrismaPg({connectionString:url})});const [identity]=await db.$queryRaw`SELECT current_database() AS name,current_user AS owner,inet_server_port() AS port,current_setting('data_directory') AS directory,system_identifier::text AS systemid FROM pg_control_system()`;
   expect(identity).toEqual(JSON.parse(process.env.READ_MODEL_DATABASE_IDENTITY!));
+  if(target.pathname!=='/fin_read_model'){expect(process.env.WP56_DB_PROOF).toMatch(/^[a-f0-9]{64}$/);const [proof]=await db.$queryRaw<Array<{marker:string}>>`SELECT shobj_description(oid,'pg_database') AS marker FROM pg_database WHERE datname=current_database()`;expect(proof.marker).toBe('wp56-read-model:'+process.env.WP56_DB_PROOF);}
   const migrations=readdirSync('backend/prisma/migrations',{withFileTypes:true}).filter(x=>x.isDirectory()).map(x=>({migration_name:x.name,checksum:createHash('sha256').update(readFileSync(`backend/prisma/migrations/${x.name}/migration.sql`)).digest('hex')})).sort((a,b)=>a.migration_name.localeCompare(b.migration_name));expect(migrations).toHaveLength(141);
   expect(await db.$queryRaw`SELECT migration_name,checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`).toEqual(migrations);
   process.env.DATABASE_URL=url;process.env.NODE_ENV='test';({prisma:globalDb}=await import('../backend/src/db/prisma.js'));reader=await import('../backend/src/modules/finance/finance-read-model.service.js');settlement=await import('../backend/src/modules/finance/settlement-approval.service.js');payment=await import('../backend/src/modules/finance/settlement-payment.service.js');
@@ -522,7 +523,17 @@ const url=process.env.TEST_DATABASE_URL;
  const legacy=await balance.getVendorDebtHistory(v),scope={actorId,audience:'VENDOR' as const,vendorId:v};const observed=new PrismaClient({adapter:new PrismaPg({connectionString:url}),log:[{emit:'event',level:'query'}]});const sql:string[]=[];observed.$on('query',q=>sql.push(q.query));const spy=vi.spyOn(globalDb,'$transaction').mockImplementation(observed.$transaction.bind(observed)as never);
  try{const start=performance.now(),events=await balance.getDebtHistoryPage(scope,{pagination:'keyset',view:'events'},'events'),eventMs=performance.now()-start,eventQueries=sql.length;const next=performance.now(),offsets=await balance.getDebtHistoryPage(scope,{pagination:'keyset',view:'offsets'},'offsets'),offsetMs=performance.now()-next;const bytes=(x:unknown)=>Buffer.byteLength(JSON.stringify(x));expect(JSON.stringify(events)).not.toContain('offsetHistory');expect(bytes(events)+bytes(offsets)).toBeLessThan(bytes(legacy));appendFileSync(process.env.READ_MODEL_EVIDENCE!,JSON.stringify({r03bPerformance:{legacyBytes:bytes(legacy),eventPageBytes:bytes(events),offsetPageBytes:bytes(offsets),eventMs,offsetMs,eventQueries,offsetQueries:sql.length-eventQueries,legacyRows:legacy.events.length,legacyRepeatedOffsetRows:legacy.events.reduce((s,e)=>s+e.offsetHistory.length,0),sql}})+'\n');}finally{spy.mockRestore();await observed.$disconnect();}
  });
-
+ it('WP7 prospective estimates survive paid history without false issue search or historical gross scope',async()=>{
+  const finance=await import('../backend/src/modules/finance/finance.service.js'),v=await vendor(),h=await draft(v,50000,true);await settlement.approveSettlementApproval(h.id,actorId);
+  const old=await db.payoutBatch.create({data:{id:next(),vendorId:v,status:'PAID',paidAt:new Date('2026-03-01'),paymentReference:'synthetic-existing-paid',grossAmount:500,netAmount:500}});
+  const scope={actorId,audience:'ADMIN' as const,vendorId:v},query={pagination:'keyset',vendorId:v,labelTimeZone:'Europe/Istanbul'};
+  const before=await independently(v,'WP7 before prospective inspection'),page=await finance.getPayoutHistoryPage(scope,query);
+  expect(page.ready?.payoutBatchSummary.eligibleRowCount).toBe(1);expect(page.readinessMatches).toBe(1);expect(page.items.map(x=>x.id)).toContain(old.id);
+  expect((await finance.getPayoutHistoryPage(scope,{...query,q:'missing payment evidence'})).readinessMatches).toBe(0);
+  expect((await finance.getPayoutHistoryPage(scope,{...query,q:'hold'})).readinessMatches).toBe(0);
+  expect((await finance.getPayoutHistoryPage(scope,{...query,q:'preparation estimate'})).readinessMatches).toBe(1);
+  expect(await independently(v,'WP7 after prospective inspection')).toEqual(before);
+ });
 });
 
 (url?describe:describe.skip)('WP5 payment history actual PostgreSQL',()=>{
@@ -684,5 +695,7 @@ const url=process.env.TEST_DATABASE_URL;
   const all=await db.financeLedgerEntry.findMany({where:{vendorId:v},orderBy:[{createdAt:'desc'},{id:'desc'}]});expect(ids).toEqual(all.map(r=>r.id));expect(ids).toHaveLength(103);expect(new Set(ids).size).toBe(103);
   const dec=await service.getVendorFinanceTransactionsPage(v,{...options,...interval});expect(dec.records.map(r=>r.id)).toEqual([sale]);expect(dec.records[0].createdAt).toBe('2026-12-03T00:00:00.000Z');expect((await service.getVendorFinanceRecordById(v,refund))?.createdAt).toBe('2027-01-04T00:00:00.000Z');expect((await db.shopifyOrder.findUniqueOrThrow({where:{id:order}})).shopifyCreatedAt?.toISOString()).toBe('2026-11-28T00:00:00.000Z');expect(await state(v)).toEqual(before);observe('All time exact delayed source dates',{ids,sale,refund,order,dec:dec.records,before,after:await state(v)});
  });
+
+
 
 });

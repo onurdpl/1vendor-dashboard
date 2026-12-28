@@ -13,7 +13,7 @@ import { getPageReadinessState } from '../lib/pageReadiness';
 import { queryKeys } from '../lib/api/queryKeys';
 import { getAdminSupportAnalytics, type SupportAnalyticsCategoryInsight } from '../features/support/api';
 import { formatSupportLabel } from './AdminSupportTicketsPage';
-import { formatDateTime, safeArray } from '../services/real/formatting';
+import { formatCalendarDate, safeArray } from '../services/real/formatting';
 
 function formatHours(value: number | null | undefined) {
   if (value === null || value === undefined || !Number.isFinite(value)) {
@@ -47,7 +47,7 @@ function formatPercent(value: number | null | undefined) {
 }
 
 function formatDate(value: string) {
-  return formatDateTime(`${value}T00:00:00.000Z`, {
+  return formatCalendarDate(value, {
     month: 'short',
     day: 'numeric',
   });

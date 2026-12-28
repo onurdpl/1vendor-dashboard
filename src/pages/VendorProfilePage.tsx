@@ -1,3 +1,4 @@
+import {formatBusinessDateTime} from '../services/real/formatting';
 import { requireValidIban } from '../../backend/src/lib/iban-validation';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -171,7 +172,7 @@ function formatAuditDate(value: string | null | undefined) {
   if (Number.isNaN(parsed.getTime())) {
     return value;
   }
-  return parsed.toLocaleString();
+  return formatBusinessDateTime(parsed,{year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
 }
 
 function getSortTimestamp(value: string | null | undefined) {

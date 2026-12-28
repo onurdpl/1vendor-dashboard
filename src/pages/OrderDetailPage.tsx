@@ -30,7 +30,7 @@ import { runtimeConfig } from '../config/runtime';
 import { runtimeServices } from '../services/runtime-services';
 import { ApiError } from '../lib/api/errors';
 import { formatShopifyOrderNumber } from '../lib/formatOrderDisplay';
-import { formatCurrency, formatDateTime, getSafeTimestamp, parseSafeDate, safeArray, safeStatusLabel, toTitleCaseLabel } from '../services/real/formatting';
+import { formatCurrency, formatBusinessDateTime as formatDateTime, getSafeTimestamp, parseSafeDate, safeArray, safeStatusLabel, toTitleCaseLabel } from '../services/real/formatting';
 import { getFinanceWorkflowAction } from '../lib/workflowActionGuidance';
 import { SupportTicketModal } from '../components/SupportTicketModal';
 import { useAppReadiness, type AppReadinessState } from '../lib/appReadiness';

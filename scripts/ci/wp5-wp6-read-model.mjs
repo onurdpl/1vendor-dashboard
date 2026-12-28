@@ -1,4 +1,4 @@
-/** Disposable, identity-guarded WP5/WP6 reader acceptance. Never uses production URLs. */
+/** Disposable, identity-guarded WP5/WP6 and focused WP7 reader acceptance. Never uses production URLs. */
 import {randomBytes} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
@@ -20,11 +20,13 @@ try{
  sql(admin,`CREATE DATABASE "${name}"`);created=true;sql(admin,`COMMENT ON DATABASE "${name}" IS 'wp56-read-model:${proof}'`);const identity=verify();
  writeFileSync(resolve(out,'database-identity.json'),JSON.stringify(identity,null,2));
  const core=JSON.stringify({name,port:identity.port,directory:identity.directory,systemid:identity.systemid});
- const env={...process.env,DATABASE_URL:target.toString(),TEST_DATABASE_URL:target.toString(),WP5_ISOLATED:'1',WP6_ISOLATED:'1',WP5_DATABASE_IDENTITY:core,WP6_DATABASE_IDENTITY:core,WP56_DB_PROOF:proof,WP5_EVIDENCE:resolve(out,'wp5.jsonl'),WP6_EVIDENCE:resolve(out,'wp6.jsonl'),NODE_ENV:'test'};
+ const wp1Identity=JSON.stringify({name,owner:identity.owner,port:identity.port,directory:identity.directory,systemid:identity.systemid});
+ const env={...process.env,DATABASE_URL:target.toString(),TEST_DATABASE_URL:target.toString(),WP5_ISOLATED:'1',WP6_ISOLATED:'1',WP5_DATABASE_IDENTITY:core,WP6_DATABASE_IDENTITY:core,WP56_DB_PROOF:proof,WP5_EVIDENCE:resolve(out,'wp5.jsonl'),WP6_EVIDENCE:resolve(out,'wp6.jsonl'),READ_MODEL_ISOLATED:'1',READ_MODEL_DATABASE_IDENTITY:wp1Identity,READ_MODEL_EVIDENCE:resolve(out,'wp7.jsonl'),NODE_ENV:'test'};
  function run(args,file){const p=spawnSync(process.execPath,args,{cwd:root,env,encoding:'utf8',maxBuffer:32*1024*1024});writeFileSync(resolve(out,file),(p.stdout??'')+(p.stderr??''));if(p.status!==0)throw Error(file+' failed; see retained output');}
  run(['backend/scripts/bootstrap-fresh-database.mjs'],'bootstrap.log');verify();
- run(['node_modules/vitest/vitest.mjs','run','src/finance-read-model.postgres.test.ts','-t','WP5 payment history actual PostgreSQL|WP6 search and date readers actual PostgreSQL','--reporter=json','--outputFile='+resolve(out,'results.json')],'tests.log');
- const r=JSON.parse(readFileSync(resolve(out,'results.json'),'utf8'));const prefixes=['WP5 payment history actual PostgreSQL','WP6 search and date readers actual PostgreSQL'];const cases=r.testResults.flatMap(t=>t.assertionResults).filter(a=>prefixes.some(p=>a.fullName.startsWith(p)));if(!r.success||prefixes.some(p=>!cases.some(a=>a.fullName.startsWith(p)))||cases.some(a=>a.status!=='passed'))throw Error('Incomplete selected acceptance');writeFileSync(resolve(out,'accepted-cases.json'),JSON.stringify(cases.map(a=>({name:a.fullName,status:a.status})),null,2));exitCode=0;
+ const wp7='WP1 financial position actual PostgreSQL WP7 prospective estimates survive paid history without false issue search or historical gross scope';
+ run(['node_modules/vitest/vitest.mjs','run','src/finance-read-model.postgres.test.ts','-t','WP5 payment history actual PostgreSQL|WP6 search and date readers actual PostgreSQL|^'+wp7+'$','--reporter=json','--outputFile='+resolve(out,'results.json')],'tests.log');
+ const r=JSON.parse(readFileSync(resolve(out,'results.json'),'utf8'));const prefixes=['WP5 payment history actual PostgreSQL','WP6 search and date readers actual PostgreSQL'];const all=r.testResults.flatMap(t=>t.assertionResults);const cases=all.filter(a=>prefixes.some(p=>a.fullName.startsWith(p))||a.fullName===wp7);if(!r.success||prefixes.some(p=>!cases.some(a=>a.fullName.startsWith(p)))||cases.filter(a=>a.fullName===wp7).length!==1||cases.some(a=>a.status!=='passed'))throw Error('Incomplete selected acceptance');writeFileSync(resolve(out,'accepted-cases.json'),JSON.stringify(cases.map(a=>({name:a.fullName,status:a.status})),null,2));exitCode=0;
 }finally{
  if(created){verify();sql(admin,`DROP DATABASE "${name}" WITH (FORCE)`);const remaining=sql(admin,`SELECT count(*) FROM pg_database WHERE datname='${name}'`);writeFileSync(resolve(out,'cleanup.json'),JSON.stringify({name,remaining:Number(remaining),identityVerified:true}));if(remaining!=='0')throw Error('Disposable database cleanup incomplete');}
 }

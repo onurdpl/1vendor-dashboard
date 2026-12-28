@@ -8,7 +8,7 @@ import { useActionFeedback } from '../lib/ui';
 import { getAutomationDashboard } from '../features/automation/api';
 import { canPerformAction, getCurrentVendorContext } from '../lib/auth';
 import { useAppReadiness } from '../lib/appReadiness';
-import { formatDateTime, safeArray } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime, safeArray } from '../services/real/formatting';
 import { formatOperationalSource, projectOperationalEvent } from '../lib/operationalEventProjection';
 
 function formatDate(value: string) {

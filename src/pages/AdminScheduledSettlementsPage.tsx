@@ -25,7 +25,7 @@ import {
   type SettlementScheduleDryRunVendor,
   type SettlementScheduleState,
 } from '../features/finance/api';
-import { formatCurrency, formatDateTime, safeStatusLabel } from '../services/real/formatting';
+import { formatCurrency, formatBusinessDateTime as formatDateTime, safeStatusLabel } from '../services/real/formatting';
 
 import { useAppReadiness } from '../lib/appReadiness';
 import { getPageReadinessState } from '../lib/pageReadiness';
@@ -726,8 +726,8 @@ function ScheduledVendorWorkspace({ vendorId, vendorName, isCurrent, onCreated }
                       <MetadataRow label="Frequency" value={getScheduleSummary(selectedVendor).secondary} />
                       <MetadataRow label="Run Date" value={dryRun.runDate} />
                       <MetadataRow
-                        label="Eligible Before"
-                        value={formatDateTime(dryRun.periodEnd, { month: 'short', day: 'numeric', year: 'numeric' })}
+                        label="Eligible before (UTC)"
+                        value={formatDateTime(dryRun.periodEnd, { timeZone:'UTC', month: 'short', day: 'numeric', year: 'numeric' })}
                       />
                       <MetadataRow label="Estimated Net Payable" value={
                         selectedVendor.state === 'BLOCKED' && selectedVendor.preview === null

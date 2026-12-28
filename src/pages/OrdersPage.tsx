@@ -29,7 +29,7 @@ import { formatShopifyOrderNumber } from '../lib/formatOrderDisplay';
 import { sameNormalizedIdentifier } from '../lib/shopifyIdentifiers';
 import { formatTrackingCarrierLabel } from '../lib/shippingDisplay';
 import { queryClient } from '../lib/api/queryClient';
-import { formatDateTime, getSafeTimestamp, safeArray } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime, getSafeTimestamp, safeArray } from '../services/real/formatting';
 import { getOperationalStory } from '../lib/orderOperationalStory';
 import { getMatchingOrderListShipmentLabel, openShipmentLabel } from '../lib/shipmentLabelOpening';
 import { getDirectShipmentAction, getMissingShipmentCustomerFields } from '../lib/shipmentActionPresentation';

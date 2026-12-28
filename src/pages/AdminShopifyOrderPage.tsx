@@ -31,7 +31,7 @@ import { queryKeys } from '../lib/api/queryKeys';
 import { useActionFeedback } from '../lib/ui';
 import { formatShopifyOrderNumber } from '../lib/formatOrderDisplay';
 import { formatOwnerLabel } from '../lib/returnOwnershipSummary';
-import { formatDateTime } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime } from '../services/real/formatting';
 import { getLatestVendorBlockedAt } from '../lib/orderAssignmentMetadata';
 
 function formatDate(value: string) {

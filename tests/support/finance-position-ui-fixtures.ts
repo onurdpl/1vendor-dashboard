@@ -1,3 +1,4 @@
+import {getPaymentPreparationGuidance} from '../../src/lib/financeOperationalProjection';
 import {parseSafeDate,formatDateTime} from '../../src/services/real/formatting';
 import type {PayoutBatch,FinanceDashboard} from '../../src/lib/api/contracts';
 import type {RefundAdjustmentRecord} from '../../src/features/finance/refundAdjustmentsApi';
@@ -78,8 +79,8 @@ function getPaymentPeriodKey(item: FixtureQueueItem) {
 function getPaymentLabel(item: FixtureQueueItem) {
   if (item.source === 'ready') {
     return {
-      primary: 'Ready payment preparation',
-      secondary: `${item.dashboard.payoutBatchSummary?.eligibleRowCount ?? 0} eligible settlement rows${(item.dashboard.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0 ? ` · ${item.dashboard.payoutBatchSummary?.eligibleCreditCount} correction credit` : ''}`,
+      primary: 'Preparation estimate',
+      secondary: `${item.dashboard.payoutBatchSummary?.eligibleRowCount ?? 0} eligible ledger records${(item.dashboard.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0 ? ` · ${item.dashboard.payoutBatchSummary?.eligibleCreditCount} correction credit` : ''}`,
     };
   }
   return {
@@ -90,7 +91,7 @@ function getPaymentLabel(item: FixtureQueueItem) {
 
 function getGrossAmount(item: FixtureQueueItem) {
   if (item.source === 'ready') {
-    return item.dashboard.summary?.grossSales ?? 'No payment evidence yet';
+    return item.dashboard.payoutBatchSummary?.eligibleNetAmount ?? 'Estimate unavailable';
   }
   return item.batch.grossAmount;
 }
@@ -98,14 +99,14 @@ function getGrossAmount(item: FixtureQueueItem) {
 function getNetPayable(item: FixtureQueueItem) {
   if (item.source === 'ready') {
     const summary = item.dashboard.payoutBatchSummary;
-    return summary?.netEligibleAfterDebtOffset ?? summary?.eligibleNetAmount ?? item.dashboard.summary?.payableBalance ?? 'No payment evidence yet';
+    return summary?.netEligibleAfterDebtOffset ?? summary?.eligibleNetAmount ?? 'Estimate unavailable';
   }
   return item.batch.netAmount;
 }
 
 function getQueueStatus(item: FixtureQueueItem): string {
   if (item.source === 'ready') {
-    return 'Ready';
+    return 'Preparation estimate';
   }
   if (item.batch.status === 'draft') {
     return 'Needs Review';
@@ -134,61 +135,13 @@ function getQueueStatus(item: FixtureQueueItem): string {
   return 'In Review';
 }
 
-function getIssues(item: FixtureQueueItem): string[] {
-  const issues: string[] = [];
-  if (item.source === 'ready') {
-    const summary = item.dashboard.payoutBatchSummary;
-    if ((summary?.blockedRowCount ?? 0) > 0) {
-      issues.push('Hold');
-    }
-    if (hasAmount(summary?.outstandingDebtAmount) || hasAmount(summary?.debtOffsetPreviewAmount)) {
-      issues.push('Debt');
-    }
-    return issues.length > 0 ? issues : ['Ready'];
-  }
+function getIssues(item: FixtureQueueItem) { return getPaymentPreparationGuidance(item).issues; }
 
-  if (hasAmount(item.batch.refundAmount)) {
-    issues.push('Refund');
-  }
-  if (hasAmount(item.batch.outstandingDebtAmount) || hasAmount(item.batch.debtOffsetAmount) || hasAmount(item.batch.remainingDebtAmount)) {
-    issues.push('Debt');
-  }
-  if (item.batch.warning) {
-    issues.push('Hold');
-  }
-  if (item.batch.status === 'execution_pending') {
-    issues.push('Hold');
-  }
-  return issues.length > 0 ? issues : ['Ready'];
-}
-
-function getWaitingReason(item: FixtureQueueItem) {
-  if (item.source === 'ready') {
-    const summary = item.dashboard.payoutBatchSummary;
-    if ((summary?.blockedRowCount ?? 0) > 0) {
-      return 'Missing payment evidence';
-    }
-    if (hasAmount(summary?.outstandingDebtAmount) || hasAmount(summary?.debtOffsetPreviewAmount)) {
-      return 'Refund adjustment pending';
-    }
-    return null;
-  }
-
-  if (item.batch.warning) {
-    return item.batch.warning;
-  }
-  if (hasAmount(item.batch.remainingDebtAmount)) {
-    return 'Vendor hold';
-  }
-  if (item.batch.status === 'execution_pending') {
-    return 'Export not ready';
-  }
-  return null;
-}
+function getWaitingReason(item: FixtureQueueItem) { return getPaymentPreparationGuidance(item).guidance; }
 
 function getNextAction(item: FixtureQueueItem): string {
   if (item.source === 'ready') {
-    return 'Prepare Batch';
+    return 'Request preparation';
   }
   if (item.batch.status === 'draft') {
     return 'Mark for Review';
@@ -237,6 +190,7 @@ function buildSearchHaystack(item: FixtureQueueItem, vendorLabel: string) {
     payment.secondary,
     ...(item.source==='batch'?[item.batch.id,item.batch.paymentReference]:[]),
     getQueueStatus(item),
+    item.source==='ready'?'ready_to_prepare ready':null,
     getNextAction(item),
     getIssues(item).join(' '),
     getWaitingReason(item),
@@ -249,7 +203,7 @@ function buildSearchHaystack(item: FixtureQueueItem, vendorLabel: string) {
 }
 
 export function paymentHistoryFixture(vendorId:string,rows:PayoutBatch[],ready:FinanceDashboard|null,query:Record<string,string>,vendorName=vendorId){
- const summary=ready?.payoutBatchSummary;const item:FixtureQueueItem|null=summary&&((summary.eligibleCreditCount??0)>0||(summary.eligibleRowCount>0&&!summary.latestBatch))?{source:'ready',id:'ready:'+vendorId,vendorId,dashboard:ready!}:null;
+ const summary=ready?.payoutBatchSummary;const item:FixtureQueueItem|null=summary&&((summary.eligibleCreditCount??0)>0||summary.eligibleRowCount>0)?{source:'ready',id:'ready:'+vendorId,vendorId,dashboard:ready!}:null;
  const all:FixtureQueueItem[]=[...(item?[item]:[]),...rows.map(batch=>({source:'batch' as const,id:'batch:'+batch.id,vendorId:batch.vendorId,batch}))];const advanced=all.filter(i=>matchesStatusFilter(i,query.status??'all')&&(!query.period||query.period==='all'||getPaymentPeriodKey(i)===query.period)&&(query.highValueOnly!=='true'||Math.abs(getAmountValue(getNetPayable(i)))>=100000)&&(!query.q||buildSearchHaystack(i,vendorName).includes(query.q.toLowerCase())));const tabs=['all','ready_to_prepare','draft','review','approved','paid','cashless_completed','cancelled'];const matching=advanced.filter(i=>matchesWorkflow(i,query.workflow??'all')),offset=Number(query.cursor??0),visible=matching.slice(offset,offset+50),{cursor,pagination,view,vendorId:ignored,...normalized}=query;
  return {scope:{vendorId,audience:'ADMIN'},asOf:new Date().toISOString(),page:{requestCursor:cursor??null,nextCursor:offset+50<matching.length?String(offset+50):null,totalRecords:all.length,matchingCount:matching.length,query:normalized},items:visible.flatMap(i=>i.source==='batch'?[i.batch]:[]),ready:visible.some(i=>i.source==='ready')?ready:null,payoutTotalRecords:rows.length,payoutMatchingCount:matching.filter(i=>i.source==='batch').length,readinessMatches:matching.some(i=>i.source==='ready')?1:0,workflowCounts:Object.fromEntries(tabs.map(t=>[t,advanced.filter(i=>matchesWorkflow(i,t)).length])),periodOptions:[...new Set(all.map(getPaymentPeriodKey))].sort().reverse()};
 }

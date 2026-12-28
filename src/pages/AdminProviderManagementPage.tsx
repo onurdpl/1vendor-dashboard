@@ -14,7 +14,7 @@ import { getPageReadinessState } from '../lib/pageReadiness';
 import { queryKeys } from '../lib/api/queryKeys';
 import type { VendorIntegrationProviderSummary } from '../lib/api/contracts';
 import { runtimeServices } from '../services/runtime-services';
-import { formatDateTime, safeArray } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime, safeArray } from '../services/real/formatting';
 
 function formatDate(value: string | null | undefined) {
   if (!value) {

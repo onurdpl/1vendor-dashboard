@@ -37,7 +37,7 @@ import {
 import { isTerminalRefundedReturn } from '../lib/returnOperationalState';
 import { formatOwnerLabel, formatOwnershipSource, hasOwnerLineageChange } from '../lib/returnOwnershipSummary';
 import { sameOrderNumber, sameShopifyIdentifier } from '../lib/shopifyIdentifiers';
-import { formatDateTime, safeArray, safeStatusLabel } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime, safeArray, safeStatusLabel } from '../services/real/formatting';
 import { getReturnWorkflowAction } from '../lib/workflowActionGuidance';
 import { isVendorContextRestricted, RESTRICTED_ACTION_MESSAGE } from '../lib/auth';
 

@@ -7,7 +7,7 @@ import {
   type AutoApprovalAttemptEvent, type AutoApprovalAttemptOutcome,
   type AutoApprovalAttemptSummary, type AutoApprovalOperationalError,
 } from '../features/finance/settlementApprovalsApi';
-import { formatDateTime } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime } from '../services/real/formatting';
 
 
 const ELIGIBILITY:Record<string,string>={NOT_DUE:'Waiting for eligibility time',TIME_REACHED_LIVE_CHECKS_REQUIRED:'Time reached — current checks still required',TECHNICAL_AGE_EXPIRED:'Technical recovery window expired',ALLOCATION_EXHAUSTED:'Recovery allocation exhausted',OUTCOME_AND_OWNERSHIP_CHECKS_REQUIRED:'Outcome and ownership checks required',NO_FURTHER_APPROVAL:'No further automatic approval',CURRENT_CHECKS_REQUIRED:'Current financial checks required',UNSUPPORTED_HISTORY:'Recovery unavailable — history unsupported'};
@@ -24,7 +24,7 @@ function RecoverySummary({value:r}:{value:AutoApprovalAttemptSummary['recovery']
  <p>Recorded supported aborts: {r.errors.length?r.errors.map(e=>`${e.category}${e.sqlState?` (${e.sqlState})`:''}`).join('; '):'unavailable'}.</p>
  <p>{r.retired?'Old authority retired — this does not permit replay.':'No validated retirement for this attempt.'}</p>
  <p>{r.continuationGranted?'Separate automatic continuation authorized.':'No interruption continuation grant for this attempt.'}</p>
- {r.technicalExpiresAt?<p>Technical window ends: {formatDateTime(r.technicalExpiresAt)}. This is not a blanket interruption expiry.</p>:null}
+ {r.technicalExpiresAt?<p>Technical window ends (UTC): {formatDateTime(r.technicalExpiresAt,{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'UTC'})}. This is not a blanket interruption expiry.</p>:null}
  <dl><dt>Root attempt</dt><dd>{r.rootId??'unavailable'}</dd><dt>Parent attempt</dt><dd>{r.parentId??'none or unavailable'}</dd><dt>Successor attempt</dt><dd>{r.successorId??'none or unavailable'}</dd><dt>Chain position</dt><dd>{r.position??'unavailable'}</dd></dl>
  <p>As of {formatDateTime(r.asOf)}. Live ownership and current financial eligibility are checked only by recovery execution.</p>
  </details></div>;

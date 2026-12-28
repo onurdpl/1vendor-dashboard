@@ -17,7 +17,7 @@ import { useQueryResource } from '../hooks/useQueryResource';
 import { useAppReadiness } from '../lib/appReadiness';
 import { getPageReadinessState } from '../lib/pageReadiness';
 import { getOperationalStory } from '../lib/orderOperationalStory';
-import { formatDateTime } from '../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime } from '../services/real/formatting';
 
 type VendorActionCard = {
   title: string;
@@ -248,12 +248,12 @@ function formatOrderDate(value: string | null | undefined) {
     return value;
   }
 
-  return new Intl.DateTimeFormat(undefined, {
+  return formatDateTime(timestamp, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  }).format(new Date(timestamp));
+  });
 }
 
 function formatPaymentDate(value: string | null | undefined) {

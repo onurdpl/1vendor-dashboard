@@ -4,7 +4,7 @@ import { useMutationAction } from '../../hooks/useMutationAction';
 import { useQueryResource } from '../../hooks/useQueryResource';
 import { queryKeys } from '../../lib/api/queryKeys';
 import { runtimeServices } from '../../services/runtime-services';
-import { formatDateTime, toTitleCaseLabel } from '../../services/real/formatting';
+import { formatBusinessDateTime as formatDateTime, toTitleCaseLabel } from '../../services/real/formatting';
 import type { CurrentStateOrderRepairResult, OrderStateInspectorDiagnostic, DiagnosticHistoryKind } from '../../services/real/diagnostics';
 import { DiagnosticsActionPanel, DiagnosticsEmptyState, DiagnosticsTechnicalDetails } from './DiagnosticsPresentation';
 import {

@@ -65,3 +65,9 @@ export type FinanceDashboard = {
   summary: { outstandingVendorDebt?: string };
   payoutBatchSummary?: { blockedRowCount?: number; eligibleRowCount?: number; outstandingDebtAmount?: string };
 };
+
+/** Structural display input only. Never financial eligibility or execution permission. */
+export type PaymentPreparationPresentation =
+ | {source:'ready'; dashboard:{payoutBatchSummary?:{outstandingDebtAmount?:string;debtOffsetPreviewAmount?:string}}}
+ | {source:'batch'; batch:{status:string;netAmount?:string;refundAmount?:string;outstandingDebtAmount?:string;debtOffsetAmount?:string;remainingDebtAmount?:string;warning?:string|null}};
+export type PaymentPreparationIssue = 'Refund' | 'Debt' | 'Debt preview' | 'Review required';

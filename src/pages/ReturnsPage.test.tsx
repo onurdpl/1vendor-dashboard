@@ -675,7 +675,7 @@ describe('ReturnsPage control center', () => {
     expect(await table.findByText('#1120')).toBeInTheDocument();
     const timestampRow = table.getByText('#1120').closest('.op-table-row') as HTMLElement;
     const requestedValue = timestampRow.querySelector('.returns-requested-cell');
-    expect(requestedValue).toHaveTextContent('Sep 3, 2026 · 21:55');
+    expect(requestedValue).toHaveTextContent(new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Istanbul',month:'short',day:'numeric',year:'numeric'}).format(new Date(timestampedReturn.date))+' · '+new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Istanbul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(timestampedReturn.date)));
     expect(requestedValue?.children).toHaveLength(0);
     expect(requestedValue).not.toHaveTextContent(/AM|PM/);
     expect(within(table.getByText('#1121').closest('.op-table-row') as HTMLElement).getByText('—')).toBeInTheDocument();

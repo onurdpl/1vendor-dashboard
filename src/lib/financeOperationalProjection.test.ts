@@ -281,3 +281,19 @@ describe('financeOperationalProjection', () => {
     expect(breakdown.unknownCategoriesLabel).toContain('Unknown categories');
   });
 });
+
+import {getPaymentPreparationGuidance,PREPARATION_ESTIMATE_NOTE} from './financeOperationalProjection';
+describe('Payment estimate guidance is not financial authorization',()=>{
+ it('never promotes paid/waiting exclusions to a problem or complete financial clearance',()=>{
+  const item={source:'ready' as const,dashboard:{payoutBatchSummary:{blockedRowCount:350,eligibleRowCount:1,outstandingDebtAmount:'0.00',debtOffsetPreviewAmount:'0.00'}}};
+  expect(getPaymentPreparationGuidance(item)).toEqual({issues:[],guidance:PREPARATION_ESTIMATE_NOTE});
+ });
+ it('describes a debt preview without inventing refund provenance',()=>{
+  expect(getPaymentPreparationGuidance({source:'ready',dashboard:{payoutBatchSummary:{outstandingDebtAmount:'TRY 100.00',debtOffsetPreviewAmount:'100.00'}}})).toEqual({issues:['Debt preview'],guidance:PREPARATION_ESTIMATE_NOTE});
+ });
+ it('keeps remaining debt informational and retains the actual negative draft warning',()=>{
+  expect(getPaymentPreparationGuidance({source:'batch',batch:{status:'paid',netAmount:'900.00',remainingDebtAmount:'100.00',warning:'Vendor debt remains after this payout draft.'}})).toEqual({issues:['Debt'],guidance:'Debt remains after this preparation.'});
+  expect(getPaymentPreparationGuidance({source:'batch',batch:{status:'draft',netAmount:'-10.00'}}).issues).toEqual(['Review required']);
+  expect(getPaymentPreparationGuidance({source:'batch',batch:{status:'execution_pending',netAmount:'500.00'}}).guidance).toBe('Execution pending — existing lifecycle evidence.');
+ });
+});
