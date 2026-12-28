@@ -55,7 +55,13 @@ describe('Admin Finance queue consistency', () => {
       expect(source).not.toContain('Missing Evidence');
       expect(source).not.toContain('Export Needed');
       expect(source).not.toContain('No activity recorded yet.');
-      expect(source).toContain('Current Blocker');
+      if (path === 'src/pages/AdminPaymentPreparationPage.tsx') {
+        expect(source).toContain("'Preparation guidance'");
+        expect(source).toContain("'Payment context'");
+        expect(source).not.toContain('Current Blocker');
+      } else {
+        expect(source).toContain('Current Blocker');
+      }
     });
   });
 
