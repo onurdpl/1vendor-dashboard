@@ -102,7 +102,7 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     expect(observed).toBeGreaterThanOrEqual(count);
   }
 
-  beforeEach(async () => {
+  beforeEach(async ({task}) => {
     const target = new URL(databaseUrl!);
     const package4Target = target.protocol === 'postgresql:' && target.hostname === '127.0.0.1' &&
       target.username === 'onur' && target.searchParams.get('schema') === 'public' &&
@@ -195,7 +195,12 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
       commissionPercentSnapshot: '10.00', commissionVatPercentSnapshot: '20.00',
       settlementDelayDaysSnapshot: 0,
     } });
-    const draft = await createAdminManualDraftApproval({ vendorId, candidateScope: 'vendor_wide' });
+    const historical = ['keeps a completed attempt historically true after an authorized settlement cancellation',
+      'reads exact successful attempt evidence separately from a later cancelled settlement state'].includes(task.name);
+    const create = historical
+      ? (await import('../backend/src/modules/finance/settlement-approval.service.js')).__settlementApprovalTesting.createHistoricalAdminDraft
+      : createAdminManualDraftApproval;
+    const draft = await create({ vendorId, candidateScope: 'vendor_wide' });
     approvalId = draft.id;
     expect(draft.status).toBe('draft');
     expect(draft.lines.map((line) => line.financeLedgerEntryId)).toEqual([saleId]);
@@ -1187,7 +1192,7 @@ describeWithPostgres('settlement approval readiness on isolated PostgreSQL', () 
     await db.settlementApproval.update({ where: { id: approvalId }, data: { [field]: before[field] + 1 } });
 
     await expect(approveSettlementApproval(approvalId, 'monetary-reconciliation-test'))
-      .rejects.toThrow(`Settlement approval monetary totals are inconsistent: ${field}.`);
+      .rejects.toThrow(field==='netPayableMinor' ? 'SETTLEMENT_FINANCIAL_CONTRACT_TARGET_INCONSISTENT' : `Settlement approval monetary totals are inconsistent: ${field}.`);
     const after = await db.settlementApproval.findUniqueOrThrow({
       where: { id: approvalId }, include: { lines: true },
     });
@@ -1623,7 +1628,7 @@ describeWithPostgres('Vendor settlement history cursor pagination on disposable 
     const local = process.env.CI !== 'true' && process.env.GITHUB_ACTIONS !== 'true' &&
       target.username === 'onur' && !target.password && target.port === '5432' &&
       /^[a-f0-9]{64}$/.test(process.env.FIN03_B1_TEST_DB_PROOF ?? '');
-    const ci = process.env.CI === 'true' && process.env.GITHUB_ACTIONS === 'true' &&
+    const ci = ((process.env.CI === 'true' && process.env.GITHUB_ACTIONS === 'true') || process.env.FIN_AUTO_DISPOSABLE_LOCAL==='1') &&
       target.username === 'postgres' && target.password === 'postgres' && target.port === ciPostgresPort;
     if (process.env.SETTLEMENT_APPROVAL_READINESS_TEST_DATABASE_ISOLATED !== '1' ||
       target.protocol !== 'postgresql:' || target.hostname !== '127.0.0.1' ||
@@ -1654,6 +1659,11 @@ describeWithPostgres('Vendor settlement history cursor pagination on disposable 
       expect(identity).toMatchObject({ version: '180003', directory: '/opt/homebrew/var/postgresql@18',
         systemId: '7637676237569338936', comment: `fin03-b1-local:${process.env.FIN03_B1_TEST_DB_PROOF}` });
     } else {
+      if(process.env.FIN_AUTO_DISPOSABLE_LOCAL==='1') {
+        expect(process.env.FIN_AUTO_CI_DB_PROOF).toMatch(/^[a-f0-9]{64}$/);
+        expect(identity.systemId).toBe(process.env.FIN_AUTO_CI_CLUSTER_ID);
+        expect(identity.comment).toBe('fin-auto-ci:'+process.env.FIN_AUTO_CI_DB_PROOF);
+      }
       // The existing finance suite runs on both isolated CI services (16 and 18).
       expect([16, 18]).toContain(Math.floor(Number(identity.version) / 10000));
     }

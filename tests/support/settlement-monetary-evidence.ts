@@ -38,3 +38,39 @@ export async function addAcceptedRefundObligation(db:PrismaClient,input:{id:stri
  const batch=await db.payoutBatch.create({data:{id:id+'-paid',vendorId,status:'PAID',paidAt:new Date('2026-01-02'),paymentReference:'synthetic-no-bank-activity',netAmount:'2000.00',lines:{create:{financeLedgerEntryId:sale.id,settlementApprovalLineId:id+'-line',amountSnapshot:'2000.00'}}}});
  const event=await db.vendorBalanceEvent.create({data:{id:id+'-debt-source',vendorId,type:'VENDOR_DEBT_CREATED',amountMinor:-input.netMinor,currency:'TRY',sourceType:'shopify_refund',sourceId:refundId,refundRecordId:refundId,financeLedgerEntryId:ledger.id,idempotencyKey:id+'-debt'}});return {sourceId:event.id,originalId:original.id};
 }
+
+/** A signed original with an unsettled SALE outside the historical period.
+ * Only the accepted refund line enters the historical approval. */
+export async function createDirectRefundOrigin(db:PrismaClient, input:{id:string;orderId:string;vendorId:string;actorId:string}) {
+  const {id,orderId,vendorId,actorId}=input;
+  const {normalizeRefundEvidence}=await import('../../backend/src/modules/finance/refund-evidence-normalizer.service.js');
+  const {createDraftApproval,approveSettlementApproval}=await import('../../backend/src/modules/finance/settlement-approval.service.js');
+  const at=new Date(Date.now()-86400000);
+  const saleId=id+'-sale',ledgerId=id+'-ledger',refundId=id+'-refund';
+  const external='gid://shopify/Refund/'+id;
+  await db.vendorAllocation.create({data:{id,sourceShopifyOrderId:orderId,sourceShopifyOrderNumber:id,originalVendorId:vendorId,assignedVendorId:vendorId}});
+  const rates={commissionPercentSnapshot:10,commissionVatPercentSnapshot:20};
+  await db.financeLedgerEntry.create({data:{id:saleId,vendorAllocationId:id,vendorId,entryType:'sale',amount:'200.00',
+    createdAt:new Date(at.getTime()-86400000),...rates,payoutStatus:'PENDING',settlementStatus:'PENDING'}});
+  await db.refundRecord.create({data:{id:refundId,vendorAllocationId:id,sourceShopifyOrderId:orderId,
+    sourceShopifyOrderNumber:id,sourceShopifyRefundId:external,amount:'10.00',status:'processed'}});
+  await db.financeLedgerEntry.create({data:{id:ledgerId,vendorAllocationId:id,vendorId,entryType:'refund',
+    amount:'10.00',createdAt:at,...rates,payoutStatus:'PENDING',settlementStatus:'PENDING'}});
+  const proof=normalizeRefundEvidence({sourceShopifyRefundId:external,sourceShopifyOrderId:orderId,vendorAllocationId:id,
+    monetaryClassification:'MONETARY_REFUND',refundTotalAmount:'10.00',currency:'TRY',
+    transactions:[{transactionGid:'gid://shopify/OrderTransaction/'+id,kind:'REFUND',status:'SUCCESS',amount:'10.00',currency:'TRY'}],
+    refundLines:[{sourceLineItemId:'gid://shopify/LineItem/'+id,quantity:1,subtotalAmount:'10.00',currency:'TRY'}],
+    historicalEconomicVendorId:vendorId,historicalSaleFinanceLedgerEntryId:saleId,supersededSaleLedgerIds:[]});
+  await db.refundEvidenceSnapshot.create({data:{id:id+'-evidence',sourceShopifyRefundId:external,sourceShopifyOrderId:orderId,
+    vendorAllocationId:id,refundRecordId:refundId,refundFinanceLedgerEntryId:ledgerId,historicalEconomicVendorId:vendorId,
+    historicalSaleFinanceLedgerEntryId:saleId,monetaryClassification:'MONETARY_REFUND',refundTotalAmount:'10.00',currency:'TRY',
+    normalizedTransactionsJson:proof.normalizedTransactionsJson,normalizedRefundLinesJson:proof.normalizedRefundLinesJson,
+    normalizedOwnershipJson:proof.normalizedOwnershipJson,normalizedEvidenceJson:proof.normalizedEvidenceJson,
+    supersededSaleLedgerIdsJson:[],evidenceHash:proof.evidenceHash,hashAlgorithm:proof.hashAlgorithm,
+    evidenceVersion:proof.evidenceVersion,normalizationVersion:proof.normalizationVersion,evidenceSource:'isolated01C',capturedAt:at}});
+  const end=new Date(at.getTime()+1000);
+  const historical=await createDraftApproval({vendorId,candidateScope:'date_range',periodStart:at,periodEnd:end});
+  if(historical.netPayableMinor!==-880)throw Error('Historical refund fixture mismatch');
+  await approveSettlementApproval(historical.id,actorId);
+  return {at,end,ledgerId,historicalId:historical.id};
+}

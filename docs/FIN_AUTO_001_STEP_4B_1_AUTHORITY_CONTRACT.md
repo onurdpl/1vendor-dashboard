@@ -90,3 +90,8 @@ This matrix retains historical Step 4A diagnostic evidence; its earlier investig
 **Current production boundary:** the internal guarded path, exact actor/outcome reconciliation, vendor-scoped worker and five-minute scheduler are production-active. This does not activate Logo, payout, EFT or Mark Paid automation. F-06 process-restart recovery has local PostgreSQL evidence; real driver commit-ACK loss and isolated DB-connection loss remain UNKNOWN.
 
 **Historical Step 4B.1 boundary:** that contract alone did not implement a worker, route, schema, migration or config. Subsequent packages did and were later separately authorized for production activation. No new refund/Financial Correction formulas, blanket manual exclusion for verifiable exceptions, Shopify/Logo call, payout/EFT/Mark Paid automation, R1 or historical eight-refund remediation is authorized by this contract. Step 4A and FIN-UI-016 statuses are unchanged.
+
+
+## 01C local candidate — canonical source revalidation
+
+The existing trusted creators supply the frozen cutoff and provisional source membership. Automatic Approval checks the direct refund against the original ledger, accepted evidence, signed amount, competing ownership and the expected slice plan, excluding the current DRAFT from competing reservations. Replacement retains exact predecessor membership. A changed source prevents finalization. Existing worker authority, attempted-outcome evidence and Recovery rules apply.

@@ -7,6 +7,7 @@ const allowedSpecs = [
   'financial-correction-zero-net.real.spec.ts',
   'financial-correction-approved-no-payout-deduction.real.spec.ts',
   'settlement-replacement.real.spec.ts',
+  'settlement-payment-compatible.real.spec.ts',
 ];
 const additionalSpecs = [
   'r1-payout.real.spec.ts',

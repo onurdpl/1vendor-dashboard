@@ -1540,10 +1540,15 @@ suite('R1 Phase 2 guarded payout offset reservations (isolated PostgreSQL)', () 
       expect(await ownBefore.json()).toMatchObject({ vendorId, status: 'VERIFIED',
         outstandingRefundAmount: '200.00' });
       const idempotencyKey = next('http-request');
-      const prepare = await request('/admin/payout-batches/prepare', adminCookie,
+      // R1 preparation belongs to the historical contract. The 01C public
+      // endpoint accepts exact Settlement identity only. Continue the retained
+      // R1 batch through the original authenticated HTTP lifecycle.
+      const legacy = await request('/admin/payout-batches/prepare', adminCookie,
         { vendorId, requestId: idempotencyKey });
-      expect(prepare.status).toBe(200);
-      const batch = await prepare.json();
+      expect(legacy.status).toBe(400);
+      expect(await legacy.json()).toMatchObject({message:'Select one exact Settlement and Vendor.'});
+      const {prepareAdminPayoutBatchWithR1}=await import('../backend/src/modules/finance/finance.service.js');
+      const batch = await prepareAdminPayoutBatchWithR1({vendorId},adminId,idempotencyKey);
       expect(batch).toMatchObject({ vendorId, status: 'draft', netAmount: '800.00',
         r1OffsetAmount: '200.00', r1RefundOffsetAmount: '200.00', r1ApprovedPayable: '1000.00' });
       expect(batch.lines.map((line: { financeLedgerEntryId: string }) => line.financeLedgerEntryId))
@@ -1551,10 +1556,8 @@ suite('R1 Phase 2 guarded payout offset reservations (isolated PostgreSQL)', () 
       expect(await (await request(`/admin/finance/r1-payout-obligations/${vendorId}`, adminCookie)).json())
         .toMatchObject({ outstandingRefundAmount: '200.00', reservedRefundAmount: '200.00',
           availableAfterReservationsRefundAmount: '0.00' });
-      const retry = await request('/admin/payout-batches/prepare', adminCookie,
-        { vendorId, requestId: idempotencyKey });
-      expect(retry.status).toBe(200);
-      expect((await retry.json()).id).toBe(batch.id);
+      const retry = await prepareAdminPayoutBatchWithR1({vendorId},adminId,idempotencyKey);
+      expect(retry.id).toBe(batch.id);
       expect(await db.payoutOffsetClaim.count({ where: { payoutBatchId: batch.id } })).toBe(1);
       const reviewResponse = await request(`/admin/payout-batches/${batch.id}/mark-review`, adminCookie, {});
       expect(reviewResponse.status).toBe(200);
@@ -1591,10 +1594,8 @@ suite('R1 Phase 2 guarded payout offset reservations (isolated PostgreSQL)', () 
           asOfDate: new Date() });
         await approveSettlement(candidateDraft.id, adminId);
         const obligation = await makeRefund(candidateVendorId, historical, refundMinor);
-        const response = await request('/admin/payout-batches/prepare', adminCookie,
-          { vendorId: candidateVendorId, requestId: next('http-request') });
-        expect(response.status).toBe(200);
-        return { vendorId: candidateVendorId, payable, obligation, batch: await response.json() };
+        const batch=await prepareAdminPayoutBatchWithR1({vendorId:candidateVendorId},adminId,next('http-request'));
+        return { vendorId: candidateVendorId, payable, obligation, batch };
       }
 
       const zero = await createR1HttpCandidate(440, 880);
@@ -1641,10 +1642,10 @@ suite('R1 Phase 2 guarded payout offset reservations (isolated PostgreSQL)', () 
         asOfDate: new Date() });
       await approveSettlement(ordinaryDraft.id, adminId);
       const ordinaryResponse = await request('/admin/payout-batches/prepare', adminCookie,
-        { vendorId: ordinaryVendorId, requestId: next('http-ordinary-request') });
+        { vendorId: ordinaryVendorId, settlementId:ordinaryDraft.id });
       expect(ordinaryResponse.status).toBe(200);
-      expect(await ordinaryResponse.json()).toMatchObject({ vendorId: ordinaryVendorId,
-        status: 'draft', netAmount: '120.00', r1OffsetAmount: '0.00' });
+      expect(await ordinaryResponse.json()).toMatchObject({ kind:'PAYOUT',batch:{ vendorId: ordinaryVendorId,
+        status: 'draft', netAmount: '120.00', r1OffsetAmount: '0.00' } });
       expect(await db.payoutOffsetClaim.count({ where: { vendorId: ordinaryVendorId } })).toBe(0);
     } finally {
       await app.close();
@@ -1689,9 +1690,10 @@ suite('R1 Phase 2 guarded payout offset reservations (isolated PostgreSQL)', () 
       expect(await (await fetch(`${origin}/admin/finance/r1-payout-status`, { headers })).json())
         .toEqual({ enabled: false });
       const prepared = await fetch(`${origin}/admin/payout-batches/prepare`, { method: 'POST', headers,
-        body: JSON.stringify({ vendorId }) });
+        body: JSON.stringify({ vendorId,settlementId:draft.id }) });
       expect(prepared.status).toBe(200);
-      const batch = await prepared.json();
+      const {kind,batch} = await prepared.json();
+      expect(kind).toEqual('PAYOUT');
       expect(batch).toMatchObject({ vendorId, netAmount: '120.00', r1OffsetAmount: '0.00' });
       expect(await db.payoutOffsetClaim.count({ where: { vendorId } })).toBe(0);
       const forbidden = await fetch(`${origin}/admin/payout-batches/${batch.id}/r1-complete-cashless`, {

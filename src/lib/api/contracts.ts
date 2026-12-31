@@ -1936,6 +1936,8 @@ export type SettlementRefundAdjustmentReference = {
 
 export type PayoutBatchSummary = {
   eligibleRowCount: number;
+  eligibleSettlementCount?: number;
+  eligibleClosureCount?: number;
   eligibleCreditCount?: number;
   eligibleCreditAmount?: string;
   eligibleNetAmount: string;
@@ -3400,7 +3402,7 @@ export type FinancePositionScope =
   | {audience:'VENDOR';vendorId:string}
   | {audience:'ADMIN';vendorId:string|null};
 
-export type {SettlementOrderDetail,SettlementRegistry,SettlementOrderRow,SettlementQuantity} from '../../../backend/src/modules/finance/finance.types';
+export type {SettlementPaymentPreparation,SettlementOrderDetail,SettlementRegistry,SettlementOrderRow,SettlementQuantity} from '../../../backend/src/modules/finance/finance.types';
 
 export type {FinancialSourceType,FinancialSourceRegistry,FinancialSourceHistoryDetail} from '../../../backend/src/modules/finance/finance.types';
 

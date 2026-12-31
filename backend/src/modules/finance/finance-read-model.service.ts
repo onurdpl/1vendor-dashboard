@@ -2,7 +2,7 @@ import {Prisma} from '@prisma/client';
 import {prisma} from '../../db/prisma.js';
 import {resolveSettlementFinancialContract} from './settlement-financial-contract.service.js';
 import {readMonetaryApplications,readMonetaryCalculation,monetarySourceIdentity,readSettlementMonetarySourceAuthorityInTransaction} from './settlement-monetary-application.service.js';
-import {readSettlementPipelineInTransaction} from './settlement-approval.service.js';
+import {readDirectRefundAuthority,readSettlementPipelineInTransaction} from './settlement-approval.service.js';
 import {readSettlementPaymentRestrictionInTransaction} from './settlement-payment.service.js';
 import {reconcilePayoutOffsetAuthorityInTransaction} from './payout-offset-authority-diagnostics.service.js';
 import {assertActiveFinancialCorrectionDeductionSettlement} from './financial-correction-deduction-consumption.service.js';
@@ -57,9 +57,18 @@ async function applicationIdentityError(tx:Tx,settlementId:string,vendorId:strin
   const calculation=await readMonetaryCalculation(tx,settlementId);
   if(!calculation)return null;
   for(const a of await readMonetaryApplications(tx,settlementId)){
-    const ids={REFUND_ADJUSTMENT:a.refundAdjustmentId,VENDOR_DEBT:a.debtEventId,CORRECTION_CREDIT:a.correctionCreditId,CORRECTION_DEDUCTION:a.correctionDeductionId};
+    const ids={DIRECT_REFUND:a.directRefundLedgerId,REFUND_ADJUSTMENT:a.refundAdjustmentId,VENDOR_DEBT:a.debtEventId,CORRECTION_CREDIT:a.correctionCreditId,CORRECTION_DEDUCTION:a.correctionDeductionId};
     const id=ids[a.sourceType];
     if(!id||Object.values(ids).filter(Boolean).length!==1)return 'APPLICATION_SOURCE_IDENTITY_CONFLICT';
+    if(a.sourceType==='DIRECT_REFUND'){
+      const parent=await tx.financeLedgerEntry.findUnique({where:{id},select:{vendorId:true,entryType:true,refundEvidenceSnapshot:{select:{currency:true}}}});
+      if(!parent||parent.vendorId!==vendorId||parent.refundEvidenceSnapshot?.currency!==currency||parent.entryType!=='refund')
+        return 'APPLICATION_RELATED_SOURCE_OWNER_CONFLICT';
+      const identity=monetarySourceIdentity(a.sourceType,id);
+      if(a.sourceKey!==identity.key||a.orderingKey!==identity.order||a.vendorId!==vendorId||a.currency!==currency||
+          a.status!==calculation.status||a.establishedAt>calculation.effectiveCutoff) return 'APPLICATION_SOURCE_IDENTITY_CONFLICT';
+      continue;
+    }
     const parent=a.sourceType==='REFUND_ADJUSTMENT'
       ?await tx.settlementRefundAdjustment.findUnique({where:{id},select:{vendorId:true,currencyCode:true,originalAmountMinor:true}})
       :a.sourceType==='VENDOR_DEBT'
@@ -105,6 +114,18 @@ async function sources(tx:Tx,vendorId:string):Promise<FinanceSourcePosition[]> {
   for(const s of authority.filter(s=>s.type==='CORRECTION_DEDUCTION')){
     const p=used(s.key,'PROVISIONAL'),f=used(s.key,'FINALIZED'),r=used(s.key,'RELEASED');const available=integer(s.available)-p-f;
     result.push({reference:{type:s.type,id:s.id},vendorId,currency:'TRY',establishedAt:s.at.toISOString(),originalMinor:integer(s.original).toString(),legacySettlementProvisionalMinor:'0',legacySettlementFinalizedMinor:'0',legacyReleasedMinor:'0',approvedCoverageMinor:'0',legacyAppliedMinor:'0',legacyReservedMinor:'0',targetProvisionalMinor:p.toString(),targetFinalizedMinor:f.toString(),targetReleasedMinor:r.toString(),availableMinor:!authorityError&&available>=0n?available.toString():null,verification:!authorityError&&available>=0n?'VERIFIED':'UNKNOWN',reason:authorityError??(available>=0n?null:'SOURCE_OVERCONSUMED')});
+  }
+  for(const s of await readDirectRefundAuthority(tx,vendorId)){
+    const key=monetarySourceIdentity('DIRECT_REFUND',s.id).key;
+    const p=used(key,'PROVISIONAL'),f=used(key,'FINALIZED'),r=used(key,'RELEASED');
+    const available=integer(s.available)-p-f;
+    const verified=!authorityError && available>=0n;
+    result.push({reference:{type:'DIRECT_REFUND',id:s.id},vendorId,currency:'TRY',establishedAt:s.at.toISOString(),
+      originalMinor:String(s.original),legacySettlementProvisionalMinor:'0',legacySettlementFinalizedMinor:'0',
+      legacyReleasedMinor:'0',approvedCoverageMinor:'0',legacyAppliedMinor:String(s.historicalApplied),
+      legacyReservedMinor:String(s.historicalReserved),targetProvisionalMinor:String(p),targetFinalizedMinor:String(f),
+      targetReleasedMinor:String(r),availableMinor:verified?String(available):null,
+      verification:verified?'VERIFIED':'UNKNOWN',reason:verified?null:authorityError??'SOURCE_OVERCONSUMED'});
   }
   const credits=await tx.financialCorrectionCredit.findMany({where:{vendorId},include:{authority:true,settlementLines:{include:{settlementApproval:{include:{monetaryCalculation:true}}}}}});
   for(const c of credits){
@@ -198,11 +219,15 @@ export async function readFinancePositionInTransaction(tx:Tx,scope:FinanceReadSc
       if(contract==='HISTORICAL'&&historicalCompleted.length&&!allLegacyMembershipCompleted&&!completed.length)error='HISTORICAL_PARTIAL_PAYMENT_COVERAGE_UNRESOLVED';
       const paid=completed.length>0||(contract==='HISTORICAL'&&historicalCompleted.length>0&&allLegacyMembershipCompleted);
       let held:boolean|null=null;
+      let preparation:import('./finance.types.js').SettlementPreparationEligibility={kind:'UNAVAILABLE',reason:'APPROVED_AUTHORITY_REQUIRED'};
       if(current&&!error&&h.status==='APPROVED'&&!paid){
         const restriction=await readSettlementPaymentRestrictionInTransaction(tx,h.id,vendorId,live?.id??legacyLive[0]?.id);held=restriction.restricted;
+        const unavailable=restriction.reason??(active.length||legacyLive.length?'ALREADY_ALLOCATED':null);
+        preparation=unavailable?{kind:'UNAVAILABLE',reason:unavailable}:
+          {kind:h.netPayableMinor===0?'FINANCIAL_CLOSURE_NO_EFT':'PAYOUT',reason:null};
       }
       const unpaid=current&&!error&&h.status==='APPROVED'&&h.netPayableMinor>0&&!paid;
-      const row={settlementId:h.id,vendorId,currency:h.currency,contract,status:h.status,headerNetMinor:String(h.netPayableMinor),grossSalesMinor:String(h.grossSalesMinor),refundTotalMinor:String(h.refundTotalMinor),commissionMinor:String(h.commissionMinor),commissionVatMinor:String(h.commissionVatMinor),correctionCreditMinor:String(h.correctionCreditMinor),correctionDeductionMinor:String(h.correctionDeductionMinor),lineIds:h.lines.map(l=>l.id),ledgerIds:h.lines.map(l=>l.financeLedgerEntryId),verification:error?'UNKNOWN' as const:'VERIFIED' as const,reason:error,currentAuthority:current,approvedUnpaid:unpaid,preparedMinor:prepared,historicalExecutableMinor:executable,held,zeroClosure:current&&!error&&h.status==='APPROVED'&&h.netPayableMinor===0&&contract==='SETTLEMENT_SOURCES_V1'};
+      const row={settlementId:h.id,vendorId,currency:h.currency,contract,status:h.status,preparation,headerNetMinor:String(h.netPayableMinor),grossSalesMinor:String(h.grossSalesMinor),refundTotalMinor:String(h.refundTotalMinor),commissionMinor:String(h.commissionMinor),commissionVatMinor:String(h.commissionVatMinor),correctionCreditMinor:String(h.correctionCreditMinor),correctionDeductionMinor:String(h.correctionDeductionMinor),lineIds:h.lines.map(l=>l.id),ledgerIds:h.lines.map(l=>l.financeLedgerEntryId),verification:error?'UNKNOWN' as const:'VERIFIED' as const,reason:error,currentAuthority:current,approvedUnpaid:unpaid,preparedMinor:prepared,historicalExecutableMinor:executable,held,zeroClosure:current&&!error&&h.status==='APPROVED'&&h.netPayableMinor===0&&contract==='SETTLEMENT_SOURCES_V1'};
       // Former Vendor line/item identities never appear in Vendor responses.
       if(current||scope.audience==='ADMIN')dto.settlements.push(row);
       if(!current)continue;
@@ -221,8 +246,10 @@ export async function readFinancePositionInTransaction(tx:Tx,scope:FinanceReadSc
       if(kind==='PREPARED'&&invalidated&&scope.audience==='VENDOR')continue;
       dto.payments.push({verification:relatedConflict||invalidated&&kind==='PREPARED'?'UNKNOWN':'VERIFIED',reason:relatedConflict?'PAYMENT_RELATED_OWNER_CONFLICT':invalidated&&kind==='PREPARED'?'PAYMENT_AUTHORITY_INVALIDATED':null,payoutId:b.id,vendorId,currency:b.currency,status:b.status,amountMinor:minor(b.netAmount),paidAt:b.paidAt?.toISOString()??null,kind,contract:a?.financialContract??'HISTORICAL',settlementId:a?.settlementApprovalId??null});
     }
-    dto.pipeline.push(...await readSettlementPipelineInTransaction(tx,vendorId,snapshot.asOf));
-    dto.sources.push(...await sources(tx,vendorId));
+    const financialSources=await sources(tx,vendorId);
+    const directIds=new Set(financialSources.filter(s=>s.reference.type==='DIRECT_REFUND').map(s=>s.reference.id));
+    dto.pipeline.push(...(await readSettlementPipelineInTransaction(tx,vendorId,snapshot.asOf)).filter(p=>!directIds.has(p.ledgerId)));
+    dto.sources.push(...financialSources);
   }
   for(const p of dto.pipeline){
     if(p.position==='UNKNOWN'){add(p.vendorId,p.currency,'UNOWNED_LEDGER_ESTIMATE','PENDING_MATURITY',null,true);add(p.vendorId,p.currency,'UNOWNED_LEDGER_ESTIMATE','ELIGIBLE_UNAPPROVED',null,true);}
@@ -274,17 +301,18 @@ export async function readSettlementOrdersInTransaction(tx:Tx,scope:FinanceReadS
    let row=groups.get(key);if(!row){row={localOrderId,orderNumber:associated?(typeof snap?.sourceShopifyOrderNumber==='string'?snap.sourceShopifyOrderNumber:allocation.order.sourceShopifyOrderNumber):null,association:associated?'VERIFIED':'UNKNOWN',lineIds:[],ledgerIds:[],quantity:quantity(),salesMinor:'0',commissionMinor:'0',commissionVatMinor:'0',netSaleEntitlementMinor:'0'};groups.set(key,row);}
    row.lineIds.push(line.id);row.ledgerIds.push(ledger.id);addQuantity(row.quantity,proof);addQuantity(totalQuantity,proof);
    for(const [key,value]of [['salesMinor',line.amountMinor],['commissionMinor',line.commissionMinor],['commissionVatMinor',line.commissionVatMinor],['netSaleEntitlementMinor',line.payableImpactMinor]]as const)row[key]=(BigInt(row[key])+integer(value)).toString();
-  }else if(line.lineType==='REFUND')directRefunds.push({lineId:line.id,ledgerId:ledger.id,localOrderId,amountMinor:integer(line.amountMinor).toString(),commissionMinor:integer(line.commissionMinor).toString(),commissionVatMinor:integer(line.commissionVatMinor).toString(),payableImpactMinor:integer(line.payableImpactMinor).toString(),quantity:quantity()});
+  }else if(line.lineType==='REFUND')directRefunds.push({lineId:line.id,ledgerId:ledger.id,
+    reference:position.sources.find(s=>s.reference.type==='DIRECT_REFUND'&&s.reference.id===ledger.id&&s.verification==='VERIFIED')?.reference as import('./finance.types.js').FinancialSourceReference|undefined,localOrderId,amountMinor:integer(line.amountMinor).toString(),commissionMinor:integer(line.commissionMinor).toString(),commissionVatMinor:integer(line.commissionVatMinor).toString(),payableImpactMinor:integer(line.payableImpactMinor).toString(),quantity:quantity()});
   else if(authority.contract==='HISTORICAL')applications.push({id:line.id,type:'REFUND_ADJUSTMENT',amountMinor:integer(line.amountMinor).toString(),signedEffectMinor:integer(line.payableImpactMinor).toString(),representation:'HISTORICAL_LINE',includedInBase:false,status:header.status});
  }
  const calculation=authority.contract==='UNKNOWN'?null:await readMonetaryCalculation(tx,id);
- if(authority.contract==='SETTLEMENT_SOURCES_V1')for(const a of await readMonetaryApplications(tx,id))applications.push({id:a.id,type:a.sourceType,amountMinor:integer(a.amountMinor).toString(),signedEffectMinor:integer(a.signedEffectMinor).toString(),representation:'TARGET_APPLICATION',includedInBase:a.sourceType==='CORRECTION_CREDIT',status:a.status});
+ if(authority.contract==='SETTLEMENT_SOURCES_V1')for(const a of await readMonetaryApplications(tx,id))applications.push({id:a.id,type:a.sourceType,...(a.directRefundLedgerId&&authority.verification==='VERIFIED'?{reference:{type:'DIRECT_REFUND' as const,id:a.directRefundLedgerId}}:{}),amountMinor:integer(a.amountMinor).toString(),signedEffectMinor:integer(a.signedEffectMinor).toString(),representation:'TARGET_APPLICATION',includedInBase:a.sourceType==='CORRECTION_CREDIT',status:a.status});
  else if(authority.contract==='HISTORICAL')for(const [type,lines]of [['CORRECTION_CREDIT',header.correctionCreditLines],['CORRECTION_DEDUCTION',header.correctionDeductionLines]]as const)for(const l of lines)applications.push({id:l.id,type,amountMinor:integer(l.amountMinor).toString(),signedEffectMinor:(integer(l.amountMinor)*(type==='CORRECTION_CREDIT'?1n:-1n)).toString(),representation:'HISTORICAL_CORRECTION',includedInBase:false,status:l.status});
  const historicalPayments=await tx.payoutBatch.findMany({where:{vendorId:header.vendorId,currency:header.currency,OR:[{lines:{some:{settlementApprovalLineId:{in:header.lines.map(l=>l.id)}}}},{lines:{some:{settlementApprovalLineId:null,financeLedgerEntryId:{in:header.lines.map(l=>l.financeLedgerEntryId)}}}},{correctionCreditLines:{some:{settlementCreditLineId:{in:header.correctionCreditLines.map(l=>l.id)}}}},{correctionDeductionLines:{some:{settlementDeductionLineId:{in:header.correctionDeductionLines.map(l=>l.id)}}}}]},select:{id:true}});
  const paymentIds=new Set(historicalPayments.map(p=>p.id));
  if(scope.audience==='VENDOR'&&position.payments.some(p=>(p.settlementId===id||paymentIds.has(p.payoutId))&&p.reason==='PAYMENT_RELATED_OWNER_CONFLICT'))return null;
  const relationship=header.replacesSettlementApprovalId?await tx.settlementApproval.findFirst({where:{id:header.replacesSettlementApprovalId,vendorId:header.vendorId},select:{id:true}}):null;
- return {version:1,asOf:position.asOf,timezone:'Europe/Istanbul',readOnly:true,settlementId:header.id,vendorId:header.vendorId,currency:header.currency,status:header.status,contract:authority.contract,currentAuthority:authority.currentAuthority,verification:authority.verification,reason:authority.reason,createdAt:header.createdAt.toISOString(),approvedAt:header.approvedAt?.toISOString()??null,cancelledAt:header.cancelledAt?.toISOString()??null,totals:{salesMinor:integer(header.grossSalesMinor).toString(),refundMinor:integer(header.refundTotalMinor).toString(),commissionMinor:integer(header.commissionMinor).toString(),commissionVatMinor:integer(header.commissionVatMinor).toString(),netMinor:integer(header.netPayableMinor).toString(),correctionCreditMinor:integer(header.correctionCreditMinor).toString(),correctionDeductionMinor:integer(header.correctionDeductionMinor).toString(),baseNetMinor:calculation?integer(calculation.baseNetMinor).toString():null},quantity:totalQuantity,orders:[...groups.values()],directRefunds,applications,payments:position.payments.filter(p=>p.settlementId===id||paymentIds.has(p.payoutId)),replacesSettlementId:relationship?.id??null,replacementSettlementId:header.replacementSettlementApproval?.vendorId===header.vendorId?header.replacementSettlementApproval.id:null};
+ return {version:1,asOf:position.asOf,timezone:'Europe/Istanbul',readOnly:true,settlementId:header.id,vendorId:header.vendorId,currency:header.currency,status:header.status,contract:authority.contract,preparation:authority.preparation,currentAuthority:authority.currentAuthority,verification:authority.verification,reason:authority.reason,createdAt:header.createdAt.toISOString(),approvedAt:header.approvedAt?.toISOString()??null,cancelledAt:header.cancelledAt?.toISOString()??null,totals:{salesMinor:integer(header.grossSalesMinor).toString(),refundMinor:integer(header.refundTotalMinor).toString(),commissionMinor:integer(header.commissionMinor).toString(),commissionVatMinor:integer(header.commissionVatMinor).toString(),netMinor:integer(header.netPayableMinor).toString(),correctionCreditMinor:integer(header.correctionCreditMinor).toString(),correctionDeductionMinor:integer(header.correctionDeductionMinor).toString(),baseNetMinor:calculation?integer(calculation.baseNetMinor).toString():null},quantity:totalQuantity,orders:[...groups.values()],directRefunds,applications,payments:position.payments.filter(p=>p.settlementId===id||paymentIds.has(p.payoutId)),replacesSettlementId:relationship?.id??null,replacementSettlementId:header.replacementSettlementApproval?.vendorId===header.vendorId?header.replacementSettlementApproval.id:null};
 }
 export async function getSettlementOrderDetail(scope:FinanceReadScope,id:string){return prisma.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readSettlementOrdersInTransaction(tx,scope,id);},{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});}
 
@@ -304,7 +332,7 @@ export function parseRegistryQuery(kind:import('./finance.types.js').RegistryKin
  const query:import('./finance.types.js').NormalizedRegistryQuery={q,currency:text('currency'),verification:pick('verification',['VERIFIED','UNKNOWN']),from:date('from'),before:date('before'),datePresence:pick('datePresence',['all','known','unknown'],'all') as 'all'|'known'|'unknown'};
  if(query.from&&query.before&&query.from>=query.before||query.datePresence==='unknown'&&(query.from||query.before))return registryInvalid();
  if(kind==='settlements')Object.assign(query,{status:pick('status',['DRAFT','APPROVED','CANCELLED']),contract:pick('contract',['HISTORICAL','SETTLEMENT_SOURCES_V1','UNKNOWN']),dateField:pick('dateField',['createdAt','approvedAt','cancelledAt'],'createdAt')});
- else {const missing=raw.lifecycleMissing;if(missing!==undefined&&![true,false,'true','false'].includes(missing as never))return registryInvalid();Object.assign(query,{type:pick('type',['REFUND_ADJUSTMENT','VENDOR_DEBT','CORRECTION_CREDIT','CORRECTION_DEDUCTION']),lifecycle:text('lifecycle'),lifecycleMissing:missing===undefined?null:missing===true||missing==='true'});if(query.lifecycleMissing===true&&query.lifecycle!==null)return registryInvalid();}
+ else {const missing=raw.lifecycleMissing;if(missing!==undefined&&![true,false,'true','false'].includes(missing as never))return registryInvalid();Object.assign(query,{type:pick('type',['REFUND_ADJUSTMENT','VENDOR_DEBT','CORRECTION_CREDIT','CORRECTION_DEDUCTION','DIRECT_REFUND']),lifecycle:text('lifecycle'),lifecycleMissing:missing===undefined?null:missing===true||missing==='true'});if(query.lifecycleMissing===true&&query.lifecycle!==null)return registryInvalid();}
  return {query,cursor:text('cursor')};
 }
 type RegistryPosition={createdAt?:string;establishedAt?:string|null;type?:string;id:string};
@@ -331,8 +359,14 @@ export async function getSettlementRegistry(scope:FinanceReadScope,options:impor
   await tx.$executeRaw`SET TRANSACTION READ ONLY`;const position=await readFinancePositionInTransaction(tx,scope);const allowed=new Map(position.settlements.map(s=>[s.settlementId,s]));
   const headers=await tx.settlementApproval.findMany({where:{vendorId:scope.vendorId!,id:{in:[...allowed.keys()]}},include:{lines:{include:{financeLedgerEntry:{include:{vendorAllocation:{include:{order:true}},refundEvidenceSnapshot:true}}}},correctionCreditLines:{include:{credit:{include:{authority:true}}}},correctionDeductionLines:{include:{deduction:{include:{authority:true}}}}}});
   const ownHeaderRows=await tx.settlementApproval.findMany({where:{vendorId:scope.vendorId!},select:{id:true,replacesSettlementApprovalId:true}});const ownHeaders=new Set(ownHeaderRows.map(h=>h.id));const ownSources=new Set(position.sources.map(s=>JSON.stringify([s.reference.type,s.reference.id])));
-  const apps=parsed.query.q?await tx.$queryRaw<Array<{settlementApprovalId:string;sourceType:string;refundAdjustmentId:string|null;debtEventId:string|null;correctionCreditId:string|null;correctionDeductionId:string|null}>>`SELECT "settlementApprovalId","sourceType","refundAdjustmentId","debtEventId","correctionCreditId","correctionDeductionId" FROM "SettlementMonetaryApplication" WHERE "vendorId"=${scope.vendorId}`:[];
+  const apps=parsed.query.q?await tx.$queryRaw<Array<{settlementApprovalId:string;sourceType:string;directRefundLedgerId:string|null;refundAdjustmentId:string|null;debtEventId:string|null;correctionCreditId:string|null;correctionDeductionId:string|null}>>`SELECT "settlementApprovalId","sourceType","directRefundLedgerId","refundAdjustmentId","debtEventId","correctionCreditId","correctionDeductionId" FROM "SettlementMonetaryApplication" WHERE "vendorId"=${scope.vendorId}`:[];
   const applicationRefs=new Map<string,string[]>();
+  if(parsed.query.q){
+    const refunds=await tx.refundEvidenceSnapshot.findMany({where:{historicalEconomicVendorId:scope.vendorId!},
+      select:{refundFinanceLedgerEntryId:true,refundRecordId:true,sourceShopifyRefundId:true,sourceShopifyOrderId:true}});
+    for(const r of refunds) applicationRefs.set(JSON.stringify(['DIRECT_REFUND',r.refundFinanceLedgerEntryId]),
+      [r.refundRecordId,r.sourceShopifyRefundId,r.sourceShopifyOrderId]);
+  }
   if(parsed.query.q){
    const [refunds,credits,deductions]=await Promise.all([
     tx.settlementRefundAdjustment.findMany({where:{vendorId:scope.vendorId!},include:{refundFinanceLedgerEntry:{include:{refundEvidenceSnapshot:true}}}}),
@@ -349,21 +383,23 @@ export async function getSettlementRegistry(scope:FinanceReadScope,options:impor
      if(ledger.vendorId!==h.vendorId)continue;
      if(allocation&&snap?.financeLedgerEntryId===ledger.id&&snap?.vendorAllocationId===allocation.id&&snap?.sourceShopifyOrderId===allocation.order.id&&allocation.sourceShopifyOrderId===allocation.order.id){refs.push(allocation.order.id,allocation.order.sourceShopifyOrderId);const label=typeof snap.sourceShopifyOrderNumber==='string'?snap.sourceShopifyOrderNumber:allocation.order.sourceShopifyOrderNumber;if(label)refs.push(label);}
      const e=ledger.refundEvidenceSnapshot;if(e&&e.historicalEconomicVendorId===h.vendorId&&e.refundFinanceLedgerEntryId===ledger.id){refs.push(e.sourceShopifyRefundId);if(e.refundRecordId)refs.push(e.refundRecordId);}
+     if(l.lineType==='REFUND' && ownSources.has(JSON.stringify(['DIRECT_REFUND',ledger.id])))
+       refs.push(ledger.id,'DIRECT_REFUND:'+ledger.id);
      if(l.settlementRefundAdjustmentId&&ownSources.has(JSON.stringify(['REFUND_ADJUSTMENT',l.settlementRefundAdjustmentId])))refs.push(l.settlementRefundAdjustmentId,'REFUND_ADJUSTMENT:'+l.settlementRefundAdjustmentId);
     }
     for(const c of h.correctionCreditLines)if(c.credit.vendorId===h.vendorId&&c.credit.currency===h.currency)refs.push(c.creditId,'CORRECTION_CREDIT:'+c.creditId,c.credit.authorityId);
     for(const c of h.correctionDeductionLines)if(c.deduction.vendorId===h.vendorId&&c.deduction.currency===h.currency)refs.push(c.deductionId,'CORRECTION_DEDUCTION:'+c.deductionId,c.deduction.authorityId);
-    for(const app of apps.filter(app=>app.settlementApprovalId===h.id)){const id=app.refundAdjustmentId??app.debtEventId??app.correctionCreditId??app.correctionDeductionId;if(id&&ownSources.has(JSON.stringify([app.sourceType,id])))refs.push(id,app.sourceType+':'+id,...(applicationRefs.get(JSON.stringify([app.sourceType,id]))??[]));}
+    for(const app of apps.filter(app=>app.settlementApprovalId===h.id)){const id=app.directRefundLedgerId??app.refundAdjustmentId??app.debtEventId??app.correctionCreditId??app.correctionDeductionId;if(id&&ownSources.has(JSON.stringify([app.sourceType,id])))refs.push(id,app.sourceType+':'+id,...(applicationRefs.get(JSON.stringify([app.sourceType,id]))??[]));}
    }
    const date=h[parsed.query.dateField??'createdAt'];return registryMatches(parsed.query,{currency:h.currency,verification:a.verification,status:h.status,contract:a.contract,date:date?.toISOString()??null},refs);
   });
   const rows=await tx.settlementApproval.findMany({where:{vendorId:scope.vendorId!,id:{in:matching.map(h=>h.id)},...(cursor.position?{OR:[{createdAt:{lt:new Date(cursor.position.createdAt!)}},{createdAt:new Date(cursor.position.createdAt!),id:{lt:cursor.position.id}}]}:{})},orderBy:[{createdAt:'desc'},{id:'desc'}],take:51});
   const visible=rows.slice(0,50),hasMore=rows.length>50,last=visible.at(-1);
-  return {version:1,asOf:position.asOf,vendorId:scope.vendorId!,readOnly:true,page:{requestCursor:parsed.cursor,nextCursor:hasMore&&last?cursor.encode({createdAt:last.createdAt.toISOString(),id:last.id}):null,totalRecords:headers.length,matchingCount:matching.length,query:parsed.query},coverage:{limit:50,returned:visible.length,hasMore,complete:!parsed.cursor&&visible.length===headers.length},settlements:visible.map(h=>{const a=allowed.get(h.id)!;return {settlementId:h.id,vendorId:h.vendorId,currency:h.currency,status:h.status,createdAt:h.createdAt.toISOString(),approvedAt:h.approvedAt?.toISOString()??null,cancelledAt:h.cancelledAt?.toISOString()??null,contract:a.contract,currentAuthority:a.currentAuthority,verification:a.verification,reason:a.reason,totals:{salesMinor:String(h.grossSalesMinor),refundMinor:String(h.refundTotalMinor),commissionMinor:String(h.commissionMinor),commissionVatMinor:String(h.commissionVatMinor),netMinor:String(h.netPayableMinor),correctionCreditMinor:String(h.correctionCreditMinor),correctionDeductionMinor:String(h.correctionDeductionMinor),baseNetMinor:null}};})};
+  return {version:1,asOf:position.asOf,vendorId:scope.vendorId!,readOnly:true,page:{requestCursor:parsed.cursor,nextCursor:hasMore&&last?cursor.encode({createdAt:last.createdAt.toISOString(),id:last.id}):null,totalRecords:headers.length,matchingCount:matching.length,query:parsed.query},coverage:{limit:50,returned:visible.length,hasMore,complete:!parsed.cursor&&visible.length===headers.length},settlements:visible.map(h=>{const a=allowed.get(h.id)!;return {settlementId:h.id,vendorId:h.vendorId,currency:h.currency,status:h.status,createdAt:h.createdAt.toISOString(),approvedAt:h.approvedAt?.toISOString()??null,cancelledAt:h.cancelledAt?.toISOString()??null,contract:a.contract,preparation:a.preparation,currentAuthority:a.currentAuthority,verification:a.verification,reason:a.reason,totals:{salesMinor:String(h.grossSalesMinor),refundMinor:String(h.refundTotalMinor),commissionMinor:String(h.commissionMinor),commissionVatMinor:String(h.commissionVatMinor),netMinor:String(h.netPayableMinor),correctionCreditMinor:String(h.correctionCreditMinor),correctionDeductionMinor:String(h.correctionDeductionMinor),baseNetMinor:null}};})};
  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
 }
 
-const financialSourceTypes=['REFUND_ADJUSTMENT','VENDOR_DEBT','CORRECTION_CREDIT','CORRECTION_DEDUCTION'] as const;
+const financialSourceTypes=['REFUND_ADJUSTMENT','VENDOR_DEBT','CORRECTION_CREDIT','CORRECTION_DEDUCTION','DIRECT_REFUND'] as const;
 export const isFinancialSourceType=(value:string):value is import('./finance.types.js').FinancialSourceType=>financialSourceTypes.includes(value as typeof financialSourceTypes[number]);
 /** All existing residual authority remains in sources(); this projection never sums history to obtain capacity. */
 export async function readFinancialSourceHistoryInTransaction(tx:Tx,scope:FinanceReadScope,reference?:import('./finance.types.js').FinancialSourceReference,registryOptions:import('./finance.types.js').RegistryReadOptions={}):Promise<import('./finance.types.js').FinancialSourceRegistry|import('./finance.types.js').FinancialSourceHistoryDetail|null>{
@@ -379,7 +415,7 @@ export async function readFinancialSourceHistoryInTransaction(tx:Tx,scope:Financ
   includeType('CORRECTION_CREDIT')?tx.financialCorrectionCredit.findMany({where:where('CORRECTION_CREDIT'),include:{authority:{include:{acceptedEvidenceSnapshot:true}},settlementLines:{include:{settlementApproval:true,payoutLines:{include:{payoutBatch:true}}}}}}):[],
   includeType('CORRECTION_DEDUCTION')?tx.financialCorrectionDeduction.findMany({where:where('CORRECTION_DEDUCTION'),include:{authority:{include:{acceptedEvidenceSnapshot:true}},settlementLines:{include:{settlementApproval:true,payoutLines:{include:{payoutBatch:true}}}},approvedCoverage:{include:{settlementApproval:true,payoutLines:{include:{payoutBatch:true}}}}}}):[],
  ]);
- if(reference&&!adjustments.length&&!debts.length&&!credits.length&&!deductions.length)return null;
+ if(reference&&reference.type!=='DIRECT_REFUND'&&!adjustments.length&&!debts.length&&!credits.length&&!deductions.length)return null;
  const parsed=reference?null:parseRegistryQuery('sources',registryOptions.query??{}),cursor=parsed?registryCursor('sources',scope,registryOptions,parsed):null;
  const searchRefs=new Map<string,string[]>();
  const positions=await sources(tx,vendorId);
@@ -404,7 +440,7 @@ export async function readFinancialSourceHistoryInTransaction(tx:Tx,scope:Financ
   // Source-specific projection from the existing reconciled WP1 fields, never from loaded history.
   let outstandingMinor:string|null=null;
   if(amounts.verification==='VERIFIED'&&amounts.availableMinor!==null){
-   if(type==='REFUND_ADJUSTMENT'||type==='VENDOR_DEBT')outstandingMinor=amounts.legacyAppliedMinor===null?null:(BigInt(amounts.originalMinor)-BigInt(amounts.legacyAppliedMinor)-BigInt(amounts.targetFinalizedMinor)).toString();
+   if(type==='DIRECT_REFUND'||type==='REFUND_ADJUSTMENT'||type==='VENDOR_DEBT')outstandingMinor=amounts.legacyAppliedMinor===null?null:(BigInt(amounts.originalMinor)-BigInt(amounts.legacyAppliedMinor)-BigInt(amounts.targetFinalizedMinor)).toString();
    if(type==='CORRECTION_CREDIT')outstandingMinor=(BigInt(amounts.originalMinor)-BigInt(amounts.legacySettlementFinalizedMinor)-BigInt(amounts.targetFinalizedMinor)).toString();
    if(type==='CORRECTION_DEDUCTION')outstandingMinor=(BigInt(amounts.originalMinor)-BigInt(amounts.legacySettlementFinalizedMinor)-BigInt(amounts.approvedCoverageMinor)-BigInt(amounts.targetFinalizedMinor)).toString();
   }
@@ -416,6 +452,31 @@ export async function readFinancialSourceHistoryInTransaction(tx:Tx,scope:Financ
   const p=payoutId?await tx.payoutBatch.findUnique({where:{id:payoutId}}):null;if(payoutId&&!p)throw Error('FINANCIAL_SOURCE_RELATED_RECORD_MISSING');
   row.history.push({recordType:type,id,status,amountMinor:amount===null?null:integer(amount).toString(),at:at?.toISOString()??null,corroborating,settlement,payout:p?payoutRef(p,row.currency):null});
  };
+ if(includeType('DIRECT_REFUND')){
+  const direct=positions.filter(p=>p.reference.type==='DIRECT_REFUND'&&(!reference||reference.id===p.reference.id));
+  const ledgers=await tx.financeLedgerEntry.findMany({where:{vendorId,id:{in:direct.map(p=>p.reference.id)}},
+    include:{refundEvidenceSnapshot:true,settlementApprovalLines:{include:{settlementApproval:true}},payoutBatchLines:{include:{payoutBatch:true}}}});
+  for(const ledger of ledgers){
+   const position=direct.find(p=>p.reference.id===ledger.id)!;
+   const lifecycle=position.verification!=='VERIFIED'?'UNKNOWN':
+     position.targetProvisionalMinor!=='0'||position.legacyReservedMinor!=='0'?'RESERVED':
+     position.availableMinor==='0'?'APPLIED':position.targetFinalizedMinor!=='0'?'PARTIALLY_APPLIED':'OUTSTANDING';
+   const row=await build('DIRECT_REFUND',ledger.id,'TRY',Number(position.originalMinor),lifecycle,ledger.refundEvidenceSnapshot,null);
+   const refs=searchRefs.get(JSON.stringify(['DIRECT_REFUND',ledger.id]))!;
+   for(const line of ledger.settlementApprovalLines){
+    owner(line.settlementApproval.vendorId,line.settlementApproval.currency,row.currency);
+    refs.push(line.id,line.settlementApprovalId);
+    if(reference)await entry(row,'ORIGIN_SETTLEMENT_REFERENCE',line.id,line.settlementApproval.status,line.payableImpactMinor,
+      line.settlementApproval.approvedAt,line.settlementApprovalId,null,true);
+   }
+   for(const member of ledger.payoutBatchLines){
+    owner(member.payoutBatch.vendorId,member.payoutBatch.currency,row.currency);
+    refs.push(member.payoutBatchId);
+    if(reference)await entry(row,'HISTORICAL_PAYOUT_REFERENCE',member.id,member.payoutBatch.status,null,
+      member.payoutBatch.paidAt,null,member.payoutBatchId,true);
+   }
+  }
+ }
  for(const a of adjustments){const row=await build('REFUND_ADJUSTMENT',a.id,a.currencyCode,a.originalAmountMinor,a.status,a.refundFinanceLedgerEntry.refundEvidenceSnapshot,null);
   if(row.origin.localOrderId&&row.origin.localOrderId!==a.originalOrderId)throw Error('FINANCIAL_SOURCE_RELATED_OWNER_CONFLICT');if(!reference)continue;
   if(a.originalSettlementApprovalId)await entry(row,'ORIGIN_SETTLEMENT_REFERENCE',a.id,null,null,null,a.originalSettlementApprovalId,null,true);
@@ -434,7 +495,7 @@ export async function readFinancialSourceHistoryInTransaction(tx:Tx,scope:Financ
   const sourceWhere=row.reference.type==='REFUND_ADJUSTMENT'?{settlementRefundAdjustmentId:row.reference.id}:row.reference.type==='VENDOR_DEBT'?{vendorDebtOriginEventId:row.reference.id}:null;
   if(sourceWhere){const claims=await tx.payoutOffsetClaim.findMany({where:{vendorId,...sourceWhere},include:{events:true}});for(const c of claims){owner(c.vendorId,c.currency,row.currency);await entry(row,'R1_CLAIM',c.id,c.status,c.reservedAmountMinor,c.reservedAt,c.settlementApprovalId,c.payoutBatchId);for(const e of c.events)await entry(row,'CLAIM_EVENT',e.id,e.eventType,null,e.occurredAt,c.settlementApprovalId,c.payoutBatchId,true);if(row.reference.type==='VENDOR_DEBT'){const offsets=await tx.vendorBalanceEvent.findMany({where:{vendorId,type:'VENDOR_DEBT_OFFSET',sourceType:'r1_payout_offset_claim',sourceId:c.id}});for(const e of offsets){owner(e.vendorId,e.currency,row.currency);await entry(row,'ATTRIBUTABLE_DEBT_EVENT',e.id,e.type,e.amountMinor,e.createdAt,e.settlementApprovalId,e.payoutBatchId,true);}}}}
   const key=monetarySourceIdentity(row.reference.type,row.reference.id).key;
-  const apps=await tx.$queryRaw<Array<{id:string;sourceType:string;sourceKey:string;vendorId:string;currency:string;amountMinor:number;status:string;establishedAt:Date;createdAt:Date;finalizedAt:Date|null;releasedAt:Date|null;settlementApprovalId:string}>>`SELECT * FROM "SettlementMonetaryApplication" WHERE "sourceKey"=${key} OR ("refundAdjustmentId"=${row.reference.id} AND ${row.reference.type}='REFUND_ADJUSTMENT') OR ("debtEventId"=${row.reference.id} AND ${row.reference.type}='VENDOR_DEBT') OR ("correctionCreditId"=${row.reference.id} AND ${row.reference.type}='CORRECTION_CREDIT') OR ("correctionDeductionId"=${row.reference.id} AND ${row.reference.type}='CORRECTION_DEDUCTION')`;
+  const apps=await tx.$queryRaw<Array<{id:string;sourceType:string;sourceKey:string;vendorId:string;currency:string;amountMinor:number;status:string;establishedAt:Date;createdAt:Date;finalizedAt:Date|null;releasedAt:Date|null;settlementApprovalId:string}>>`SELECT * FROM "SettlementMonetaryApplication" WHERE "sourceKey"=${key} OR ("directRefundLedgerId"=${row.reference.id} AND ${row.reference.type}='DIRECT_REFUND') OR ("refundAdjustmentId"=${row.reference.id} AND ${row.reference.type}='REFUND_ADJUSTMENT') OR ("debtEventId"=${row.reference.id} AND ${row.reference.type}='VENDOR_DEBT') OR ("correctionCreditId"=${row.reference.id} AND ${row.reference.type}='CORRECTION_CREDIT') OR ("correctionDeductionId"=${row.reference.id} AND ${row.reference.type}='CORRECTION_DEDUCTION')`;
   for(const a of apps){owner(a.vendorId,a.currency,row.currency);if(a.sourceType!==row.reference.type||a.sourceKey!==key)throw Error('FINANCIAL_SOURCE_RELATED_IDENTITY_CONFLICT');await entry(row,'TARGET_APPLICATION',a.id,a.status,a.amountMinor,a.createdAt,a.settlementApprovalId);Object.assign(row.history[row.history.length-1],{finalizedAt:a.finalizedAt?.toISOString()??null,releasedAt:a.releasedAt?.toISOString()??null});const payments=await tx.settlementPaymentAllocation.findMany({where:{settlementApprovalId:a.settlementApprovalId},include:{payoutBatch:true}});for(const p of payments){owner(p.vendorId,p.currency,row.currency);await entry(row,'PAYMENT_UNIT_REFERENCE',p.id,p.status,p.paymentAmountMinor,p.payoutBatch.paidAt,a.settlementApprovalId,p.payoutBatchId,true);}}
   row.history.sort((a,b)=>(a.at??'').localeCompare(b.at??'')||a.recordType.localeCompare(b.recordType)||a.id.localeCompare(b.id));row.historyCoverage.records=row.history.length;
  }
@@ -492,8 +553,14 @@ export async function readPaymentEvidenceInTransaction(tx:Tx,scope:FinanceReadSc
  const a=b.settlementPayment;if(a){own(a.vendorId,a.currency);ids.add(a.settlementApprovalId);if(minor(b.netAmount)!==String(a.paymentAmountMinor))throw Error('PAYMENT_EVIDENCE_AMOUNT_CONFLICT');}
  const sourceRows:import('./finance.types.js').PaymentEvidence['sources']=[];
  const source=async(type:import('./finance.types.js').FinancialSourceType,id:string,recordId:string,representation:string,status:string,amountMinor:string|null)=>{
+  if(type==='DIRECT_REFUND'){
+   const ledger=await tx.financeLedgerEntry.findUnique({where:{id},select:{vendorId:true,entryType:true,refundEvidenceSnapshot:{select:{currency:true}}}});
+   if(!ledger||ledger.entryType!=='refund'||!ledger.refundEvidenceSnapshot)throw Error('PAYMENT_EVIDENCE_SOURCE_MISSING');
+   own(ledger.vendorId,ledger.refundEvidenceSnapshot.currency);
+  } else {
   const parent=type==='REFUND_ADJUSTMENT'?await tx.settlementRefundAdjustment.findUnique({where:{id},select:{vendorId:true,currencyCode:true}}):type==='VENDOR_DEBT'?await tx.vendorBalanceEvent.findUnique({where:{id},select:{vendorId:true,currency:true}}):type==='CORRECTION_CREDIT'?await tx.financialCorrectionCredit.findUnique({where:{id},select:{vendorId:true,currency:true}}):await tx.financialCorrectionDeduction.findUnique({where:{id},select:{vendorId:true,currency:true}});
   if(!parent)throw Error('PAYMENT_EVIDENCE_SOURCE_MISSING');own(parent.vendorId,'currencyCode'in parent?parent.currencyCode:parent.currency);
+  }
   if(!sourceRows.some(x=>x.recordId===recordId&&x.representation===representation))sourceRows.push({reference:{type,id},recordId,representation,status,amountMinor,authorityVerification:'UNKNOWN',authorityReason:null});
  };
  for(const c of b.payoutOffsetClaims){own(c.vendorId,c.currency);ids.add(c.settlementApprovalId);await source(c.sourceType,c.settlementRefundAdjustmentId??c.vendorDebtOriginEventId!,c.id,'R1_CLAIM',c.status,String(c.reservedAmountMinor));}
@@ -506,7 +573,7 @@ export async function readPaymentEvidenceInTransaction(tx:Tx,scope:FinanceReadSc
  for(const h of headers){own(h.vendorId,h.currency);if(h.lines.some(l=>l.financeLedgerEntry.vendorId!==b.vendorId))throw Error('PAYMENT_EVIDENCE_RELATED_OWNER_CONFLICT');
   const contract=await resolveSettlementFinancialContract(tx,h.id,b.vendorId);const conflict=await applicationIdentityError(tx,h.id,b.vendorId,h.currency);if(conflict)throw Error('PAYMENT_EVIDENCE_RELATED_OWNER_CONFLICT');
   settlements.push({id:h.id,status:h.status,contract:contract.contract,currentAuthority:h.lines.every(l=>!l.financeLedgerEntry.voidedAt&&!l.financeLedgerEntry.supersededByLedgerId)});
-  for(const x of await readMonetaryApplications(tx,h.id)){const sid=x.refundAdjustmentId??x.debtEventId??x.correctionCreditId??x.correctionDeductionId;if(sid)await source(x.sourceType,sid,x.id,'SETTLEMENT_APPLICATION',x.status,String(x.amountMinor));}
+  for(const x of await readMonetaryApplications(tx,h.id)){const sid=x.directRefundLedgerId??x.refundAdjustmentId??x.debtEventId??x.correctionCreditId??x.correctionDeductionId;if(sid)await source(x.sourceType,sid,x.id,'SETTLEMENT_APPLICATION',x.status,String(x.amountMinor));}
   for(const l of h.lines.filter(l=>b.lines.some(p=>p.settlementApprovalLineId===l.id))){if(l.settlementRefundAdjustmentId)await source('REFUND_ADJUSTMENT',l.settlementRefundAdjustmentId,l.id,'SELECTED_HISTORICAL_LINE',h.status,String(l.amountMinor));}
  }
 

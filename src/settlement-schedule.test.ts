@@ -17,6 +17,7 @@ vi.mock('../backend/src/db/prisma.js', () => ({
 }));
 
 vi.mock('../backend/src/modules/finance/settlement-approval.service.js', () => ({
+  previewMonetaryDraft: previewApprovalMock,
   previewApproval: previewApprovalMock,
   createDraftApproval: createDraftApprovalMock,
 }));

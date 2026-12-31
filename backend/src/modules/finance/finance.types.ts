@@ -57,6 +57,8 @@ export type AllocationFinanceSummaryDto = {
 
 export type PayoutBatchSummaryDto = {
   eligibleRowCount: number;
+  eligibleSettlementCount?: number;
+  eligibleClosureCount?: number;
   eligibleCreditCount: number;
   eligibleCreditAmount: string;
   eligibleNetAmount: string;
@@ -401,6 +403,10 @@ export type PayoutBatchDto = {
   approvedDeductionLines?: Array<{ id: string; coverageId: string; amountMinor: number; status: string }>;
 };
 
+export type SettlementPaymentPreparation =
+  | {kind:'PAYOUT';batch:PayoutBatchDto}
+  | {kind:'FINANCIAL_CLOSURE_NO_EFT';settlementId:string};
+
 export type PreparePayoutBatchDto = {
   vendorId: string;
 };
@@ -415,7 +421,7 @@ export type MarkPayoutBatchPaidDto = {
 /** WP1 read contracts. Decimal-string minor units avoid aggregate precision loss.
  * These are observations, never payment/continuation grants. */
 export type FinanceVerification = 'VERIFIED' | 'UNKNOWN' | 'ESTIMATE';
-export type FinanceTypedReference = {type:'SETTLEMENT'|'PAYMENT'|'REFUND_ADJUSTMENT'|'VENDOR_DEBT'|'CORRECTION_CREDIT'|'CORRECTION_DEDUCTION';id:string};
+export type FinanceTypedReference = {type:'SETTLEMENT'|'PAYMENT'|'REFUND_ADJUSTMENT'|'VENDOR_DEBT'|'CORRECTION_CREDIT'|'CORRECTION_DEDUCTION'|'DIRECT_REFUND';id:string};
 export type FinanceQuantityEvidence = {status:'VERIFIED';quantity:string;allocationItemIds:string[];provenance:string} | {status:'UNKNOWN'|'NOT_APPLICABLE';quantity:null};
 export type FinanceCursorScope = {
   version:1;audience:'ADMIN'|'VENDOR';vendorId:string|null;contract:string;
@@ -430,6 +436,7 @@ export type FinanceSettlementPosition = {
   verification:'VERIFIED'|'UNKNOWN';reason:string|null;
   currentAuthority:boolean;approvedUnpaid:boolean;preparedMinor:string|null;
   historicalExecutableMinor:string|null;held:boolean|null;zeroClosure:boolean;
+  preparation?:SettlementPreparationEligibility;
 };
 export type FinanceSourcePosition = {
   reference:FinanceTypedReference;vendorId:string;currency:string;establishedAt:string|null;
@@ -454,18 +461,23 @@ export type FinancePositionDto = {
 /** Read-only allowlist; provenance JSON and product descriptors never cross this boundary. */
 export type SettlementQuantity = {verification:'VERIFIED'|'UNKNOWN'|'NOT_APPLICABLE';total:string|null;knownSubtotal:string;records:number;unknownRecords:number};
 export type SettlementOrderRow = {localOrderId:string|null;orderNumber:string|null;association:'VERIFIED'|'UNKNOWN';lineIds:string[];ledgerIds:string[];quantity:SettlementQuantity;salesMinor:string;commissionMinor:string;commissionVatMinor:string;netSaleEntitlementMinor:string};
+export type SettlementPreparationEligibility = {
+  kind:'PAYOUT'|'FINANCIAL_CLOSURE_NO_EFT'|'UNAVAILABLE';
+  reason:string|null;
+};
 export type SettlementOrderDetail = {
+ preparation?:SettlementPreparationEligibility;
  version:1;asOf:string;timezone:'Europe/Istanbul';readOnly:true;settlementId:string;vendorId:string;currency:string;status:string;contract:string;currentAuthority:boolean;verification:'VERIFIED'|'UNKNOWN';reason:string|null;
  createdAt:string;approvedAt:string|null;cancelledAt:string|null;
  totals:{salesMinor:string;refundMinor:string;commissionMinor:string;commissionVatMinor:string;netMinor:string;correctionCreditMinor:string;correctionDeductionMinor:string;baseNetMinor:string|null};
  quantity:SettlementQuantity;orders:SettlementOrderRow[];
- directRefunds:Array<{lineId:string;ledgerId:string;localOrderId:string|null;amountMinor:string;commissionMinor:string;commissionVatMinor:string;payableImpactMinor:string;quantity:SettlementQuantity}>;
- applications:Array<{id:string;type:string;amountMinor:string;signedEffectMinor:string;representation:'HISTORICAL_LINE'|'HISTORICAL_CORRECTION'|'TARGET_APPLICATION';includedInBase:boolean;status:string}>;
+ directRefunds:Array<{lineId:string;ledgerId:string;reference?:FinancialSourceReference;localOrderId:string|null;amountMinor:string;commissionMinor:string;commissionVatMinor:string;payableImpactMinor:string;quantity:SettlementQuantity}>;
+ applications:Array<{id:string;type:string;reference?:FinancialSourceReference;amountMinor:string;signedEffectMinor:string;representation:'HISTORICAL_LINE'|'HISTORICAL_CORRECTION'|'TARGET_APPLICATION';includedInBase:boolean;status:string}>;
  payments:FinancePaymentPosition[];replacesSettlementId:string|null;replacementSettlementId:string|null;
 };
-export type SettlementRegistry = {version:1;asOf:string;vendorId:string;readOnly:true;page:RegistryPage;coverage:{limit:50;returned:number;hasMore:boolean;complete:boolean};settlements:Array<Pick<SettlementOrderDetail,'settlementId'|'vendorId'|'currency'|'status'|'createdAt'|'approvedAt'|'cancelledAt'|'contract'|'currentAuthority'|'verification'|'reason'|'totals'>>};
+export type SettlementRegistry = {version:1;asOf:string;vendorId:string;readOnly:true;page:RegistryPage;coverage:{limit:50;returned:number;hasMore:boolean;complete:boolean};settlements:Array<Pick<SettlementOrderDetail,'preparation'|'settlementId'|'vendorId'|'currency'|'status'|'createdAt'|'approvedAt'|'cancelledAt'|'contract'|'currentAuthority'|'verification'|'reason'|'totals'>>};
 
-export type FinancialSourceType='REFUND_ADJUSTMENT'|'VENDOR_DEBT'|'CORRECTION_CREDIT'|'CORRECTION_DEDUCTION';
+export type FinancialSourceType='REFUND_ADJUSTMENT'|'VENDOR_DEBT'|'CORRECTION_CREDIT'|'CORRECTION_DEDUCTION'|'DIRECT_REFUND';
 export type FinancialSourceReference={type:FinancialSourceType;id:string};
 export type FinancialSourceHistoryEntry={
  recordType:string;id:string;status:string|null;amountMinor:string|null;at:string|null;corroborating:boolean;finalizedAt?:string|null;releasedAt?:string|null;

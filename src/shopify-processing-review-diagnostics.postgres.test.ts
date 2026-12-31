@@ -91,7 +91,7 @@ suite('R04I2A complete successful-repair detection (actual PostgreSQL)', () => {
     expect(identity.port).toBe(Number(target.port));
     expect(identity.name).toBe(historyTask ? 'fin_r04i3' : concurrencyTask ? 'fin_r04i2bi' : 'fin_r04i2a');
     const migrations: any = await db.$queryRawUnsafe('SELECT count(*)::int count FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL');
-    expect(migrations[0].count).toBe(141);
+    expect(migrations[0].count).toBe(142);
     // Only task-owned synthetic fixtures: isolate this suite from retained failed-run events.
     await db.webhookEvent.updateMany({ where: { sourceShopDomain: 'synthetic.example.test', status: 'PROCESSING' }, data: { status: 'PROCESSED' } });
     const tables: any = await db.$queryRawUnsafe("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename<>'OperationalSignal'");

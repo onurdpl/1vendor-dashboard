@@ -404,6 +404,9 @@ const hasDisplayAmount = (value:string|null|undefined) => /[1-9]/.test(value??''
 export function getPaymentPreparationGuidance(item:PaymentPreparationPresentation):{issues:PaymentPreparationIssue[];guidance:string|null} {
  if(item.source==='ready') {
   const summary=item.dashboard.payoutBatchSummary;
+  if (summary?.eligibleClosureCount && summary.eligibleClosureCount===summary.eligibleSettlementCount) {
+    return {issues:[],guidance:'Only zero-net financial closure is available. No Payout or EFT.'};
+  }
   return {issues:hasDisplayAmount(summary?.debtOffsetPreviewAmount)||hasDisplayAmount(summary?.outstandingDebtAmount)?['Debt preview']:[],guidance:PREPARATION_ESTIMATE_NOTE};
  }
  const b=item.batch,issues:PaymentPreparationIssue[]=[];

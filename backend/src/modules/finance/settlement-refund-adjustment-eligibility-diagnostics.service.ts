@@ -309,6 +309,9 @@ export function classifyRefundAdjustmentEligibility(row: RefundLedgerRow): Refun
 
   if (existingAdjustment) {
     recommendedAction = 'ALREADY_HAS_ADJUSTMENT';
+  } else if (row.directRefundApplications?.length || row.settlementApprovalLines?.length) {
+    recommendedAction = 'NOT_AFTER_APPROVED_OR_INVOICED_SETTLEMENT';
+    blockerReason = 'The original refund already has Settlement ownership.';
   } else if (!row.vendorAllocation) {
     recommendedAction = 'MISSING_VENDOR_ALLOCATION';
     blockerReason = 'Refund ledger is not linked to a vendor allocation.';
@@ -447,6 +450,8 @@ async function findRefundLedgerRows(
       createdAt: true,
       commissionPercentSnapshot: true,
       commissionVatPercentSnapshot: true,
+      directRefundApplications: { where: { status: { in: ['PROVISIONAL','FINALIZED'] } }, select: { id: true } },
+      settlementApprovalLines: { where: { settlementApproval: { status: { in: ['DRAFT','APPROVED'] } } }, select: { id: true } },
       refundAdjustments: {
         select: {
           id: true,

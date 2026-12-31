@@ -1,3 +1,4 @@
+import {prepareSettlementPayment, reviewSettlementPayment, cancelSettlementPayment, markSettlementPaymentPaid} from './settlement-payment.service.js';
 import {FinanceHistoryQueryError} from './finance-history-pagination.service.js';
 import {getPayoutHistoryPage} from './finance.service.js';
 import {getRefundAdjustmentHistoryPage} from './settlement-refund-adjustment.service.js';
@@ -46,8 +47,6 @@ import {
   cancelR1ReviewPayoutBeforeEft,
   PayoutBatchTransitionRevalidationError,
   PayoutPreparationExhaustedError,
-  preparePayoutBatch,
-  prepareAdminPayoutBatchWithR1,
   upsertShipmentShippingCost,
   upsertVendorFinancialProfile,
 } from './finance.service.js';
@@ -95,7 +94,7 @@ import {
   listSettlementApprovalsForVendor,
   listSettlementPeriodMetadata,
   getSettlementWorkflowCounts,
-  previewApproval,
+  previewMonetaryDraft,
   SettlementApprovalRevalidationError,
 } from './settlement-approval.service.js';
 import {
@@ -203,7 +202,6 @@ import { withSlowEndpointTiming } from '../../lib/performance.js';
 import { withDashboardRouteTiming } from '../../lib/dashboard-timing.js';
 import type {
   MarkPayoutBatchPaidDto,
-  PreparePayoutBatchDto,
   ShippingCostInputDto,
   VendorFinancialProfileUpdateDto,
 } from './finance.types.js';
@@ -399,6 +397,12 @@ function readOptionalCandidateScope(body: unknown) {
     throw new Error('candidateScope must be vendor_wide, date_range, selected_orders, or selected_allocations.');
   }
   return value;
+}
+
+async function committedPayment(id: string) {
+  const batch = await getPayoutBatch(id);
+  if (!batch?.compatiblePayment) throw new Error('Refresh the exact payment before taking another action.');
+  return batch;
 }
 
 export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
@@ -1111,15 +1115,14 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
 
       const invocationId = randomUUID();
       try {
-        if (env.R1_PAYOUT_ADMIN_ENABLED === true) {
-          const requestId = readOptionalBodyString(request.body, 'requestId');
-          if (!requestId) return reply.code(400).send({ message: 'Stable requestId is required for R1 payout preparation.' });
-          return await prepareAdminPayoutBatchWithR1((request.body ?? {}) as PreparePayoutBatchDto,
-            request.authUser.id, requestId);
-        }
-        return await preparePayoutBatch((request.body ?? {}) as PreparePayoutBatchDto, request.authUser.id);
+        const vendorId = readOptionalBodyString(request.body, 'vendorId');
+        const settlementId = readOptionalBodyString(request.body, 'settlementId');
+        if (!vendorId || !settlementId) return reply.code(400).send({ message: 'Select one exact Settlement and Vendor.' });
+        const result = await prepareSettlementPayment({vendorId, settlementId, actorId:request.authUser.id});
+        if (result.kind === 'FINANCIAL_CLOSURE_NO_EFT') return result;
+        return {kind:result.kind, batch:await committedPayment(result.batch.id)};
       } catch (error) {
-        if (env.R1_PAYOUT_ADMIN_ENABLED !== true && error instanceof PayoutPreparationExhaustedError && error.verifiedVendorId) {
+        if (error instanceof PayoutPreparationExhaustedError && error.verifiedVendorId) {
           try {
             await recordPayoutPreparationFailure({ invocationId, verifiedVendorId: error.verifiedVendorId,
               correlationReference: request.requestId });
@@ -1164,8 +1167,18 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
 
       const { id } = request.params as { id: string };
       try {
+        const batch = await getPayoutBatch(id);
+        if (batch?.compatiblePayment) {
+          const reason = readOptionalBodyString(request.body, 'reason') ?? '';
+          await cancelSettlementPayment({payoutBatchId:id, actorId:request.authUser.id, reason,
+            confirmEftNotSent:isRecord(request.body) && request.body.confirmEftNotSent === true});
+          return committedPayment(id);
+        }
         return await cancelPayoutBatch(id, request.authUser.id);
       } catch (error) {
+        if (error instanceof Error && error.message.startsWith('SETTLEMENT_PAYMENT_')) {
+          return reply.code(409).send({code:error.message,message:error.message});
+        }
         if (error instanceof Error && [
           'REVIEW_GENERAL_CANCELLATION_FORBIDDEN', 'R1_PAYOUT_CLAIM_RELEASE_NOT_AUTHORIZED',
         ].includes(error.message)) {
@@ -1191,9 +1204,16 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
         // The flag controls new preparation, not recovery of an existing R1 batch.
         // The R1 service revalidates its persisted monetary and claim authority.
         const batch = await getPayoutBatch(id);
+        if (batch?.compatiblePayment) {
+          await reviewSettlementPayment(id, request.authUser.id);
+          return committedPayment(id);
+        }
         return batch && Number(batch.r1OffsetAmount) > 0
           ? await markR1PayoutBatchReview(id) : await markPayoutBatchReview(id);
       } catch (error) {
+        if (error instanceof Error && error.message.startsWith('SETTLEMENT_PAYMENT_')) {
+          return reply.code(409).send({code:error.message,message:error.message});
+        }
         if (error instanceof Error && error.message === 'R1_PAYOUT_RESERVED_CLAIMS_BLOCK_TRANSITION') {
           return reply.code(409).send({ code: error.message, message: error.message });
         }
@@ -1227,6 +1247,22 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
       };
       try {
         const batch = await getPayoutBatch(id);
+        if (batch?.compatiblePayment) {
+          const body = isRecord(request.body) ? request.body : {};
+          const proof = body.reconciliation;
+          const amount = body.eftAmountMinor;
+          if (typeof amount !== 'number' || !Number.isSafeInteger(amount) ||
+              (proof !== undefined && (!isRecord(proof) || proof.confirmExecutedToFrozenDestination !== true ||
+                typeof proof.reason !== 'string' || typeof proof.currency !== 'string' || proof.amountMinor !== amount))) {
+            return reply.code(400).send({ message: 'Exact EFT amount and valid reconciliation evidence required.' });
+          }
+          await markSettlementPaymentPaid({payoutBatchId:id, actorId:request.authUser.id, paidAt:input.paidAt,
+            eftDeclaredAt:input.eftDeclaredAt ?? '', paymentReference:input.paymentReference ?? '',
+            internalNote:input.internalNote ?? undefined, eftAmountMinor:amount,
+            reconciliation:isRecord(proof) ? {confirmExecutedToFrozenDestination:true, amountMinor:amount,
+              currency:String(proof.currency), reason:String(proof.reason)} : undefined});
+          return committedPayment(id);
+        }
         if (batch && Number(batch.r1OffsetAmount) > 0) {
           const eftAmountMinor = isRecord(request.body) ? request.body.eftAmountMinor : null;
           if (typeof eftAmountMinor !== 'number' || !Number.isSafeInteger(eftAmountMinor)) {
@@ -1511,7 +1547,7 @@ export function registerFinanceRoutes(app: FastifyInstance, env: AppEnv) {
         if (!vendorId) {
           return reply.code(400).send({ message: 'vendorId is required.' });
         }
-        return await previewApproval(
+        return await previewMonetaryDraft(
           vendorId,
           readOptionalBodyDate(request.body, 'periodStart'),
           readOptionalBodyDate(request.body, 'periodEnd'),

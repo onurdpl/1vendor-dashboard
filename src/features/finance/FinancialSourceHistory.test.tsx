@@ -1,4 +1,4 @@
-import {render,screen,fireEvent,cleanup,waitFor} from '@testing-library/react';
+import {within,render,screen,fireEvent,cleanup,waitFor} from '@testing-library/react';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {afterEach,it,expect,vi} from 'vitest';
 import {FinancialSourceHistory} from './FinancialSourceHistory';
@@ -9,6 +9,25 @@ afterEach(()=>{cleanup();vi.resetAllMocks();});
 function view(v='vendor-a',enabled=true,owner='generation-1') {return <QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><FinancialSourceHistory key={v+owner} vendorId={v} enabled={enabled} audience="ADMIN" ownerKey={owner}/></QueryClientProvider>;}
 it('requires verification without issuing financial requests',()=>{render(view('vendor-a',false));expect(screen.getByText(/Verified Vendor selection required/)).toBeVisible();expect(api.getFinancialSources).not.toHaveBeenCalled();expect(api.getFinancialSource).not.toHaveBeenCalled();});
 it('shows one original source, separate ownership history and backend residuals without summing applications',async()=>{api.getFinancialSources.mockResolvedValue(financialSourceRegistryFixture());api.getFinancialSource.mockResolvedValue(financialSourceFixture());render(view());fireEvent.click(await screen.findByRole('button',{name:'REFUND_ADJUSTMENT · refund_adjustment-vendor-a'}));await screen.findByRole('region',{name:'Exact financial source detail'});expect(screen.getAllByText('880,00 TRY')).toHaveLength(2);expect(screen.getAllByText('380,00 TRY')).toHaveLength(2);expect(screen.getAllByText('280,00 TRY')).toHaveLength(2);expect(screen.getByText(/RELEASED/)).toBeVisible();expect(screen.getByText(/RESERVED/)).toBeVisible();expect(screen.getByRole('link',{name:/originating Order transactions/})).toHaveAttribute('href','/finance?localOrderId=origin-vendor-a');expect(api.getFinancialSource).toHaveBeenCalledWith('vendor-a','ADMIN','REFUND_ADJUSTMENT','refund_adjustment-vendor-a',expect.anything());});
+it.each(['ADMIN','VENDOR'] as const)('shows exact direct refund ownership and residual to %s',async audience=>{
+ const d=financialSourceFixture('vendor-a',audience,'DIRECT_REFUND');
+ d.lifecycle='PARTIALLY_APPLIED';
+ d.outstandingMinor='380';
+ Object.assign(d.amounts,{originalMinor:'880',legacyAppliedMinor:'0',legacyReservedMinor:'0',
+   targetProvisionalMinor:'0',targetFinalizedMinor:'500',targetReleasedMinor:'0',availableMinor:'380'});
+ const registry=financialSourceRegistryFixture('vendor-a',audience);
+ registry.sources=[d];
+ api.getFinancialSources.mockResolvedValue(registry);
+ api.getFinancialSource.mockResolvedValue(d);
+ render(<QueryClientProvider client={new QueryClient()}><FinancialSourceHistory vendorId="vendor-a" enabled audience={audience}
+   ownerKey="direct-source" initialReference={d.reference}/></QueryClientProvider>);
+ const detail=await screen.findByRole('region',{name:'Exact financial source detail'});
+ expect(detail).toHaveTextContent('PARTIALLY_APPLIED');
+ for(const [label,value] of [['Original','8,80 TRY'],['Target finalized','5,00 TRY'],['Outstanding','3,80 TRY']]){
+   expect(within(detail).getByText(label,{exact:true}).parentElement).toHaveTextContent(value);
+ }
+ expect(api.getFinancialSource).toHaveBeenCalledWith('vendor-a',audience,'DIRECT_REFUND',d.reference.id,expect.anything());
+});
 it('preserves UNKNOWN and known incomplete debt subtotal without manufacturing zero',async()=>{const d=financialSourceFixture('vendor-a','ADMIN','VENDOR_DEBT');d.outstandingMinor=null;d.amounts.availableMinor=null;d.amounts.verification='UNKNOWN';d.amounts.reason='LEGACY_DEBT_OFFSETS_NOT_SOURCE_ATTRIBUTABLE';d.knownAttributableAppliedMinor='1000';d.historyCoverage.attributionComplete=false;const r=financialSourceRegistryFixture();r.sources=[d];api.getFinancialSources.mockResolvedValue(r);api.getFinancialSource.mockResolvedValue(d);render(view());fireEvent.click(await screen.findByRole('button',{name:/VENDOR_DEBT ·/}));expect(await screen.findByText('10,00 TRY')).toBeVisible();expect(screen.getByText(/Complete attribution is unavailable/)).toBeVisible();expect(screen.getAllByText('Bilinmiyor').length).toBeGreaterThan(0);});
 it('rejects foreign registry and detail identities',async()=>{api.getFinancialSources.mockResolvedValue(financialSourceRegistryFixture('vendor-b'));render(view());expect(await screen.findByRole('alert')).toHaveTextContent('scope mismatch');expect(screen.queryByText('#20002')).not.toBeInTheDocument();});
 it('generation remount discards delayed A detail during A-B-A',async()=>{let release!:(v:unknown)=>void;api.getFinancialSources.mockImplementation((v:string)=>Promise.resolve(financialSourceRegistryFixture(v)));api.getFinancialSource.mockImplementation(()=>new Promise(r=>release=r));const v=render(view());fireEvent.click(await screen.findByRole('button',{name:/REFUND_ADJUSTMENT · refund_adjustment-vendor-a/}));await waitFor(()=>expect(api.getFinancialSource).toHaveBeenCalled());v.rerender(view('vendor-b',true,'generation-2'));await screen.findByRole('button',{name:/REFUND_ADJUSTMENT · refund_adjustment-vendor-b/});release(financialSourceFixture());v.rerender(view('vendor-a',true,'generation-3'));await screen.findByRole('button',{name:/REFUND_ADJUSTMENT · refund_adjustment-vendor-a/});expect(screen.queryByRole('region',{name:'Exact financial source detail'})).not.toBeInTheDocument();});

@@ -105,7 +105,7 @@ suite('F-06 real process crash and recovery on isolated PostgreSQL', () => {
     const pg16 = target.port === '5433' && target.pathname === '/fin_auto_f06_pg16_7d31e84c1a64';
     const pg18 = target.port === ciPostgresPort && target.pathname === '/fin_auto_f06_pg18_4f88ae2b0c39';
     const local = target.username === 'onur' && !target.password && (pg16 || pg18);
-    const ci = globalThis.process.env.GITHUB_ACTIONS === 'true' && globalThis.process.env.CI === 'true' &&
+    const ci = ((globalThis.process.env.GITHUB_ACTIONS === 'true' && globalThis.process.env.CI === 'true') || globalThis.process.env.FIN_AUTO_DISPOSABLE_LOCAL === '1') &&
       globalThis.process.env.FIN_AUTO_CI_DB_PROOF?.match(/^[a-f0-9]{64}$/) &&
       globalThis.process.env.FIN_AUTO_CI_CLUSTER_ID?.match(/^\d+$/) &&
       target.username === 'postgres' && target.password === 'postgres' &&

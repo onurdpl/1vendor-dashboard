@@ -7,8 +7,9 @@ vi.mock('../backend/src/modules/auth/auth.middleware.js', () => ({ createAuthMid
 }) }));
 vi.mock('../backend/src/modules/finance/finance.service.js', async (original) => ({
   ...await original<typeof import('../backend/src/modules/finance/finance.service.js')>(),
-  preparePayoutBatch: mocks.prepare, prepareAdminPayoutBatchWithR1: mocks.r1,
+  getPayoutBatch: vi.fn(async id=>({id,compatiblePayment:{settlementId:'exact'}})),
 }));
+vi.mock('../backend/src/modules/finance/settlement-payment.service.js',()=>({prepareSettlementPayment:mocks.prepare}));
 vi.mock('../backend/src/modules/finance/payout-preparation-failure.service.js', async (original) => ({
   ...await original<typeof import('../backend/src/modules/finance/payout-preparation-failure.service.js')>(),
   recordPayoutPreparationFailure: mocks.write, listPayoutPreparationFailures: mocks.list, getPayoutPreparationFailure: mocks.detail,
@@ -18,7 +19,7 @@ const { PayoutPreparationExhaustedError } = await import('../backend/src/modules
 async function request(path: string, method: 'GET' | 'POST' = 'GET', r1 = false) {
   const app = Fastify();
   registerFinanceRoutes(app, { R1_PAYOUT_ADMIN_ENABLED: r1 } as AppEnv);
-  try { return await app.inject({ url: path, method, ...(method === 'POST' ? { payload: { vendorId: 'frontend-b', requestId: 'caller-id' } } : {}) }); }
+  try { return await app.inject({ url: path, method, ...(method === 'POST' ? { payload: { vendorId: 'frontend-b', settlementId:'exact', requestId: 'caller-id' } } : {}) }); }
   finally { await app.close(); }
 }
 describe('legacy payout failure recording and Admin read routes', () => {
@@ -43,11 +44,11 @@ describe('legacy payout failure recording and Admin read routes', () => {
     mocks.prepare.mockRejectedValue(error); await request('/admin/payout-batches/prepare', 'POST'); expect(mocks.write).not.toHaveBeenCalled();
   });
   it.each(['success', 'recovered retry'])('does not record %s', async () => {
-    mocks.prepare.mockResolvedValue({ id: 'batch' }); expect((await request('/admin/payout-batches/prepare', 'POST')).statusCode).toBe(200); expect(mocks.write).not.toHaveBeenCalled();
+    mocks.prepare.mockResolvedValue({kind:'PAYOUT',batch:{id:'batch'}}); expect((await request('/admin/payout-batches/prepare', 'POST')).statusCode).toBe(200); expect(mocks.write).not.toHaveBeenCalled();
   });
-  it('leaves the R1 route outside recording', async () => {
-    mocks.r1.mockRejectedValue(new PayoutPreparationExhaustedError('a'));
-    await request('/admin/payout-batches/prepare', 'POST', true); expect(mocks.prepare).not.toHaveBeenCalled(); expect(mocks.write).not.toHaveBeenCalled();
+  it('does not dispatch new preparation to the legacy R1 path even with its flag enabled', async () => {
+    mocks.prepare.mockResolvedValue({kind:'FINANCIAL_CLOSURE_NO_EFT',settlementId:'exact'});
+    await request('/admin/payout-batches/prepare', 'POST', true); expect(mocks.r1).not.toHaveBeenCalled(); expect(mocks.prepare).toHaveBeenCalledWith({vendorId:'frontend-b',settlementId:'exact',actorId:'admin-test'}); expect(mocks.write).not.toHaveBeenCalled();
   });
   it.each(['/admin/payout-preparation-failures', '/admin/payout-preparation-failures/id'])('denies Vendor history access %s', async (path) => {
     mocks.role = 'vendor'; expect((await request(path)).statusCode).toBe(403); expect(mocks.list).not.toHaveBeenCalled(); expect(mocks.detail).not.toHaveBeenCalled();

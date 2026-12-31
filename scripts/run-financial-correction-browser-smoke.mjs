@@ -17,6 +17,14 @@ if (process.env.BROWSER_SMOKE_ALLOW_LOCAL_DB !== '1' || adminUrl.hostname !== 'l
 }
 
 const scenarios = [
+  {
+    name: 'settlement-payment-compatible',
+    fixture: 'tests/e2e/fixtures/settlement-payment-compatible.ts',
+    reviewId: 'browser-smoke-compatible-vendor',
+    spec: 'settlement-payment-compatible.real.spec.ts',
+    expectedTitle: 'Admin prepares one approved Settlement and records exactly TRY 900 after captured banking review',
+    verify: 'tests/e2e/fixtures/verify-settlement-payment-compatible.ts',
+  },
   { name: 'cancellation-eligibility', explicitOnly: true,
     fixture: 'tests/e2e/fixtures/cancellation-eligibility.ts', reviewId: '005c',
     spec: 'cancellation-eligibility.real.spec.ts', verify: 'tests/e2e/fixtures/verify-cancellation-eligibility.ts' },
@@ -67,8 +75,8 @@ const scenarios = [
   },
 ];
 const requested = process.argv.slice(2);
-if (requested.length > 1 || (requested.length === 1 && !/^--scenario=(review-credit|draft-deduction|paid-deduction|zero-net|approved-no-payout-deduction|settlement-replacement|fin03-history|cancellation-eligibility)$/.test(requested[0]))) {
-  throw new Error('Use no arguments for default smokes, or --scenario=review-credit|draft-deduction|paid-deduction|zero-net|approved-no-payout-deduction|settlement-replacement|fin03-history|cancellation-eligibility.');
+if (requested.length > 1 || (requested.length === 1 && !/^--scenario=(settlement-payment-compatible|review-credit|draft-deduction|paid-deduction|zero-net|approved-no-payout-deduction|settlement-replacement|fin03-history|cancellation-eligibility)$/.test(requested[0]))) {
+  throw new Error('Use no arguments for default smokes, or --scenario=settlement-payment-compatible|review-credit|draft-deduction|paid-deduction|zero-net|approved-no-payout-deduction|settlement-replacement|fin03-history|cancellation-eligibility.');
 }
 const selectedScenarios = requested.length
   ? scenarios.filter((scenario) => `--scenario=${scenario.name}` === requested[0])
@@ -325,10 +333,11 @@ async function runScenario(scenario) {
       await waitFor(localFrontend, async () => true, frontend);
     }
     await run('node_modules/.bin/playwright', ['test', '--config', 'playwright.real.config.ts',
-      ...(ipv4Loopback ? ['--reporter=list,json'] : []),
+      ...(ipv4Loopback || scenario.expectedTitle ? ['--reporter=list,json'] : []),
     ], {
       ...baseEnv, BROWSER_SMOKE_REVIEW_ID: scenario.reviewId, BROWSER_SMOKE_REAL_SPEC: scenario.spec,
       BROWSER_SMOKE_RUN_DATE: replacementRunDate,
+      ...(scenario.expectedTitle ? {PLAYWRIGHT_JSON_OUTPUT_NAME: reportPath} : {}),
       ...(ipv4Loopback ? {
         BROWSER_SMOKE_IPV4_LOOPBACK: '1',
         PLAYWRIGHT_JSON_OUTPUT_NAME: reportPath,
@@ -340,8 +349,15 @@ async function runScenario(scenario) {
       } : {}),
       ...(fin03 ? { BROWSER_SMOKE_EVIDENCE_PATH: evidencePath, ...(recovery ? { FIN03_RECOVERY_SMOKE: '1', ...(process.env.FIN03_SCOPED_CLOSURE === '1' ? { FIN03_SCOPED_CLOSURE: '1' } : {}) } : {}), NODE_OPTIONS: `--import=${nodeEgressGuard}` } : {}),
     });
-    if (ipv4Loopback) {
-      const { stats } = JSON.parse(await readFile(reportPath, 'utf8'));
+    if (ipv4Loopback || scenario.expectedTitle) {
+      const {stats,suites} = JSON.parse(await readFile(reportPath, 'utf8'));
+      if(scenario.expectedTitle) {
+        const specs = nodes => nodes.flatMap(node => [...(node.specs??[]), ...specs(node.suites??[])]);
+        const found=specs(suites);
+        if(found.length!==1 || found[0].title!==scenario.expectedTitle || !found[0].file.endsWith(scenario.spec) ||
+          found[0].tests.length!==1 || found[0].tests[0].results.length!==1 ||
+          found[0].tests[0].results[0].status!=='passed') throw new Error('Compatible payment browser test identity or result mismatch.');
+      }
       if (stats?.expected !== 1 || stats.unexpected !== 0 || stats.flaky !== 0 || stats.skipped !== 0) {
         throw new Error(`${scenario.name} must report exactly one browser pass without skips or retries.`);
       }
@@ -377,6 +393,6 @@ async function runScenario(scenario) {
 }
 
 const fullDockerParity = ipv4Loopback && requested.length === 0;
-if (fullDockerParity && selectedScenarios.length !== 6) throw new Error('Expected exactly six default Docker browser scenarios.');
+if (fullDockerParity && selectedScenarios.length !== 7) throw new Error('Expected exactly seven default Docker browser scenarios.');
 for (const scenario of selectedScenarios) await runScenario(scenario);
 if (fullDockerParity) console.log('Docker real browser parity verified: six browser passes and six database post-checks.');

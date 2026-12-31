@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const prismaMock = vi.hoisted(() => ({
+  settlementApproval: {findMany: vi.fn()},
   payoutBatch: {
     findFirst: vi.fn(),
   },
@@ -25,6 +26,10 @@ const prismaMock = vi.hoisted(() => ({
 
 vi.mock('../backend/src/db/prisma.js', () => ({
   prisma: prismaMock,
+}));
+
+vi.mock('../backend/src/modules/finance/settlement-payment.service.js',()=>({
+  readSettlementPaymentRestrictionInTransaction:vi.fn(async()=>({restricted:false,reason:null})),
 }));
 
 const { getVendorFinanceDashboard, getVendorFinanceSummary, getVendorFinancialProfile, getAdminVendorFinancialProfile, upsertVendorFinancialProfile } = await import(
@@ -300,6 +305,8 @@ describe('persisted vendor finance calculations', () => {
         },
       },
     ];
+    prismaMock.settlementApproval.findMany.mockReset();
+    prismaMock.settlementApproval.findMany.mockResolvedValue([]);
     prismaMock.financeLedgerEntry.findMany.mockReset();
     prismaMock.payoutBatch.findFirst.mockReset();
     prismaMock.vendorFinancialProfile.findFirst.mockReset();
@@ -546,6 +553,9 @@ describe('persisted vendor finance calculations', () => {
       },
     ];
 
+    prismaMock.settlementApproval.findMany.mockResolvedValue([{
+      id:'approval-1087',netPayableMinor:668624,monetaryCalculation:null,lines:[],correctionCreditLines:[],
+    }]);
     const dashboard = await getVendorFinanceDashboard('yalispor');
     const record = dashboard.records[0];
 
@@ -847,8 +857,11 @@ describe('persisted vendor finance calculations', () => {
 
   it('exposes an approved standalone correction credit as payout-ready without a ledger row', async () => {
     ledgerRows = [];
+    prismaMock.settlementApproval.findMany.mockResolvedValue([{
+      id:'credit-approval',netPayableMinor:10000,monetaryCalculation:null,lines:[],correctionCreditLines:[{creditId:'credit-1'}],
+    }]);
     prismaMock.financialCorrectionCreditSettlementLine.findMany.mockResolvedValue([{
-      amountMinor: 10000,
+      creditId:'credit-1', amountMinor: 10000,
       credit: { vendorId: 'sporjinal', currency: 'TRY', amountMinor: 10000,
         authority: { vendorId: 'sporjinal', currency: 'TRY', economicDirection: 'VENDOR_CREDIT',
           applicationRoute: 'PAID_VENDOR_CREDIT', vendorPayableDifferenceMinor: -10000,

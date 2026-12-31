@@ -43,12 +43,188 @@ suite('01B3.5 compatible Settlement payment and banking (isolated PostgreSQL)',(
   process.env.DATABASE_URL=url;process.env.NODE_ENV='test';db=new PrismaClient({adapter:new PrismaPg({connectionString:url})});
   const [identity]=await db.$queryRaw`SELECT current_database() AS name,current_user AS owner,inet_server_port() AS port,current_setting('data_directory') AS directory,system_identifier::text AS systemid FROM pg_control_system()`;
   expect(identity).toEqual(JSON.parse(process.env.PAYMENT_DATABASE_IDENTITY!));
-  const migrations=readdirSync('backend/prisma/migrations',{withFileTypes:true}).filter(x=>x.isDirectory()).map(x=>({migration_name:x.name,checksum:createHash('sha256').update(readFileSync(`backend/prisma/migrations/${x.name}/migration.sql`)).digest('hex')})).sort((a,b)=>a.migration_name.localeCompare(b.migration_name));expect(migrations).toHaveLength(141);
+  const migrations=readdirSync('backend/prisma/migrations',{withFileTypes:true}).filter(x=>x.isDirectory()).map(x=>({migration_name:x.name,checksum:createHash('sha256').update(readFileSync(`backend/prisma/migrations/${x.name}/migration.sql`)).digest('hex')})).sort((a,b)=>a.migration_name.localeCompare(b.migration_name));expect(migrations).toHaveLength(142);
   expect(await db.$queryRaw`SELECT migration_name,checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`).toEqual(migrations);
   ({prisma:globalDb}=await import('../backend/src/db/prisma.js'));payment=await import('../backend/src/modules/finance/settlement-payment.service.js');settlement=await import('../backend/src/modules/finance/settlement-approval.service.js');banking=await import('../backend/src/modules/vendors/vendor-billing-profile.service.js');
   actorId=next();await db.user.create({data:{id:actorId,email:actorId+'@example.test',name:'Synthetic Admin',role:'ADMIN',status:'active',passwordHash:'synthetic-not-a-login'}});
  });
  afterAll(async()=>{vi.restoreAllMocks();await db?.$disconnect();await globalDb?.$disconnect();});
+ it('01C public historical direct refund joins the target before Approval and is paid only once',async()=>{
+  const {default:Fastify}=await import('../backend/node_modules/fastify/fastify.js');
+  const {default:jwt}=await import('../backend/node_modules/jsonwebtoken/index.js');
+  const {registerFinanceRoutes}=await import('../backend/src/modules/finance/finance.routes.js');
+  const {runAutomaticSettlementApprovalWorker}=await import('../backend/src/modules/finance/settlement-auto-approval-worker.service.js');
+  const {createDirectRefundOrigin}=await import('../tests/support/settlement-monetary-evidence.js');
+  const app=Fastify();const secret='synthetic-isolated-01c-test';
+  registerFinanceRoutes(app,{JWT_SECRET:secret} as any);
+  const headers={authorization:'Bearer '+jwt.sign({sub:actorId,credentialVersion:0},secret)};
+  const post=async(url:string,payload:object,status=200)=>{
+    const response=await app.inject({method:'POST',url,headers,payload});
+    expect(response.statusCode,response.body).toBe(status);
+    return response.json();
+  };
+  const vendorId=next(),orderId=next();
+  await db.vendor.create({data:{id:vendorId,name:'Synthetic'}});
+  await db.shopifyOrder.create({data:{id:orderId,sourceShopifyOrderId:orderId,sourceShopifyOrderNumber:orderId,currency:'TRY'}});
+  const original=await createDirectRefundOrigin(db,{id:next(),vendorId,orderId,actorId});
+  await createEligibleTargetCapacity(db,{id:next(),vendorId,orderId,amountMinor:2000});
+  const route='/admin/finance/settlement-approvals';
+  const base='/admin/payout-batches/';
+  try{
+    const before=await snapshot(vendorId);
+    expect((await post(route+'/preview',{vendorId})).monetaryEstimate).toMatchObject({
+      baseNetMinor:2000,netPayableMinor:1120,applications:[{type:'DIRECT_REFUND',id:original.ledgerId,amountMinor:880}]});
+    expect(await snapshot(vendorId)).toEqual(before);
+    const draft=await post(route,{vendorId});
+    expect(draft.netPayableMinor).toEqual(1120);
+    expect((await snapshot(vendorId)).apps).toMatchObject([{status:'PROVISIONAL',amountMinor:880}]);
+    await runAutomaticSettlementApprovalWorker({vendorId});
+    const approved=await snapshot(vendorId);
+    expect(approved.apps).toMatchObject([{status:'FINALIZED',amountMinor:880}]);
+    expect(approved.headers.find(h=>h.id===draft.id)).toMatchObject({status:'APPROVED',netPayableMinor:1120});
+    const negative=await post(base+'prepare',{vendorId,settlementId:original.historicalId},400);
+    expect(negative.message).toBe('SETTLEMENT_PAYMENT_NEGATIVE_AUTHORITY');
+    const first=await post(base+'prepare',{vendorId,settlementId:draft.id});
+    expect(first.batch.compatiblePayment.amountMinor).toEqual(1120);
+    await post(base+first.batch.id+'/cancel',{reason:'Synthetic unsent DRAFT'});
+    const second=await post(base+'prepare',{vendorId,settlementId:draft.id});
+    expect(second.batch.compatiblePayment.amountMinor).toEqual(1120);
+    await bank(vendorId);
+    await post(base+second.batch.id+'/mark-review',{});
+    await post(base+second.batch.id+'/mark-paid',{paidAt:new Date().toISOString(),
+      eftDeclaredAt:new Date(Date.now()-1000).toISOString(),paymentReference:next(),eftAmountMinor:1120});
+    const state=await snapshot(vendorId);
+    expect(state.apps).toEqual(approved.apps);
+    expect(state.payouts.map(p=>p.status).sort()).toEqual(['CANCELLED','PAID']);
+    expect(state.allocations.map(a=>a.status).sort()).toEqual(['COMPLETED','RELEASED']);
+    expect(state.headers.find(h=>h.id===original.historicalId)).toEqual(before.headers[0]);
+    expect(await db.vendorBalanceEvent.count({where:{vendorId}})).toEqual(0);
+    expect(await db.settlementRefundAdjustment.count({where:{vendorId}})).toEqual(0);
+  }finally{await app.close();}
+ });
+ it('01C public manual creator, automatic Approval and exact compatible payment conserve TRY 1000 less TRY 100 Debt',async()=>{
+  const {default:Fastify}=await import('../backend/node_modules/fastify/fastify.js');
+  const {default:jwt}=await import('../backend/node_modules/jsonwebtoken/index.js');
+  const {registerFinanceRoutes}=await import('../backend/src/modules/finance/finance.routes.js');
+  const {runAutomaticSettlementApprovalWorker}=await import('../backend/src/modules/finance/settlement-auto-approval-worker.service.js');
+  const app=Fastify();const secret='synthetic-isolated-01c-test';
+  registerFinanceRoutes(app,{JWT_SECRET:secret} as any);
+  const headers={authorization:'Bearer '+jwt.sign({sub:actorId,credentialVersion:0},secret)};
+  const post=async(url:string,payload:object,status=200)=>{
+    const response=await app.inject({method:'POST',url,headers,payload});
+    expect(response.statusCode,response.body).toBe(status);
+    return response.json();
+  };
+  const vendorId=next(),orderId=next(),id=next();
+  await db.vendor.create({data:{id:vendorId,name:'Synthetic'}});
+  await db.shopifyOrder.create({data:{id:orderId,sourceShopifyOrderId:orderId,sourceShopifyOrderNumber:orderId}});
+  await addAcceptedRefundObligation(db,{id:next(),vendorId,orderId,netMinor:10000,kind:'debt',at:new Date('2026-01-02')});
+  await createEligibleTargetCapacity(db,{id,vendorId,orderId,amountMinor:100000});
+  const route='/admin/finance/settlement-approvals';
+  const base='/admin/payout-batches/';
+  try{
+    const estimate=await post(route+'/preview',{vendorId});
+    expect(estimate.monetaryEstimate).toMatchObject({baseNetMinor:100000,netPayableMinor:90000});
+    expect((await snapshot(vendorId)).apps).toEqual([]);
+    const draft=await post(route,{vendorId,creationOrigin:'AUTONOMOUS_SCHEDULER'});
+    expect(draft.netPayableMinor).toBe(90000);
+    const provisional=await snapshot(vendorId);
+    expect(provisional.headers[0].creationOrigin).toBe('ADMIN_MANUAL');
+    expect(provisional.apps).toMatchObject([{status:'PROVISIONAL',amountMinor:10000}]);
+    await runAutomaticSettlementApprovalWorker({vendorId});
+    const approved=await snapshot(vendorId);
+    expect(approved.headers[0]).toMatchObject({status:'APPROVED',netPayableMinor:90000});
+    expect(approved.apps).toMatchObject([{status:'FINALIZED',amountMinor:10000}]);
+    expect(await settlement.assessSettlementCancellationEligibility(draft.id,vendorId)).toMatchObject({reason:'FINALIZED_REVERSAL_NOT_AUTHORIZED'});
+    await post(base+'prepare',{vendorId},400);
+    await post(base+'prepare',{vendorId:next(),settlementId:draft.id},400);
+    const input={vendorId,settlementId:draft.id};
+    const first=await post(base+'prepare',input);
+    expect(first.batch.compatiblePayment.amountMinor).toBe(90000);
+    await post(base+'prepare',input,400);
+    await bank(vendorId);
+    await post(base+first.batch.id+'/mark-review',{});
+    await post(base+first.batch.id+'/cancel',{reason:'No transfer'},409);
+    await post(base+first.batch.id+'/cancel',{reason:'No transfer',confirmEftNotSent:true});
+    const second=await post(base+'prepare',input);
+    expect(second.batch.id).not.toBe(first.batch.id);
+    await post(base+second.batch.id+'/mark-review',{});
+    const paid={paidAt:new Date().toISOString(),eftDeclaredAt:new Date(Date.now()-1000).toISOString(),paymentReference:next(),eftAmountMinor:90000};
+    await post(base+second.batch.id+'/mark-paid',{...paid,eftAmountMinor:80000},400);
+    await post(base+second.batch.id+'/mark-paid',paid);
+    const state=await snapshot(vendorId);
+    expect(state.apps).toEqual(approved.apps);
+    expect(state.allocations.map(a=>a.status).sort()).toEqual(['COMPLETED','RELEASED']);
+    expect(state.payouts.filter(p=>p.status==='PAID' && p.id===second.batch.id).map(p=>Number(p.netAmount))).toEqual([900]);
+    expect(state.payouts.filter(p=>p.status==='PAID' && p.id!==second.batch.id)).toEqual(approved.payouts);
+    expect(await db.financeEvent.count({where:{vendorId,eventType:'PAYOUT_PAID'}})).toBe(1);
+  }finally{await app.close();}
+ });
+ it('01C public exact preparation keeps TRY 400 and TRY 88 separate and returns explicit zero closure',async()=>{
+   const {default:Fastify}=await import('../backend/node_modules/fastify/fastify.js');
+   const {default:jwt}=await import('../backend/node_modules/jsonwebtoken/index.js');
+   const {registerFinanceRoutes}=await import('../backend/src/modules/finance/finance.routes.js');
+   const app=Fastify();const secret='synthetic-isolated-01c-test';
+   registerFinanceRoutes(app,{JWT_SECRET:secret,R1_PAYOUT_ADMIN_ENABLED:true} as any);
+   const headers={authorization:'Bearer '+jwt.sign({sub:actorId,credentialVersion:0},secret)};
+   const post=async(input:{vendorId:string;settlementId:string})=>{
+     const response=await app.inject({method:'POST',url:'/admin/payout-batches/prepare',headers,payload:{vendorId:input.vendorId,settlementId:input.settlementId}});
+     expect(response.statusCode,response.body).toBe(200);
+     return response.json();
+   };
+   try {
+     const a=await fixture(40000),b=await fixture(8800,0,a.vendorId);
+     const p=await post(a),q=await post(b);
+     expect(p.batch.id).not.toBe(q.batch.id);
+     expect([p.batch.compatiblePayment.amountMinor,q.batch.compatiblePayment.amountMinor]).toEqual([40000,8800]);
+     const prior=await snapshot(a.vendorId);
+     expect(prior.allocations.map(r=>r.settlementApprovalId).sort()).toEqual([a.settlementId,b.settlementId].sort());
+     const vendorId=next(),orderId=next();
+     await db.vendor.create({data:{id:vendorId,name:'Synthetic'}});
+     await db.shopifyOrder.create({data:{id:orderId,sourceShopifyOrderId:orderId,sourceShopifyOrderNumber:orderId}});
+     await addAcceptedRefundObligation(db,{id:next(),vendorId,orderId,netMinor:10000,kind:'adjustment',at:new Date('2026-01-02')});
+     const zero=await fixture(10000,0,vendorId);
+     const before=await snapshot(vendorId);
+     expect(await post(zero)).toEqual({kind:'FINANCIAL_CLOSURE_NO_EFT',settlementId:zero.settlementId});
+     expect(await snapshot(vendorId)).toEqual(before);
+     expect(before.payouts).toEqual([]);
+     expect(before.allocations).toEqual([]);
+     expect(await db.financeEvent.count({where:{vendorId,eventType:'PAYOUT_PAID'}})).toBe(0);
+   }finally{await app.close();}
+ });
+ it('01C scheduled creators and exact released Adjustment Replacement preserve the frozen cutoff and one successor',async()=>{
+   const {buildScheduledSettlementCycleKey}=await import('../backend/src/modules/finance/settlement-schedule.service.js');
+   const {createControlledSettlementReplacementDraft}=await import('../backend/src/modules/finance/settlement-replacement-writer.service.js');
+   const {assessCancelledScheduledSettlementReplacement}=await import('../backend/src/modules/finance/settlement-replacement-assessment.service.js');
+   const run=new Date();run.setUTCHours(0,0,0,0);
+   const cutoff=new Date(run.getTime()+86400000-1);
+   vi.useFakeTimers({toFake:['Date']});
+   try { for(const autonomous of [false,true]){
+     vi.setSystemTime(new Date(cutoff.getTime()-3600000));
+     const vendorId=next(),orderId=next();
+     await db.vendor.create({data:{id:vendorId,name:'Synthetic'}});
+     await db.shopifyOrder.create({data:{id:orderId,sourceShopifyOrderId:orderId,sourceShopifyOrderNumber:orderId}});
+     const source=await addAcceptedRefundObligation(db,{id:next(),vendorId,orderId,netMinor:4000,kind:'adjustment',at:new Date('2026-01-02')});
+     await createEligibleTargetCapacity(db,{id:next(),vendorId,orderId,amountMinor:10000});
+     vi.setSystemTime(new Date(cutoff.getTime()+60000));
+     const input={vendorId,periodEnd:cutoff,asOfDate:cutoff,candidateScope:'date_range' as const,scheduledRunDate:run,scheduledPeriodEnd:cutoff,scheduledCycleKey:buildScheduledSettlementCycleKey(vendorId,run)};
+     const draft=await (autonomous?settlement.createAutonomousScheduledDraftApproval:settlement.createAdminScheduledDraftApproval)(input);
+     expect(draft.netPayableMinor).toBe(6000);
+     expect((await snapshot(vendorId)).headers.find(h=>h.id===draft.id)?.creationOrigin).toBe(autonomous?'AUTONOMOUS_SCHEDULER':'ADMIN_SCHEDULED');
+     expect(await settlement.assessSettlementCancellationEligibility(draft.id,vendorId)).toMatchObject({state:'eligible'});
+     await settlement.cancelSettlementApproval(draft.id,actorId);
+     const originalSettlementApprovalId=draft.id;
+     const request={vendorId,originalSettlementApprovalId,requestId:next(),adminUserId:actorId,reason:'Verified replacement'};
+     expect(await assessCancelledScheduledSettlementReplacement(request)).toMatchObject({outcome:'ELIGIBLE'});
+     const result=await createControlledSettlementReplacementDraft(request);
+     expect((await createControlledSettlementReplacementDraft(request)).replacementSettlementApprovalId).toBe(result.replacementSettlementApprovalId);
+     await expect(createControlledSettlementReplacementDraft({...request,requestId:next()})).rejects.toThrow();
+     const state=await snapshot(vendorId);
+     expect(state.headers.find(h=>h.id===result.replacementSettlementApprovalId)).toMatchObject({netPayableMinor:6000,creationOrigin:'CONTROLLED_REPLACEMENT'});
+     expect(state.apps).toMatchObject([{sourceKey:JSON.stringify(['REFUND_ADJUSTMENT',source.sourceId]),amountMinor:4000},{sourceKey:JSON.stringify(['REFUND_ADJUSTMENT',source.sourceId]),amountMinor:4000}]);
+     expect((state.apps as any[]).map(a=>a.status).sort()).toEqual(['PROVISIONAL','RELEASED']);
+   }} finally { vi.useRealTimers(); }
+ });
  it('A-D restricted provisioning, missing/invalid bank rejection and valid local activation without beneficiary',async()=>{
   const {provisionVendor}=await import('../backend/src/modules/vendors/vendor-provisioning.service.js');const {updateVendorStatus}=await import('../backend/src/modules/vendors/vendor-status.service.js');
   const vendorId=next();const created=await provisionVendor({vendorId,vendorName:'Synthetic',adminName:'Synthetic user',adminEmail:vendorId+'@example.test',restrictionReason:'Onboarding'},context());expect(created.vendorStatus).toBe('inactive');expect(await db.vendorBillingProfile.count({where:{vendorId}})).toBe(0);

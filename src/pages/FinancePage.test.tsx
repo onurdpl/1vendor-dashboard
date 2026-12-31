@@ -1,3 +1,14 @@
+import {paymentSelectionFixture} from '../../tests/support/finance-position-ui-fixtures';
+import * as settlementApi from '../lib/api/finance';
+async function chooseExactSettlement(vendorId:string) {
+  const dialog=screen.getByRole('dialog');
+  fireEvent.click(await within(dialog).findByRole('button',{name:'settlement-'+vendorId}));
+  await waitFor(()=>expect(within(dialog).getByRole('button',{name:'Request preparation'})).toBeEnabled());
+}
+function mockSelection() {
+  vi.spyOn(settlementApi,'getSettlementRegistry').mockImplementation(async vendor=>paymentSelectionFixture(vendor).registry);
+  vi.spyOn(settlementApi,'getSettlementDetail').mockImplementation(async vendor=>paymentSelectionFixture(vendor).detail);
+}
 import {matchesFinanceLegacyReferences} from '../lib/financePresentation';
 import {registryRequest} from '../lib/api/contracts';
 import {positionFixture} from '../../tests/support/finance-position-ui-fixtures';
@@ -532,6 +543,7 @@ function getSidePanel(container: HTMLElement) {
 
 describe('FinancePage control center', () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
   getFinancePositionMock.mockReset().mockImplementation(scope=>Promise.resolve(positionFixture(scope)));
     cleanup();
     runtimeConfig.apiMode = 'mock';
@@ -3312,7 +3324,7 @@ describe('FinancePage control center', () => {
   });
 
   it('shows admin payout preparation controls and prepares a draft batch', async () => {
-    preparePayoutBatchMock.mockResolvedValue({
+    preparePayoutBatchMock.mockResolvedValue({kind:'PAYOUT',batch:{compatiblePayment:{settlementId:'settlement-demo-vendor-a'},
       id: 'batch-demo-vendor-a',
       vendorId: 'demo-vendor-a',
       status: 'draft',
@@ -3328,7 +3340,7 @@ describe('FinancePage control center', () => {
       updatedAt: '2026-05-13T12:00:00Z',
       lineCount: 1,
       warning: null,
-    });
+    }});
     getFinanceDashboardMock.mockResolvedValue(financeDashboard);
 
     renderFinancePage();
@@ -3338,9 +3350,12 @@ describe('FinancePage control center', () => {
     expect(screen.getAllByText('Ledger / Credit net estimate').length).toBeGreaterThan(0);
     expect(screen.getByText('After debt preview')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /request preparation/i })).toBeInTheDocument();
+    mockSelection();
     await userEvent.click(screen.getByRole('button', { name: /request preparation/i }));
+    await chooseExactSettlement('demo-vendor-a');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Request preparation'}));
 
-    await waitFor(() => expect(preparePayoutBatchMock).toHaveBeenCalledWith('demo-vendor-a'));
+    await waitFor(() => expect(preparePayoutBatchMock).toHaveBeenCalledWith('demo-vendor-a','settlement-demo-vendor-a'));
   });
 
   it('shows vendor finance profile as read-only for vendor users', async () => {
@@ -4082,16 +4097,19 @@ describe('FinancePage control center', () => {
   });
 
   it('keeps an in-flight A payout POST bound to A and hides its late feedback under B', async () => {
-    const pendingPost = deferred<{ id: string }>();
+    const pendingPost = deferred<{ kind:string;batch:unknown }>();
     preparePayoutBatchMock.mockReturnValue(pendingPost.promise);
     getFinanceDashboardMock.mockImplementation(({ vendorId }) => Promise.resolve(vendorId === 'demo-vendor-b' ? financeDashboardB : financeDashboard));
     renderFinancePage();
     await waitFor(() => expect(screen.getByRole('button', { name: /request preparation/i })).toBeEnabled());
+    mockSelection();
     await userEvent.click(screen.getByRole('button', { name: /request preparation/i }));
-    expect(preparePayoutBatchMock).toHaveBeenCalledWith('demo-vendor-a');
+    await chooseExactSettlement('demo-vendor-a');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Request preparation'}));
+    expect(preparePayoutBatchMock).toHaveBeenCalledWith('demo-vendor-a','settlement-demo-vendor-a');
     act(() => setCurrentVendorId('demo-vendor-b'));
-    await act(async () => pendingPost.resolve({ id: 'batch-demo-vendor-a' }));
-    expect(screen.queryByText(/batch-demo-vendor-a prepared/i)).not.toBeInTheDocument();
+    await act(async () => pendingPost.resolve({kind:'PAYOUT',batch:{id:'batch-demo-vendor-a',vendorId:'demo-vendor-a',compatiblePayment:{settlementId:'settlement-demo-vendor-a'}}}));
+    expect(screen.queryByText(/Payment batch prepared/i)).not.toBeInTheDocument();
     expect(preparePayoutBatchMock).toHaveBeenCalledTimes(1);
   });
 

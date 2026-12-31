@@ -151,8 +151,8 @@ export function retryEconomicTransfer(transferId: string, input: { note: string;
   return runtimeServices.finance.retryEconomicTransfer(transferId, input);
 }
 
-export function preparePayoutBatch(vendorId: string) {
-  return runtimeServices.finance.preparePayoutBatch(vendorId);
+export function preparePayoutBatch(vendorId: string, settlementId: string) {
+  return runtimeServices.finance.preparePayoutBatch(vendorId, settlementId);
 }
 
 export function attachShippingCost(input: {

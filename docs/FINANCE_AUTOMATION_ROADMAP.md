@@ -258,3 +258,8 @@ IMPLEMENTATION AUTHORIZATION
 - Historical roadmap-planning status only. Production activation was separately authorized and verified as recorded above; this roadmap grants no additional deployment or activation authority.
 
 **Roadmap-readiness verdict: READY FOR DECISION REVIEW.** This verdict approves review of the dependency plan and question packs only. It does not close a FIN finding, select an unresolved business rule, approve external behavior, or authorize implementation or deployment.
+
+
+## 01C local candidate — deployment boundary
+
+The connected creators and existing automatic Approval worker use the original cutoff and source ownership rules. The new direct-refund parent requires migration 142 before use. Verify the supported baseline bootstrap, 141 upgrade and populated 137 upgrade. Raw historical migration replay on an empty database encounters an inherited dependency at 20260513191500_add_operational_signals. Keep the approved baseline workflow and distinguish it from raw sequential replay. Remote CI, both pinned browser campaigns, production review and activation are separate gates.

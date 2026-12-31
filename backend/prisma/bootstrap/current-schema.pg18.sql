@@ -2641,13 +2641,14 @@ CREATE TABLE public."SettlementMonetaryApplication" (
     "debtEventId" text,
     "correctionCreditId" text,
     "correctionDeductionId" text,
+    "directRefundLedgerId" text,
     CONSTRAINT "SettlementMonetaryApplication_check" CHECK ((("amountMinor" > 0) AND ("amountMinor" <= "originalAmountMinor"))),
     CONSTRAINT "SettlementMonetaryApplication_check1" CHECK (((("sourceType" = 'CORRECTION_CREDIT'::text) AND ("signedEffectMinor" = "amountMinor")) OR (("sourceType" <> 'CORRECTION_CREDIT'::text) AND ("signedEffectMinor" = (- "amountMinor"))))),
-    CONSTRAINT "SettlementMonetaryApplication_check2" CHECK ((num_nonnulls("refundAdjustmentId", "debtEventId", "correctionCreditId", "correctionDeductionId") = 1)),
-    CONSTRAINT "SettlementMonetaryApplication_check3" CHECK (((("sourceType" = 'REFUND_ADJUSTMENT'::text) AND ("refundAdjustmentId" IS NOT NULL)) OR (("sourceType" = 'VENDOR_DEBT'::text) AND ("debtEventId" IS NOT NULL)) OR (("sourceType" = 'CORRECTION_CREDIT'::text) AND ("correctionCreditId" IS NOT NULL)) OR (("sourceType" = 'CORRECTION_DEDUCTION'::text) AND ("correctionDeductionId" IS NOT NULL)))),
+    CONSTRAINT "SettlementMonetaryApplication_check2" CHECK ((num_nonnulls("refundAdjustmentId", "debtEventId", "correctionCreditId", "correctionDeductionId", "directRefundLedgerId") = 1)),
+    CONSTRAINT "SettlementMonetaryApplication_check3" CHECK (((("sourceType" = 'REFUND_ADJUSTMENT'::text) AND ("refundAdjustmentId" IS NOT NULL)) OR (("sourceType" = 'VENDOR_DEBT'::text) AND ("debtEventId" IS NOT NULL)) OR (("sourceType" = 'CORRECTION_CREDIT'::text) AND ("correctionCreditId" IS NOT NULL)) OR (("sourceType" = 'CORRECTION_DEDUCTION'::text) AND ("correctionDeductionId" IS NOT NULL)) OR (("sourceType" = 'DIRECT_REFUND'::text) AND ("directRefundLedgerId" IS NOT NULL)))),
     CONSTRAINT "SettlementMonetaryApplication_check4" CHECK ((((status = 'PROVISIONAL'::text) AND ("finalizedAt" IS NULL) AND ("releasedAt" IS NULL)) OR ((status = 'FINALIZED'::text) AND ("finalizedAt" IS NOT NULL) AND ("releasedAt" IS NULL)) OR ((status = 'RELEASED'::text) AND ("finalizedAt" IS NULL) AND ("releasedAt" IS NOT NULL)))),
     CONSTRAINT "SettlementMonetaryApplication_originalAmountMinor_check" CHECK (("originalAmountMinor" > 0)),
-    CONSTRAINT "SettlementMonetaryApplication_sourceType_check" CHECK (("sourceType" = ANY (ARRAY['REFUND_ADJUSTMENT'::text, 'VENDOR_DEBT'::text, 'CORRECTION_CREDIT'::text, 'CORRECTION_DEDUCTION'::text]))),
+    CONSTRAINT "SettlementMonetaryApplication_sourceType_check" CHECK (("sourceType" = ANY (ARRAY['REFUND_ADJUSTMENT'::text, 'VENDOR_DEBT'::text, 'CORRECTION_CREDIT'::text, 'CORRECTION_DEDUCTION'::text, 'DIRECT_REFUND'::text]))),
     CONSTRAINT "SettlementMonetaryApplication_status_check" CHECK ((status = ANY (ARRAY['PROVISIONAL'::text, 'FINALIZED'::text, 'RELEASED'::text])))
 );
 
@@ -5677,6 +5678,13 @@ CREATE INDEX "SettlementCommissionInvoice_vendorId_idx" ON public."SettlementCom
 
 
 --
+-- Name: SettlementMonetaryApplication_directRefundLedgerId_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "SettlementMonetaryApplication_directRefundLedgerId_status_idx" ON public."SettlementMonetaryApplication" USING btree ("directRefundLedgerId", status);
+
+
+--
 -- Name: SettlementMonetaryApplication_settlementApprovalId_sourceKey_ke; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7843,6 +7851,14 @@ ALTER TABLE ONLY public."SettlementMonetaryApplication"
 
 ALTER TABLE ONLY public."SettlementMonetaryApplication"
     ADD CONSTRAINT "SettlementMonetaryApplication_debtEventId_fkey" FOREIGN KEY ("debtEventId") REFERENCES public."VendorBalanceEvent"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: SettlementMonetaryApplication SettlementMonetaryApplication_directRefundLedgerId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SettlementMonetaryApplication"
+    ADD CONSTRAINT "SettlementMonetaryApplication_directRefundLedgerId_fkey" FOREIGN KEY ("directRefundLedgerId") REFERENCES public."FinanceLedgerEntry"(id) ON DELETE RESTRICT;
 
 
 --

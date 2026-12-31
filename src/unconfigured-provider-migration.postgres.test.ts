@@ -18,6 +18,7 @@ const financeMigrations = [
   '20261209181000_target_correction_carry_forward_route',
   '20261209182000_target_correction_direction_guard',
   '20261209200000_settlement_payment_allocations',
+  '20261210120000_direct_refund_monetary_application',
 ];
 const root = process.cwd();
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');

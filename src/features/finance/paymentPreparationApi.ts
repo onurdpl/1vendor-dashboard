@@ -49,8 +49,8 @@ export function getPaymentPreparationReadiness(input: { vendorId?: string | null
   return getFinanceDashboard({ vendorId, signal: input.signal });
 }
 
-export function preparePayoutBatch(vendorId: string, requestId?: string) {
-  return apiClient.post<PayoutBatch>('/admin/payout-batches/prepare', { vendorId, ...(requestId ? { requestId } : {}) });
+export function preparePayoutBatch(vendorId: string, settlementId: string, requestId?: string) {
+  return apiClient.post<import('../../lib/api/contracts').SettlementPaymentPreparation>('/admin/payout-batches/prepare', { vendorId, settlementId, ...(requestId ? { requestId } : {}) });
 }
 
 export function markPayoutBatchReview(batchId: string) {
@@ -59,7 +59,7 @@ export function markPayoutBatchReview(batchId: string) {
 
 export function markPayoutBatchPaid(
   batchId: string,
-  input: { eftDeclaredAt?: string | null; eftAmountMinor?: number; paymentReference?: string | null; internalNote?: string | null } = {},
+  input: { eftDeclaredAt?: string | null; eftAmountMinor?: number; reconciliation?: {confirmExecutedToFrozenDestination:true;amountMinor:number;currency:string;reason:string}; paymentReference?: string | null; internalNote?: string | null } = {},
 ) {
   const paymentReference = input.paymentReference?.trim();
   const internalNote = input.internalNote?.trim();
@@ -67,6 +67,7 @@ export function markPayoutBatchPaid(
     paidAt: new Date().toISOString(),
     ...(input.eftDeclaredAt ? { eftDeclaredAt: input.eftDeclaredAt } : {}),
     ...(input.eftAmountMinor !== undefined ? { eftAmountMinor: input.eftAmountMinor } : {}),
+    ...(input.reconciliation ? { reconciliation:input.reconciliation } : {}),
     ...(paymentReference ? { paymentReference } : {}),
     ...(internalNote ? { internalNote } : {}),
   });
@@ -84,8 +85,8 @@ export function completeR1CashlessPayout(batchId: string, reason: string) {
   });
 }
 
-export function cancelPayoutBatch(batchId: string) {
-  return apiClient.post<PayoutBatch>(`/admin/payout-batches/${encodeURIComponent(batchId)}/cancel`, {});
+export function cancelPayoutBatch(batchId: string, evidence?: {reason:string; confirmEftNotSent?:boolean}) {
+  return apiClient.post<PayoutBatch>(`/admin/payout-batches/${encodeURIComponent(batchId)}/cancel`, evidence ?? {});
 }
 
 export function isPaymentBatchStatus(value: string): value is PayoutBatchStatus {

@@ -133,9 +133,9 @@ NODE
       remaining_campaign_databases="$(psql -XAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d postgres \
         -c "SELECT count(*) FROM pg_database WHERE datname ~ '^vendor_dashboard_browser_smoke_[0-9]+_[0-9]+$'")"
       [[ "$remaining_campaign_databases" == 0 ]] || { echo 'Campaign database cleanup not verified.'; exit 1; }
-      printf '{"campaign":%d,"backendBrowserPasses":6,"databasePostChecks":6,"smokeDatabaseCleanup":"verified-absent"}\n' \
+      printf '{"campaign":%d,"backendBrowserPasses":7,"databasePostChecks":7,"smokeDatabaseCleanup":"verified-absent"}\n' \
         "$campaign" > "$artifact_directory/browser-backend-${campaign}-verified.json"
-      echo "Complete browser campaign ${campaign} verified: 66 frontend cases (63 retained + two WP5 + one WP6), six backend-backed smokes and database cleanup."
+      echo "Complete browser campaign ${campaign} verified: 66 frontend cases (63 retained + two WP5 + one WP6), seven backend-backed smokes and database cleanup."
     done
     remaining_smoke_databases="$(psql -XAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d postgres \
       -c "SELECT count(*) FROM pg_database WHERE datname ~ '^vendor_dashboard_browser_smoke_[0-9]+_[0-9]+$'")"
