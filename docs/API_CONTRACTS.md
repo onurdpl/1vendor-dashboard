@@ -1732,3 +1732,13 @@ GET /finance/obligations and GET /finance/obligations/DIRECT_REFUND/{ledgerId} u
 Settlement registry and exact detail expose preparation.kind (PAYOUT, FINANCIAL_CLOSURE_NO_EFT or UNAVAILABLE) and reason. Both Admin callers require exact Vendor and Settlement identity. POST /admin/payout-batches/prepare returns a Payout envelope or zero-closure identity. Recheck all rules at execution. Existing in-flight R1 and historical actions retain persisted dispatch. Legacy Vendor-only preparation is rejected. Historical confirmed transaction rollback handling retains its existing bound. Target preparation does not acquire a new retry policy.
 
 The exact payment guard checks qualifying prior omissions at preparation, REVIEW and completion. A currently outstanding refund alone proves no prior omission. Later evidence follows the established carry-forward path. A contradictory zero target header is rejected by the contract resolver. Historical field-specific monetary consistency errors remain supported.
+
+### 01C historical Adjustment inspection and schedule previews
+
+Existing source position and history fields legacySettlementProvisionalMinor, legacySettlementFinalizedMinor and legacyReleasedMinor report signed historical application ownership. The active components are subsets of legacyAppliedMinor. Available capacity is never increased by a second copy of those amounts. A verified fully owned historical source can report zero available with an unavailable establishment date. The exact approved historical exception exposes its creation instant as establishment evidence through the existing contract. No webhook payload or digest is returned for this purpose.
+
+A schedule preview encountering SETTLEMENT_MONETARY_HISTORICAL_AUTHORITY_UNRESOLVED isolates the affected Vendor with a null preview, blocked reason and canCreateDraft false. The numeric summary retains its existing zero contribution for an unavailable preview. Admin displays an unevaluated amount for that row. Other eligible Vendors continue. Unexpected errors still propagate. Existing authentication, pagination and payment action contracts are unchanged.
+
+### Test Order #1001 historical visibility
+
+No new endpoint is introduced. Existing scoped source history retains the exact cancelled Adjustments and original amount with zero outstanding and available authority when the one-time retirement evidence is verified. Active Finance position excludes those two retired sources. The operation has no Vendor execution surface. Unrelated records and normal approval, banking and payment rules retain their existing contracts.

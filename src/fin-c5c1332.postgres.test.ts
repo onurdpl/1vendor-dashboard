@@ -1003,7 +1003,14 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
  const own=await import('../backend/src/modules/finance/settlement-execution-ownership.js');
  await own.withExecutionOwner('server-owner-negative',async()=>{
  const owner=own.requireExecutionOwner('server-owner-negative');await own.assertPresentServerOwner(db);
- await db.$queryRaw`SELECT pg_terminate_backend(${owner.pid}) AS terminated`;
+ const [termination]=await db.$queryRaw<Array<{terminated:boolean}>>`SELECT pg_terminate_backend(${owner.pid}) AS terminated`;
+ expect(termination.terminated).toBe(true);
+ // Termination signals are asynchronous. Verify the actual server session has
+ // exited before forcing the optimistic memory flag in the negative control.
+ await vi.waitFor(async()=>{
+   const sessions=await db.$queryRaw`SELECT pid FROM pg_stat_activity WHERE pid=${owner.pid} AND datname=current_database()`;
+   expect(sessions).toEqual([]);
+ },{timeout:2000,interval:10});
  // Fault-injection diagnostic: deliberately make the memory flag optimistic. The actual server session is gone.
  owner.valid=true;const e=await own.assertPresentServerOwner(db).then(()=>null,(error:any)=>error);expect(e.message).toMatch(/MANAGED_EXECUTION_(OWNER_UNAVAILABLE|SERVER_OWNER_LOST)/);owner.valid=true;
  await expect(own.assertPresentServerOwner(db)).rejects.toThrow('MANAGED_EXECUTION_SERVER_OWNER_LOST');

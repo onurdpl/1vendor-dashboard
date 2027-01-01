@@ -300,6 +300,18 @@ describe('settlement schedule service', () => {
     expect(createDraftApprovalMock.mock.calls.map((call) => call[0].vendorId)).toEqual(['b', 'c']);
   });
 
+  it('isolates an unresolved historical source without skipping eligible Vendors', async () => {
+    const reason = 'SETTLEMENT_MONETARY_HISTORICAL_AUTHORITY_UNRESOLVED';
+    prismaMock.vendorFinancialProfile.findMany.mockResolvedValue([
+      profileRow({ vendorId: 'a' }), profileRow({ vendorId: 'b' }),
+    ]);
+    previewApprovalMock.mockRejectedValueOnce(new Error(reason)).mockResolvedValueOnce(preview({vendorId:'b'}));
+    const result = await getSettlementScheduleDryRun({ runDate: '2026-01-21' });
+    expect(result.vendors[0]).toMatchObject({state:'BLOCKED',preview:null,blockedReason:reason,canCreateDraft:false});
+    expect(result.vendors[1]).toMatchObject({state:'READY',canCreateDraft:true});
+    expect(result.summary.autoDraftEligibleVendors).toBe(1);
+  });
+
   it('does not swallow unrelated preview errors', async () => {
     previewApprovalMock.mockRejectedValueOnce(new Error('database unavailable'));
     await expect(getSettlementScheduleDryRun({ runDate: '2026-01-21' })).rejects.toThrow('database unavailable');

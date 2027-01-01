@@ -1,3 +1,4 @@
+import { retiredOrder1001Adjustment } from './order-1001-retirement.js';
 import {Prisma} from '@prisma/client';
 import {prisma} from '../../db/prisma.js';
 import {resolveSettlementFinancialContract} from './settlement-financial-contract.service.js';
@@ -86,7 +87,7 @@ async function applicationIdentityError(tx:Tx,settlementId:string,vendorId:strin
 }
 
 async function sources(tx:Tx,vendorId:string):Promise<FinanceSourcePosition[]> {
-  const diagnostic=await reconcilePayoutOffsetAuthorityInTransaction(tx,{vendorId,currency:'TRY'});
+  const diagnostic=await reconcilePayoutOffsetAuthorityInTransaction(tx,{vendorId,currency:'TRY',settlementAuthority:true});
   const applications=await tx.$queryRaw<Array<{sourceKey:string;status:string;amount:bigint}>>(Prisma.sql`
     SELECT "sourceKey","status",sum("amountMinor")::bigint AS amount FROM "SettlementMonetaryApplication"
     WHERE "vendorId"=${vendorId} AND "currency"='TRY' AND "sourceType"<>'CORRECTION_CREDIT' GROUP BY "sourceKey","status"`);
@@ -103,10 +104,13 @@ async function sources(tx:Tx,vendorId:string):Promise<FinanceSourcePosition[]> {
     const key=monetarySourceIdentity(s.sourceType,s.sourceId).key;
     const p=used(key,'PROVISIONAL'),f=used(key,'FINALIZED'),r=used(key,'RELEASED');
     const matched=authority.find(a=>a.key===key);
-    const remaining=matched?integer(matched.available)-p-f:null;
-    const verified=!authorityError&&s.status==='VERIFIED'&&remaining!==null&&remaining>=0n;
+    const fullyOwned=s.historicalOwnership && s.status==='VERIFIED' && s.unreservedAmountMinor===0;
+    const remaining=matched?integer(matched.available)-p-f:fullyOwned?-p-f:null;
+    const verified=(!authorityError||fullyOwned)&&s.status==='VERIFIED'&&remaining!==null&&remaining>=0n;
     result.push({reference:{type:s.sourceType,id:s.sourceId},vendorId,currency:s.currency,establishedAt:s.verifiedAt,
-      legacySettlementProvisionalMinor:'0',legacySettlementFinalizedMinor:'0',legacyReleasedMinor:'0',approvedCoverageMinor:'0',
+      legacySettlementProvisionalMinor:String(s.historicalOwnership?.provisional??0),
+      legacySettlementFinalizedMinor:String(s.historicalOwnership?.finalized??0),
+      legacyReleasedMinor:String(s.historicalOwnership?.released??0),approvedCoverageMinor:'0',
       originalMinor:integer(s.originalAmountMinor).toString(),legacyAppliedMinor:s.appliedAmountMinor===null?null:integer(s.appliedAmountMinor).toString(),
       legacyReservedMinor:integer(s.activeReservationMinor).toString(),targetProvisionalMinor:p.toString(),targetFinalizedMinor:f.toString(),targetReleasedMinor:r.toString(),
       availableMinor:verified?remaining!.toString():null,verification:verified?'VERIFIED':'UNKNOWN',reason:verified?null:authorityError??'SOURCE_AUTHORITY_UNRESOLVED'});
@@ -410,7 +414,7 @@ export async function readFinancialSourceHistoryInTransaction(tx:Tx,scope:Financ
  const where=(type:typeof financialSourceTypes[number])=>({vendorId,...(reference?{id:reference.id}:{})});
  const includeType=(type:typeof financialSourceTypes[number])=>!reference||reference.type===type;
  const [adjustments,debts,credits,deductions]=await Promise.all([
-  includeType('REFUND_ADJUSTMENT')?tx.settlementRefundAdjustment.findMany({where:where('REFUND_ADJUSTMENT'),include:{refundFinanceLedgerEntry:{include:{refundEvidenceSnapshot:true}},applications:{include:{settlementApproval:true,settlementApprovalLine:true}},events:true}}):[],
+  includeType('REFUND_ADJUSTMENT')?tx.settlementRefundAdjustment.findMany({where:where('REFUND_ADJUSTMENT'),include:{originalOrder:true,refundFinanceLedgerEntry:{include:{refundEvidenceSnapshot:true}},applications:{include:{settlementApproval:true,settlementApprovalLine:true}},events:true}}):[],
   includeType('VENDOR_DEBT')?tx.vendorBalanceEvent.findMany({where:{...where('VENDOR_DEBT'),type:'VENDOR_DEBT_CREATED'},include:{financialCorrectionAuthority:{include:{acceptedEvidenceSnapshot:true}},financeLedgerEntry:{include:{refundEvidenceSnapshot:true}}}}):[],
   includeType('CORRECTION_CREDIT')?tx.financialCorrectionCredit.findMany({where:where('CORRECTION_CREDIT'),include:{authority:{include:{acceptedEvidenceSnapshot:true}},settlementLines:{include:{settlementApproval:true,payoutLines:{include:{payoutBatch:true}}}}}}):[],
   includeType('CORRECTION_DEDUCTION')?tx.financialCorrectionDeduction.findMany({where:where('CORRECTION_DEDUCTION'),include:{authority:{include:{acceptedEvidenceSnapshot:true}},settlementLines:{include:{settlementApproval:true,payoutLines:{include:{payoutBatch:true}}}},approvedCoverage:{include:{settlementApproval:true,payoutLines:{include:{payoutBatch:true}}}}}}):[],
@@ -419,7 +423,7 @@ export async function readFinancialSourceHistoryInTransaction(tx:Tx,scope:Financ
  const parsed=reference?null:parseRegistryQuery('sources',registryOptions.query??{}),cursor=parsed?registryCursor('sources',scope,registryOptions,parsed):null;
  const searchRefs=new Map<string,string[]>();
  const positions=await sources(tx,vendorId);
- const diagnostic=await reconcilePayoutOffsetAuthorityInTransaction(tx,{vendorId,currency:'TRY',includeKnownAttribution:true});
+ const diagnostic=await reconcilePayoutOffsetAuthorityInTransaction(tx,{vendorId,currency:'TRY',includeKnownAttribution:true,settlementAuthority:true});
  const owner=(v:string,c:string,currency:string)=>{if(v!==vendorId||c!==currency)throw Error('FINANCIAL_SOURCE_RELATED_OWNER_CONFLICT');};
  const settlementRef=async(id:string,currency:string)=>{
   const h=await tx.settlementApproval.findUnique({where:{id},include:{replacementSettlementApproval:{select:{id:true,vendorId:true,currency:true}}}});
@@ -478,6 +482,19 @@ export async function readFinancialSourceHistoryInTransaction(tx:Tx,scope:Financ
   }
  }
  for(const a of adjustments){const row=await build('REFUND_ADJUSTMENT',a.id,a.currencyCode,a.originalAmountMinor,a.status,a.refundFinanceLedgerEntry.refundEvidenceSnapshot,null);
+  if(a.status==='CANCELLED' && await retiredOrder1001Adjustment(tx,a.id)){
+   row.amounts.availableMinor='0';
+   row.amounts.legacyAppliedMinor='0';
+   row.amounts.legacyReservedMinor='0';
+   row.amounts.verification='VERIFIED';
+   row.amounts.reason=null;
+   row.outstandingMinor='0';
+  }
+  const historical=diagnostic.sources.find(s=>s.sourceType==='REFUND_ADJUSTMENT'&&s.sourceId===a.id)?.historicalEvidence;
+  if(historical && row.amounts.verification==='VERIFIED'){
+   row.origin={verification:'VERIFIED',localOrderId:a.originalOrderId,orderNumber:a.originalOrder.sourceShopifyOrderNumber,
+    refundRecordId:historical.refundRecordId,sourceShopifyRefundId:historical.sourceShopifyRefundId,correctionAuthorityId:null};
+  }
   if(row.origin.localOrderId&&row.origin.localOrderId!==a.originalOrderId)throw Error('FINANCIAL_SOURCE_RELATED_OWNER_CONFLICT');if(!reference)continue;
   if(a.originalSettlementApprovalId)await entry(row,'ORIGIN_SETTLEMENT_REFERENCE',a.id,null,null,null,a.originalSettlementApprovalId,null,true);
   if(a.originalSettlementApprovalLineId){const originPayments=await tx.payoutBatchLine.findMany({where:{settlementApprovalLineId:a.originalSettlementApprovalLineId},include:{payoutBatch:true}});for(const p of originPayments)await entry(row,'ORIGIN_PAYOUT_REFERENCE',p.id,p.payoutBatch.status,null,p.payoutBatch.paidAt,a.originalSettlementApprovalId,p.payoutBatchId,true);}

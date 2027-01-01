@@ -4,6 +4,8 @@
     "01B3.5 compatible Settlement payment and banking (isolated PostgreSQL) 01C public historical direct refund joins the target before Approval and is paid only once",
     "01B3.5 compatible Settlement payment and banking (isolated PostgreSQL) 01C public manual creator, automatic Approval and exact compatible payment conserve TRY 1000 less TRY 100 Debt",
     "01B3.5 compatible Settlement payment and banking (isolated PostgreSQL) 01C scheduled creators and exact released Adjustment Replacement preserve the frozen cutoff and one successor",
+    "01B3.5 compatible Settlement payment and banking (isolated PostgreSQL) 01C test Order 1001 retires both pairs atomically, preserves 43 memberships and prevents replay",
+    "01B3.5 compatible Settlement payment and banking (isolated PostgreSQL) 01C verified historical Adjustment protects the original reservation, cutoff, competing sources and exact payment",
     "01B3.5 compatible Settlement payment and banking (isolated PostgreSQL) A-D restricted provisioning, missing/invalid bank rejection and valid local activation without beneficiary",
     "01B3.5 compatible Settlement payment and banking (isolated PostgreSQL) E-G,T actual authenticated HTTP preserves Admin writes, linked Vendor read-only scope and redacted validation failures",
     "01B3.5 compatible Settlement payment and banking (isolated PostgreSQL) H actual audit INSERT failure rolls back the banking declaration and version",
@@ -35,6 +37,7 @@
   "finance-read-model": [
     "WP1 financial position actual PostgreSQL 01C approved target payment replacement preserves exact Admin and Vendor history and finalized source ownership",
     "WP1 financial position actual PostgreSQL 01C direct refund source registry keeps exact ownership, release history and residual across roles",
+    "WP1 financial position actual PostgreSQL 01C zero residual historical ownership distinguishes DRAFT and approved slices and rechecks release",
     "WP1 financial position actual PostgreSQL WP3B Stage1 DRAFT copies original proof; Approval cannot replace frozen quantity using mutable allocation or price data",
     "WP1 financial position actual PostgreSQL WP3B Stage1 actual economic transfer preserves validated predecessor quantity under target identity only",
     "WP1 financial position actual PostgreSQL WP3B Stage1 actual new SALE stores exact multi-item quantity, frozen values, replay and atomic rollback",

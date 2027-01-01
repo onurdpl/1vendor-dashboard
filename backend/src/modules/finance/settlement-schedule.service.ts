@@ -431,9 +431,9 @@ export async function getSettlementScheduleDryRun(
           asOfDate: periodEnd,
         });
       } catch (error) {
-        // Only this exact, fail-closed correction scope guard is a vendor-level blocker.
-        // Unknown preview failures still abort the run.
-        if (!(error instanceof Error) || error.message !== VENDOR_DEDUCTION_SCOPE_REASON) {
+        // Only known Vendor-specific restrictions may isolate a preview.
+        if (!(error instanceof Error) || (error.message !== VENDOR_DEDUCTION_SCOPE_REASON &&
+            error.message !== 'SETTLEMENT_MONETARY_HISTORICAL_AUTHORITY_UNRESOLVED')) {
           throw error;
         }
         previewBlockedReason = error.message;

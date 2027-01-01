@@ -42,13 +42,16 @@ async function lockMonetarySources(tx:Tx,vendorId:string){
  await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "FinancialCorrectionDeduction" WHERE "vendorId"=${vendorId} ORDER BY "id" FOR UPDATE`);
 }
 export async function readSettlementMonetarySourceAuthorityInTransaction(tx:Tx,vendorId:string,currentDraftId?:string):Promise<Source[]>{
- const d=await reconcilePayoutOffsetAuthorityInTransaction(tx,{vendorId,currency:'TRY'});
+ const d=await reconcilePayoutOffsetAuthorityInTransaction(tx,{vendorId,currency:'TRY',settlementAuthority:true});
  if(d.status!=='VERIFIED')fail('HISTORICAL_AUTHORITY_UNRESOLVED');
  const sources:Source[]=[];
  for(const row of d.sources){
-  if(row.status!=='VERIFIED'||row.unreservedAmountMinor===null||!row.verifiedAt)fail('SOURCE_UNVERIFIED');
+  if(row.status!=='VERIFIED'||row.unreservedAmountMinor===null)fail('SOURCE_UNVERIFIED');
+  // A fully owned legacy amount has no available slice or ordering instant.
+  if(!row.verifiedAt && row.historicalOwnership && row.unreservedAmountMinor===0)continue;
+  if(!row.verifiedAt)fail('SOURCE_UNVERIFIED');
   const at=new Date(row.verifiedAt!);if(!Number.isFinite(at.getTime()))fail('SOURCE_DATE_UNVERIFIED');
-  if(row.refundFinanceLedgerEntryId){
+  if(row.refundFinanceLedgerEntryId && !row.historicalEvidence){
     const ledger=await tx.financeLedgerEntry.findUnique({where:{id:row.refundFinanceLedgerEntryId},include:{refundEvidenceSnapshot:{include:{historicalSaleFinanceLedgerEntry:true}}}});
     const evidence=ledger?.refundEvidenceSnapshot;
     if(!ledger||!evidence||evidence.monetaryClassification!=='MONETARY_REFUND'||!evidence.evidenceHash||evidence.refundTotalAmount.lessThan(ledger.amount))fail('REFUND_EVIDENCE_INVALID');
@@ -152,6 +155,11 @@ export async function validateSettlementMonetaryApplications(tx:Tx,header:{id:st
   }
   const source=available.find(s=>s.key===app.sourceKey);
   if(!source||source.original!==app.originalAmountMinor||source.at.getTime()!==app.establishedAt.getTime()||source.available<app.amountMinor)fail('SOURCE_CHANGED');
+  if(source!.snapshot.historicalEvidence){
+    const recorded=(app.sourceSnapshotJson as Prisma.JsonObject).historicalEvidence as Prisma.JsonObject|undefined;
+    const proof=source!.snapshot.historicalEvidence as Prisma.JsonObject;
+    if(!recorded||Object.entries(proof).some(([field,value])=>recorded[field]!==value))fail('SOURCE_CHANGED');
+  }
   negative+=app.amountMinor;
  }
  if(negative!==c.negativeAppliedMinor||c.baseNetMinor-negative!==header.netPayableMinor)fail('TOTALS_CHANGED');

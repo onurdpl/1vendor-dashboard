@@ -692,7 +692,8 @@ function ScheduledVendorWorkspace({ vendorId, vendorName, isCurrent, onCreated }
                             <small>{schedule.secondary}</small>
                           </span>
                           <span>
-                            <strong>{formatMinor(vendor.netPayableMinor)}</strong>
+                            <strong>{vendor.state === 'BLOCKED' && vendor.preview === null
+                              ? 'Not evaluated' : formatMinor(vendor.netPayableMinor)}</strong>
                             <small>{vendor.eligibleLineCount} eligible row{vendor.eligibleLineCount === 1 ? '' : 's'}</small>
                           </span>
                           <StatusBadge tone={getStateTone(vendor.state)}>{STATE_LABELS[vendor.state]}</StatusBadge>

@@ -301,6 +301,47 @@ const url=process.env.TEST_DATABASE_URL;
    expect((await sourceDetail(v,'VENDOR_DEBT',source.sourceId)).amounts).toMatchObject({targetFinalizedMinor:'10000',availableMinor:'0'});
    expect(await independently(v,'01C exact reader after')).toEqual(before);
  });
+ it('01C zero residual historical ownership distinguishes DRAFT and approved slices and rechecks release',async()=>{
+   const v=await vendor();
+   const order=next();
+   await db.shopifyOrder.create({data:{id:order,sourceShopifyOrderId:order,sourceShopifyOrderNumber:order,currency:'TRY'}});
+   const {createSettlementRefundAdjustmentForRefundLedger}=await import('../backend/src/modules/finance/settlement-refund-adjustment.service.js');
+   const ids:string[]=[];
+   for(const amount of [221318,262318,409918,370268,370268,10800]){
+     const id=next();
+     await db.vendorAllocation.create({data:{id,sourceShopifyOrderId:order,sourceShopifyOrderNumber:order,originalVendorId:v,assignedVendorId:v}});
+     const value=(amount/100).toFixed(2);
+     await db.financeLedgerEntry.create({data:{id:id+'-sale',vendorAllocationId:id,vendorId:v,entryType:'sale',amount:value,payoutStatus:'APPROVED',commissionPercentSnapshot:0,commissionVatPercentSnapshot:0}});
+     await db.settlementApproval.create({data:{id:id+'-origin',vendorId:v,status:'APPROVED',approvedAt:new Date('2025-01-01'),grossSalesMinor:amount,refundTotalMinor:0,commissionMinor:0,commissionVatMinor:0,netPayableMinor:amount,sourceSnapshotJson:{synthetic:true},lines:{create:{id:id+'-line',financeLedgerEntryId:id+'-sale',lineType:'SALE',amountMinor:amount,commissionMinor:0,commissionVatMinor:0,payableImpactMinor:amount,sourceSnapshotJson:{}}}}});
+     await db.refundRecord.create({data:{id:id+'-refund',vendorAllocationId:id,sourceShopifyOrderId:order,sourceShopifyOrderNumber:order,sourceShopifyRefundId:id+'-external',amount:value,status:'processed'}});
+     await db.financeLedgerEntry.create({data:{id:id+'-ledger',vendorAllocationId:id,vendorId:v,entryType:'refund',amount:value,payoutStatus:'HOLD',settlementStatus:'PARTIALLY_REFUNDED'}});
+     const source=await createSettlementRefundAdjustmentForRefundLedger(db,{refundRecordId:id+'-refund',refundFinanceLedgerEntryId:id+'-ledger',createdBy:actorId});
+     expect(source?.originalAmountMinor).toBe(amount);
+     ids.push(source!.id);
+     for(const slice of amount===409918?[328000,81918]:[amount]){
+       await capacity(v,slice);
+       const draft=await settlement.createDraftApproval({vendorId:v});
+       expect(draft.netPayableMinor).toBe(0);
+       if(amount===262318||slice===328000)await settlement.approveSettlementApproval(draft.id,actorId);
+     }
+   }
+   await capacity(v,100000);
+   const preview=(await settlement.previewMonetaryDraft(v)).monetaryEstimate;
+   expect(preview).toMatchObject({baseNetMinor:100000,netPayableMinor:100000,applications:[]});
+   for(const audience of ['ADMIN','VENDOR'] as const){
+     for(const [index,id] of ids.entries()){
+       const detail=await reader.getFinancialSourceHistory({audience,vendorId:v},{type:'REFUND_ADJUSTMENT',id});
+       const draft=[221318,0,81918,370268,370268,10800][index];
+       const finalized=[0,262318,328000,0,0,0][index];
+       expect(detail?.amounts).toMatchObject({legacySettlementProvisionalMinor:String(draft),legacySettlementFinalizedMinor:String(finalized),legacyAppliedMinor:String(draft+finalized),availableMinor:'0',establishedAt:null});
+     }
+   }
+   const app=await db.settlementRefundAdjustmentApplication.findFirstOrThrow({where:{settlementRefundAdjustmentId:ids[0]}});
+   await settlement.cancelSettlementApproval(app.settlementApprovalId,actorId);
+   expect((await db.settlementRefundAdjustment.findUniqueOrThrow({where:{id:ids[0]}})).remainingAmountMinor).toBe(221318);
+   await expect(settlement.previewMonetaryDraft(v)).rejects.toThrow('SETTLEMENT_MONETARY_HISTORICAL_AUTHORITY_UNRESOLVED');
+   expect(await db.settlementMonetaryApplication.count({where:{vendorId:v}})).toBe(0);
+ });
  it('WP4 source880 is one obligation with provisional/released and exact finalized500+380 history, not duplicate debts',async()=>{
   const v=await vendor(),order=next();await db.shopifyOrder.create({data:{id:order,sourceShopifyOrderId:order,sourceShopifyOrderNumber:'#origin'}});const source=await addAcceptedRefundObligation(db,{id:next(),vendorId:v,orderId:order,netMinor:88000,kind:'adjustment',at:new Date('2026-01-02')});const first=await draft(v,50000);let r=await sourceDetail(v,'REFUND_ADJUSTMENT',source.sourceId);expect(r.amounts).toMatchObject({originalMinor:'88000',targetProvisionalMinor:'50000',availableMinor:'38000'});expect(r.outstandingMinor).toBe('88000');expect(r.origin).toMatchObject({verification:'VERIFIED',localOrderId:order});expect(r.history.filter(h=>h.recordType==='TARGET_APPLICATION')).toMatchObject([{status:'PROVISIONAL',amountMinor:'50000'}]);
   await settlement.cancelSettlementApproval(first.id,actorId);r=await sourceDetail(v,'REFUND_ADJUSTMENT',source.sourceId);expect(r.amounts).toMatchObject({targetProvisionalMinor:'0',targetReleasedMinor:'50000',availableMinor:'88000'});const second=await settlement.createSettlementMonetaryDraft({vendorId:v});await settlement.approveSettlementApproval(second.id,actorId);const third=await draft(v,60000);await settlement.approveSettlementApproval(third.id,actorId);r=await sourceDetail(v,'REFUND_ADJUSTMENT',source.sourceId);expect(r.amounts).toMatchObject({originalMinor:'88000',targetFinalizedMinor:'88000',availableMinor:'0'});expect(r.outstandingMinor).toBe('0');expect(r.history.filter(h=>h.recordType==='TARGET_APPLICATION'&&h.status==='FINALIZED').map(h=>h.amountMinor).sort()).toEqual(['38000','50000']);expect(r.history.filter(h=>h.recordType==='TARGET_APPLICATION'&&h.status==='RELEASED')).toHaveLength(1);const registry=await reader.getFinancialSourceHistory({audience:'VENDOR',vendorId:v})as import('../backend/src/modules/finance/finance.types.js').FinancialSourceRegistry;expect(registry.sources.filter(s=>s.reference.type==='REFUND_ADJUSTMENT')).toHaveLength(1);await independently(v,'WP4 source880 committed');
