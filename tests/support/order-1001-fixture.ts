@@ -18,7 +18,7 @@ export async function seedOrder1001(db: PrismaClient, actorId: string,
     await db.vendorAllocationLineItem.create({ data: { vendorAllocationId: p.allocation,
       shopifyLineItemId: item.id, quantity: 1, lineAmount: p.gross / 100 } });
     await db.refundRecord.create({ data: { id: p.refundRecord, vendorAllocationId: p.allocation, sourceShopifyOrderId: '1001',
-      sourceShopifyOrderNumber: '#1001', sourceShopifyRefundId: p.externalRefund, amount: p.gross / 100, status: 'processed' } });
+      sourceShopifyOrderNumber: '#1001', sourceShopifyRefundId: p.externalRefund, amount: p.gross / 100, status: p.vendor === 'sporjinal' ? 'pending' : 'processed' } });
     await db.financeLedgerEntry.createMany({ data: [
       { id: p.sale, vendorId: p.vendor, vendorAllocationId: p.allocation, entryType: 'sale', amount: p.gross / 100,
         settlementStatus: p.saleStatus, commissionPercentSnapshot: p.vendor === 'yalispor' ? 10 : 15,
@@ -40,7 +40,7 @@ export async function seedOrder1001(db: PrismaClient, actorId: string,
       const order = lineId === proof.line ? proof.order : lineId === otherLine || ledger === otherRefund ? otherOrder : 'synthetic-' + lineId;
       const allocation = order === proof.order ? proof.allocation : order === otherOrder ? otherAllocation : 'allocation-' + lineId;
       await db.shopifyOrder.upsert({ where: { id: order }, update: {}, create: {
-        id: order, sourceShopifyOrderId: order === proof.order ? proof.externalOrder : order, sourceShopifyOrderNumber: order, currency: 'TRY' } });
+        id: order, sourceShopifyOrderId: order === proof.order ? proof.externalOrder : order, sourceShopifyOrderNumber: order, currency: order === proof.order ? null : 'TRY' } });
       await db.vendorAllocation.upsert({ where: { id: allocation }, update: {}, create: {
         id: allocation, sourceShopifyOrderId: order, sourceShopifyOrderNumber: order,
         originalVendorId: vendorId, assignedVendorId: vendorId } });

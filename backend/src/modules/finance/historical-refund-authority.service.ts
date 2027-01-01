@@ -4,6 +4,25 @@ import { calculateRefundOffsetAmounts } from './refund-offset.service.js';
 
 import { historicalRefundProof as proof } from './historical-refund-evidence.js';
 
+// Only the pinned pre-snapshot Order can use its original processed event.
+async function verifyOriginalOrderCurrency(tx: Prisma.TransactionClient) {
+  const event = await tx.webhookEvent.findUnique({ where: { id: proof.orderWebhook },
+    select: { status: true, topic: true, shopifyOrderId: true, payloadHash: true, rawPayload: true } });
+  if (event?.status !== 'PROCESSED' || event.topic !== 'orders/create' || event.shopifyOrderId !== proof.order ||
+      event.payloadHash?.toLowerCase() !== proof.orderDigest || !event.rawPayload ||
+      createHash('sha256').update(event.rawPayload).digest('hex') !== proof.orderDigest) return false;
+  try {
+    const order = JSON.parse(event.rawPayload);
+    const line = order?.line_items?.[0];
+    return String(order?.id) === proof.externalOrder && order.currency === 'TRY' &&
+      order.total_price_set?.shop_money?.currency_code === 'TRY' &&
+      Array.isArray(order.line_items) && order.line_items.length === 1 && String(line?.id) === proof.externalLine &&
+      line.price_set?.shop_money?.currency_code === 'TRY' && line.price_set.shop_money.amount === '3399.00';
+  } catch {
+    return false;
+  }
+}
+
 export async function verifyHistoricalRefundAuthority(
   tx: Prisma.TransactionClient, vendorId: string, adjustmentId: string,
 ) {
@@ -25,7 +44,8 @@ export async function verifyHistoricalRefundAuthority(
   const reservation = a.applications.find(row => row.id === proof.application);
   if (a.vendorId !== vendorId || a.currencyCode !== 'TRY' || !a.createdBy ||
       a.createdAt.toISOString() !== proof.createdAt || a.originalOrderId !== proof.order ||
-      a.originalOrder.currency !== 'TRY' || a.originalOrder.sourceShopifyOrderId !== proof.externalOrder ||
+      (a.originalOrder.currency !== 'TRY' && a.originalOrder.currency !== null) ||
+      a.originalOrder.sourceShopifyOrderId !== proof.externalOrder ||
       a.originalAmountMinor !== 299792 || a.amountMinor !== 299792 || a.blockedReason ||
       a.originalSettlementCommissionInvoiceId || a.originalSettlementApprovalId !== proof.approval ||
       approval?.vendorId !== vendorId || approval.currency !== 'TRY' || approval.status !== 'APPROVED' ||
@@ -78,7 +98,11 @@ export async function verifyHistoricalRefundAuthority(
       event.payloadHash?.toLowerCase() !== proof.digest || !event.rawPayload ||
       createHash('sha256').update(event.rawPayload).digest('hex') !== proof.digest) return null;
 
+  const missingCurrency = a.originalOrder.currency === null;
+  if (missingCurrency && !await verifyOriginalOrderCurrency(tx)) return null;
+
   return {
+    ...(missingCurrency ? { orderCurrencyEvidenceId: proof.orderWebhook, orderCurrencyDigest: proof.orderDigest } : {}),
     basis: 'VERIFIED_HISTORICAL_ADJUSTMENT_CREATION',
     establishedAt: proof.createdAt, adjustmentId, vendorId, originalSaleId: proof.sale,
     refundLedgerId: proof.ledger, refundRecordId: proof.refund, allocationId: proof.allocation,

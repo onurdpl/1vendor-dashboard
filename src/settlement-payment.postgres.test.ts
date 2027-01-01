@@ -8,6 +8,10 @@ import {requireValidIban} from '../backend/src/lib/iban-validation.js';
 
 const syntheticEnvelope=vi.hoisted(()=>JSON.stringify({id:'synthetic-refund',kind:'refund',status:'success',amount:'3399.00',currency:'TRY'}));
 const evidenceFixture=vi.hoisted(()=>({key:'initial'}));
+const orderEnvelope=vi.hoisted(()=>(key:string)=>JSON.stringify({
+  id:'synthetic-'+key+'-external-order', currency:'TRY', total_price_set:{shop_money:{currency_code:'TRY'}},
+  line_items:[{id:'synthetic-line-item',price_set:{shop_money:{currency_code:'TRY',amount:'3399.00'}}}],
+}));
 // Supply a synthetic pin only. All financial relationships and evidence checks run against PostgreSQL.
 vi.mock('../backend/src/modules/finance/historical-refund-evidence.js',async()=>{
  const {createHash}=await import('node:crypto');
@@ -18,7 +22,8 @@ vi.mock('../backend/src/modules/finance/historical-refund-evidence.js',async()=>
    get externalOrder(){return id('external-order')},get allocation(){return id('allocation')},get sale(){return combined()?'fin-sporjinal-sale-7621834670417':id('sale')},
    get refund(){return id('refund-record')},get externalRefund(){return id('refund')},get ledger(){return id('refund-ledger')},
    get approval(){return combined()?'cmq86fqre001c8535mfuop5bu':id('approval')},get line(){return combined()?'cmq86fqrf001i85356p9mlq48':id('line')},get application(){return id('application')},
-   get draft(){return id('draft')},get draftLine(){return id('draft-line')},createdAt:'2025-02-01T10:00:00.123Z',
+   get draft(){return id('draft')},get draftLine(){return id('draft-line')},createdAt:'2026-06-19T18:28:36.839Z',
+   get orderWebhook(){return id('order-webhook')},get orderDigest(){return createHash('sha256').update(orderEnvelope(evidenceFixture.key)).digest('hex')},
    get webhook(){return id('webhook')},digest:createHash('sha256').update(syntheticEnvelope).digest('hex'),
    get sync(){return id('sync')},get syncLine(){return id('sync-line')},
    externalLine:'synthetic-line-item',externalRefundLine:'synthetic-refund-line-item',
@@ -404,8 +409,12 @@ suite('01B3.5 compatible Settlement payment and banking (isolated PostgreSQL)',(
  it('actual integrity publisher after REVIEW blocks new compatible payment completion',async()=>{
   const f=await fixture();await bank(f.vendorId);const p=await prepare(f);await payment.reviewSettlementPayment(p.batch.id,actorId);const {createOrUpdateAlert}=await import('../backend/src/modules/finance/finance-integrity-alert.service.js');await createOrUpdateAlert({dedupeKey:next(),vendorAllocationId:f.id,severity:'critical',category:'multiple_active_sale_ledgers',reason:'Synthetic current eligibility restriction'});const before=await snapshot(f.vendorId);await expect(payment.markSettlementPaymentPaid({payoutBatchId:p.batch.id,actorId,eftAmountMinor:f.net,paidAt:new Date().toISOString(),eftDeclaredAt:new Date(Date.now()-1000).toISOString(),paymentReference:next()})).rejects.toThrow();expect(await snapshot(f.vendorId)).toEqual(before);
  });
+ async function seedOrderEvidence(proof:typeof import('../backend/src/modules/finance/historical-refund-evidence.js').historicalRefundProof){
+    await db.webhookEvent.create({data:{id:proof.orderWebhook,sourceShopDomain:'synthetic.invalid',topic:'orders/create',
+      status:'PROCESSED',shopifyOrderId:proof.order,payloadHash:proof.orderDigest,rawPayload:orderEnvelope(evidenceFixture.key)}});
+ }
  it('01C verified historical Adjustment protects the original reservation, cutoff, competing sources and exact payment',async()=>{
-  for(const scenario of ['positive','partial','exact','adjustment','debt','tie']){
+  for(const scenario of ['positive','partial','exact','adjustment','debt','tie','explicit-try']){
     evidenceFixture.key=scenario;
     const {historicalRefundProof:proof}=await import('../backend/src/modules/finance/historical-refund-evidence.js');
     const {runAutomaticSettlementApprovalWorker}=await import('../backend/src/modules/finance/settlement-auto-approval-worker.service.js');
@@ -414,7 +423,8 @@ suite('01B3.5 compatible Settlement payment and banking (isolated PostgreSQL)',(
     const v=proof.vendor;
     const at=new Date(proof.createdAt);
     await db.vendor.create({data:{id:v,name:'Synthetic'}});
-    await db.shopifyOrder.create({data:{id:proof.order,sourceShopifyOrderId:proof.externalOrder,sourceShopifyOrderNumber:'synthetic',currency:'TRY'}});
+    await db.shopifyOrder.create({data:{id:proof.order,sourceShopifyOrderId:proof.externalOrder,sourceShopifyOrderNumber:'synthetic',currency:scenario==='explicit-try'?'TRY':null}});
+    if(scenario!=='explicit-try')await seedOrderEvidence(proof);
     await db.vendorAllocation.create({data:{id:proof.allocation,sourceShopifyOrderId:proof.order,sourceShopifyOrderNumber:'synthetic',originalVendorId:v,assignedVendorId:v}});
     await db.financeLedgerEntry.create({data:{id:proof.sale,vendorAllocationId:proof.allocation,vendorId:v,entryType:'sale',amount:3399,commissionPercentSnapshot:10,commissionVatPercentSnapshot:18,payoutStatus:'PENDING',settlementStatus:'ACCRUING'}});
     await db.settlementApproval.create({data:{id:proof.approval,vendorId:v,status:'APPROVED',approvedAt:new Date('2025-01-01'),grossSalesMinor:339900,refundTotalMinor:0,commissionMinor:33990,commissionVatMinor:6118,netPayableMinor:299792,sourceSnapshotJson:{synthetic:true},lines:{create:{id:proof.line,financeLedgerEntryId:proof.sale,lineType:'SALE',amountMinor:339900,commissionMinor:33990,commissionVatMinor:6118,payableImpactMinor:299792,sourceSnapshotJson:{}}}}});
@@ -438,6 +448,23 @@ suite('01B3.5 compatible Settlement payment and banking (isolated PostgreSQL)',(
      expect(detail?.amounts).toMatchObject({legacySettlementProvisionalMinor:'262400',legacySettlementFinalizedMinor:'0',availableMinor:'37392'});
     }
     const rejected=()=>expect(settlement.previewMonetaryDraft(v)).rejects.toThrow('SETTLEMENT_MONETARY_HISTORICAL_AUTHORITY_UNRESOLVED');
+    if(scenario==='positive'){
+      await db.webhookEvent.delete({where:{id:proof.orderWebhook}});
+      await rejected();
+      await seedOrderEvidence(proof);
+      await db.shopifyOrder.update({where:{id:proof.order},data:{currency:'USD'}});
+      await rejected();
+      await db.shopifyOrder.update({where:{id:proof.order},data:{currency:null}});
+      await db.webhookEvent.update({where:{id:proof.orderWebhook},data:{status:'RECEIVED'}});
+      await rejected();
+      await db.webhookEvent.update({where:{id:proof.orderWebhook},data:{status:'PROCESSED'}});
+      await db.webhookEvent.update({where:{id:proof.orderWebhook},data:{rawPayload:'different'}});
+      await rejected();
+      const conflict=orderEnvelope(evidenceFixture.key).replace('"currency_code":"TRY"','"currency_code":"USD"');
+      await db.webhookEvent.update({where:{id:proof.orderWebhook},data:{rawPayload:conflict,payloadHash:createHash('sha256').update(conflict).digest('hex')}});
+      await rejected();
+      await db.webhookEvent.update({where:{id:proof.orderWebhook},data:{rawPayload:orderEnvelope(evidenceFixture.key),payloadHash:proof.orderDigest}});
+    }
     await db.webhookEvent.update({where:{id:proof.webhook},data:{rawPayload:'different'}});
     await rejected();
     await db.webhookEvent.update({where:{id:proof.webhook},data:{rawPayload:syntheticEnvelope}});
@@ -453,7 +480,7 @@ suite('01B3.5 compatible Settlement payment and banking (isolated PostgreSQL)',(
     await rejected();
     await db.financeLedgerEntry.update({where:{id:proof.sale},data:{settlementHoldReason:null}});
     const earnings=async(amountMinor:number)=>createEligibleTargetCapacity(db,{id:next(),vendorId:v,orderId:proof.order,amountMinor});
-    if(scenario!=='positive'){
+    if(scenario!=='positive'&&scenario!=='explicit-try'){
       const mixed=['adjustment','debt','tie'].includes(scenario);
       const capacity=mixed?40000:scenario==='partial'?20000:37392;
       const type=scenario==='debt'?'VENDOR_DEBT':'REFUND_ADJUSTMENT';
@@ -478,6 +505,11 @@ suite('01B3.5 compatible Settlement payment and banking (isolated PostgreSQL)',(
       expect(after.apps).toEqual(expect.arrayContaining([expect.objectContaining({status:'FINALIZED',amountMinor:consumed,sourceKey:JSON.stringify(['REFUND_ADJUSTMENT',proof.adjustment])})]));
       const detail=await getFinancialSourceHistory({audience:'ADMIN',vendorId:v},ref);
       expect(detail?.amounts).toMatchObject({availableMinor:String(37392-consumed),legacySettlementProvisionalMinor:'262400',targetFinalizedMinor:String(consumed)});
+      expect(after.headers.find(h=>h.id===draft.id)).toMatchObject({status:'APPROVED',netPayableMinor:0});
+      if(process.env.PAYMENT_EVIDENCE)appendFileSync(process.env.PAYMENT_EVIDENCE,JSON.stringify({
+        scenario,earningsMinor:capacity,finalizedMinor:consumed,remainingMinor:detail?.amounts.availableMinor,
+        reservationMinor:detail?.amounts.legacySettlementProvisionalMinor,closure:result.kind,payouts:after.payouts.length,
+      })+'\n');
       expect(await db.settlementRefundAdjustmentApplication.findMany({where:{settlementRefundAdjustmentId:proof.adjustment}})).toMatchObject([{id:proof.application,status:'ACTIVE',amountMinor:262400}]);
       expect(await db.refundEvidenceSnapshot.count({where:{refundFinanceLedgerEntryId:proof.ledger}})).toBe(0);
       await earnings(100000);
@@ -499,6 +531,12 @@ suite('01B3.5 compatible Settlement payment and banking (isolated PostgreSQL)',(
     const state=await snapshot(v);
     expect(state.payouts).toHaveLength(1);
     expect(state.payouts[0].netAmount.toString()).toBe('626.08');
+    expect(state.headers.find(h=>h.id===again.id)).toMatchObject({status:'APPROVED',netPayableMinor:62608});
+    expect(await source(at)).toEqual([]);
+    if(process.env.PAYMENT_EVIDENCE)appendFileSync(process.env.PAYMENT_EVIDENCE,JSON.stringify({
+      scenario,earningsMinor:100000,finalizedMinor:37392,remainingMinor:0,reservationMinor:262400,
+      approvedMinor:state.headers.find(h=>h.id===again.id)?.netPayableMinor,prepared:state.payouts[0].netAmount,
+    })+'\n');
     expect(state.sources).toMatchObject([{originalAmountMinor:299792,appliedAmountMinor:262400,remainingAmountMinor:37392}]);
     expect(await db.settlementRefundAdjustmentApplication.findMany({where:{settlementRefundAdjustmentId:proof.adjustment}})).toMatchObject([{id:proof.application,status:'ACTIVE',amountMinor:262400}]);
     expect(await db.refundEvidenceSnapshot.count({where:{historicalEconomicVendorId:v}})).toBe(0);
@@ -520,7 +558,11 @@ suite('01B3.5 compatible Settlement payment and banking (isolated PostgreSQL)',(
    evidenceFixture.key='order-1001';
    const {historicalRefundProof:proof}=await import('../backend/src/modules/finance/historical-refund-evidence.js');
    await seedOrder1001(db,actorId,proof,syntheticEnvelope);
+   await seedOrderEvidence(proof);
    const initial=await inspectOrder1001(db);
+   expect(initial.stateHash).toMatch(/^[a-f0-9]{64}$/);
+   const testRefunds=await db.refundRecord.findMany({where:{id:{in:pairs.map(p=>p.refundRecord)}},orderBy:{id:'asc'}});
+   expect(testRefunds.map(r=>r.status)).toEqual(['pending','processed']);
    const auth={actorId,expectedStateHash:initial.stateHash,noEft:initial.payoutIds.map(payoutId=>({
      payoutId,confirmed:true as const,reviewerId:'independent-synthetic-reviewer',evidenceReference:'synthetic-'+payoutId,
    }))};
@@ -534,6 +576,20 @@ suite('01B3.5 compatible Settlement payment and banking (isolated PostgreSQL)',(
    const related=await db.settlementRefundAdjustment.findUniqueOrThrow({where:{id:'cmql9ifbu0009bd3nzwqti3z3'},include:{applications:true}});
    expect(related.applications.map(x=>x.amountMinor).sort()).toEqual([302738,67530]);
    await expect(retireOrder1001(db,{...auth,noEft:[]})).rejects.toThrow('no-EFT');
+   await expect(retireOrder1001(db,{...auth,noEft:[auth.noEft[0]]})).rejects.toThrow('no-EFT');
+   await expect(retireOrder1001(db,{...auth,noEft:auth.noEft.map(e=>({...e,reviewerId:actorId}))})).rejects.toThrow('no-EFT');
+   const unexpectedWebhook=next();
+   await db.webhookEvent.create({data:{id:unexpectedWebhook,sourceShopDomain:'synthetic.invalid',topic:'refunds/create',
+     shopifyOrderId:'shopify-order-internal-1001',status:'RECEIVED'}});
+   await expect(inspectOrder1001(db)).rejects.toThrow('unexpected authority');
+   await db.webhookEvent.delete({where:{id:unexpectedWebhook}});
+   await db.refundRecord.update({where:{id:'refund-sporjinal-1001'},data:{status:'processed'}});
+   await expect(inspectOrder1001(db)).rejects.toThrow('allocation');
+   await db.refundRecord.update({where:{id:'refund-sporjinal-1001'},data:{status:'pending'}});
+   await db.refundRecord.update({where:{id:'refund-yalispor-1001'},data:{status:'pending'}});
+   await expect(inspectOrder1001(db)).rejects.toThrow('allocation');
+   await db.refundRecord.update({where:{id:'refund-yalispor-1001'},data:{status:'processed'}});
+   await expect(execute()).rejects.toThrow('stale preflight');
    await expect(retireOrder1001(db,{...auth,actorId:'unverified'})).rejects.toThrow('actor');
    await expect(retireOrder1001(db,{...auth,expectedStateHash:'incorrect'})).rejects.toThrow('stale preflight');
    await db.payoutBatch.update({where:{id:pairs[0].payout},data:{paymentReference:'unexpected'}});
@@ -558,6 +614,20 @@ suite('01B3.5 compatible Settlement payment and banking (isolated PostgreSQL)',(
    expect(after).toMatchObject({applied:true,unaffectedHash:initial.unaffectedHash});
    expect(await execute()).toEqual({outcome:'ALREADY_APPLIED',stateHash:after.stateHash});
    expect(await lines()).toEqual(unaffected);
+   expect(await db.refundRecord.findMany({where:{id:{in:pairs.map(p=>p.refundRecord)}},orderBy:{id:'asc'}}))
+     .toEqual(testRefunds.map(r=>({...r,updatedAt:expect.any(Date)})));
+   expect(await db.outboundShopifyRefundAttempt.count({where:{vendorAllocationId:{in:pairs.map(p=>p.allocation)}}})).toBe(0);
+   const audit=await db.settlementRefundAdjustmentEvent.findMany({where:{eventType:'ADJUSTMENT_CANCELLED',settlementRefundAdjustmentId:{in:pairs.map(p=>p.adjustment)}}});
+   for(const event of audit){
+     const pair=pairs.find(p=>p.adjustment===event.settlementRefundAdjustmentId)!;
+     expect(event.metadataJson).toMatchObject({originalRefund:{id:pair.refundRecord,status:pair.vendor==='sporjinal'?'pending':'processed'}});
+   }
+   expect(await db.shopifyOrder.findUniqueOrThrow({where:{id:proof.order}})).toMatchObject({currency:null});
+   if(process.env.PAYMENT_EVIDENCE)appendFileSync(process.env.PAYMENT_EVIDENCE,JSON.stringify({
+     scenario:'order-1001',initial,after,unrelated:unaffected.length,
+     headers:await db.settlementApproval.findMany({where:{id:{in:settlementTotals.map(x=>x[0])}},select:{id:true,netPayableMinor:true}}),
+     payouts:await db.payoutBatch.findMany({where:{id:{in:payoutTotals.map(x=>x[0])}},select:{id:true,netAmount:true}}),
+   })+'\n');
    expect(await db.settlementRefundAdjustment.findUniqueOrThrow({where:{id:related.id},include:{applications:true}})).toEqual(related);
    expect(await db.settlementRefundAdjustmentEvent.count({where:{eventType:'ADJUSTMENT_CANCELLED',settlementRefundAdjustmentId:{in:pairs.map(p=>p.adjustment)}}})).toBe(2);
    const plan=await getFinanceEventBackfillPlan();
