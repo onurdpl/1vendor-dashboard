@@ -343,6 +343,13 @@ test('Correction03 verification cross-tab delayed reads and loading error empty 
 
 async function installPaymentFixtures(page:import('@playwright/test').Page,baseURL:string){
   const shared=await installRefundFixtures(page,baseURL);
+  const {paymentSelectionFixture}=await import('../support/finance-position-ui-fixtures');
+  await page.route(new URL(baseURL).origin+'/api/finance/settlements**',async route=>{
+    const v=route.request().headers()['x-vendor-id'];
+    if(!v)throw Error('Missing selected Vendor');
+    const {detail,registry}=paymentSelectionFixture(v);
+    return route.fulfill({json:new URL(route.request().url()).pathname.endsWith('/settlements')?registry:detail});
+  });
   const requests:Array<{path:string;method:string;body:unknown;vendorHeader:string|null}>=[];
   const state={mode:'normal',prepared:new Set<string>(),cancelled:new Set<string>(),paid:new Set<string>(),resolved:new Set<string>(),delay:null as null|{phase:'readiness'|'batches';vendorId:string;gate:Promise<void>}};
   type Batch=import('../../src/features/finance/paymentPreparationApi').PayoutBatch;
@@ -365,7 +372,7 @@ async function installPaymentFixtures(page:import('@playwright/test').Page,baseU
       else if(p.startsWith('/api/admin/payout-preparation-failures/'))data=failure(p.split('/').at(-1)!.replace('failure-',''));
       else return route.fallback();
     }else{
-      if(p==='/api/admin/payout-batches/prepare'){if(!body.vendorId||!body.requestId)throw Error('Unscoped preparation');state.prepared.add(body.vendorId);data=batch(body.vendorId);}
+      if(p==='/api/admin/payout-batches/prepare'){if(!body.vendorId||!body.requestId||body.settlementId!=='settlement-'+body.vendorId)throw Error('Unscoped preparation');state.prepared.add(body.vendorId);data={kind:'PAYOUT',batch:{...batch(body.vendorId),compatiblePayment:{settlementId:body.settlementId}}};}
       else if(p.startsWith('/api/admin/payout-batches/')){const id=p.split('/')[4],vendor=id.slice(id.indexOf('-')+1),kind=id.startsWith('review-')?'review':'draft';if(vendor!==v)throw Error('Foreign payment mutation');if(p.endsWith('/cancel'))state.cancelled.add(id);else if(p.endsWith('/mark-paid')){if(!body.eftDeclaredAt||!body.paymentReference)throw Error('Missing fixture EFT attestation');state.paid.add(id);}else if(!p.endsWith('/mark-review'))throw Error('Unexpected payment mutation');data=batch(vendor,kind);}
       else if(p.startsWith('/api/admin/payout-preparation-failures/')&&p.endsWith('/resolve')){const vendor=p.split('/')[4].replace('failure-','');if(vendor!==v||!body.reason)throw Error('Unscoped failure resolution');state.resolved.add(vendor);data=failure(vendor);}
       else throw Error('Unexpected financial mutation '+p);
@@ -374,7 +381,22 @@ async function installPaymentFixtures(page:import('@playwright/test').Page,baseU
   });return {...shared,paymentRequests:requests,paymentState:state};
 }
 
-test('Correction04 selected payment actions and preserved failure inspection',async({page,baseURL},info)=>{
+async function switchPaymentContextDuringConfirmation(
+  page:import('@playwright/test').Page, context:import('@playwright/test').BrowserContext, vendorId:string,
+) {
+  const dialog=page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  const peer=await context.newPage();
+  try {
+    await peer.route('**/payment-scope-signal',route=>route.fulfill({
+      contentType:'text/html',body:'<!doctype html><title>Payment scope signal</title>'}));
+    await peer.goto('/payment-scope-signal');
+    await peer.evaluate(id=>localStorage.setItem('vendor-dashboard.current-vendor-id',id),vendorId);
+    await expect(dialog).toHaveCount(0);
+  } finally { await peer.close(); }
+}
+
+test('Correction04 selected payment actions and preserved failure inspection',async({page,context,baseURL},info)=>{
   const {paymentRequests:requests,errors}=await installPaymentFixtures(page,baseURL!);const work=page.getByRole('region',{name:'Selected Vendor payment working area'});
   const shot=async(n:string)=>page.screenshot({path:evidence?`${evidence}/${n}.png`:info.outputPath(n+'.png'),fullPage:true});
   const choose=async(n:string)=>{await page.getByRole('button',{name:/Select vendor:/}).click();await page.getByRole('option',{name:new RegExp(n)}).click();};
@@ -383,11 +405,11 @@ test('Correction04 selected payment actions and preserved failure inspection',as
   await page.getByText('Existing preparation failure inspection (all Vendors)',{exact:true}).click();// Reuse existing disclosure and failure component.
   const global=page.locator('details').filter({has:page.getByText('Existing preparation failure inspection (all Vendors)',{exact:true})});
   await global.getByRole('button',{name:'Details for failure-vendor-a',exact:true}).click();await expect(global).toContainText('Read-only global inspection');await expect(global.getByRole('button',{name:'Mark Resolved',exact:true})).toHaveCount(0);await global.getByRole('button',{name:'Load more failures'}).click();await shot('payment-global-failure-inspection');
-  await choose('Vendor A');await expect(work).toContainText('Vendor A');await detail().getByRole('button',{name:'Request preparation',exact:true}).click();await expect(page.getByRole('dialog')).toContainText('vendor-a');await shot('payment-a-prepare-confirmation');
-  await choose('Vendor B');await expect(page.getByRole('dialog')).toHaveCount(0);expect(requests.filter(r=>r.method==='POST')).toHaveLength(0);await detail().getByRole('button',{name:'Request preparation',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Request preparation',exact:true}).click();await expect(work).toContainText('Payment batch prepared.');
-  const prep=requests.filter(r=>r.path.endsWith('/prepare'));expect(prep).toHaveLength(1);expect(prep[0].body).toMatchObject({vendorId:'vendor-b',requestId:expect.any(String)});
+  await choose('Vendor A');await expect(work).toContainText('Vendor A');await detail().getByRole('button',{name:'Request preparation',exact:true}).click();await expect(page.getByRole('dialog')).toContainText('vendor-a');await page.getByRole('dialog').getByRole('button',{name:'settlement-vendor-a'}).click();await shot('payment-a-prepare-confirmation');
+  await switchPaymentContextDuringConfirmation(page,context,'vendor-b');await expect(work).toContainText('Vendor B');expect(requests.filter(r=>r.method==='POST')).toHaveLength(0);await detail().getByRole('button',{name:'Request preparation',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'settlement-vendor-b'}).click();await page.getByRole('dialog').getByRole('button',{name:'Request preparation',exact:true}).click();await expect(work).toContainText('Payment batch prepared.');
+  const prep=requests.filter(r=>r.path.endsWith('/prepare'));expect(prep).toHaveLength(1);expect(prep[0].body).toMatchObject({vendorId:'vendor-b',settlementId:'settlement-vendor-b',requestId:expect.any(String)});
   await work.getByRole('button').filter({hasText:'Needs Review'}).filter({hasText:'Payment draft'}).first().click();await detail().getByRole('button',{name:'Cancel Batch',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Cancel Batch',exact:true}).click();await expect(work).toContainText('Payment batch cancelled.');
-  await work.getByRole('button').filter({hasText:'In Review'}).filter({hasText:'Payment draft'}).first().click();await detail().getByRole('button',{name:'Mark Paid',exact:true}).click();await choose('Vendor A');await expect(page.getByRole('dialog')).toHaveCount(0);expect(requests.filter(r=>r.path.endsWith('/mark-paid'))).toHaveLength(0);
+  await work.getByRole('button').filter({hasText:'In Review'}).filter({hasText:'Payment draft'}).first().click();await detail().getByRole('button',{name:'Mark Paid',exact:true}).click();await switchPaymentContextDuringConfirmation(page,context,'vendor-a');await expect(work).toContainText('Vendor A');expect(requests.filter(r=>r.path.endsWith('/mark-paid'))).toHaveLength(0);
   await work.getByRole('button').filter({hasText:'In Review'}).filter({hasText:'Payment draft'}).first().click();await detail().getByRole('button',{name:'Mark Paid',exact:true}).click();const modal=page.getByRole('dialog');await modal.getByLabel('Bank EFT execution date').fill('2026-07-04');await modal.getByLabel('Bank EFT execution time').fill('11:30:00');await modal.getByLabel('Bank record UTC offset (for example +03:00)').fill('+03:00');await modal.getByLabel('Payment reference optional').fill('SYNTHETIC-EFT-A');await shot('payment-a-mark-paid-attestation');await modal.getByRole('button',{name:'Mark Paid',exact:true}).click();await expect(work).toContainText('Payment marked paid.');
   await work.getByRole('button',{name:'Details for failure-vendor-a',exact:true}).click();await work.getByRole('button',{name:'Mark Resolved',exact:true}).click();await page.getByRole('dialog').getByLabel('Resolution reason').fill('Existing investigation completed');await page.getByRole('dialog').getByRole('button',{name:'Confirm resolution'}).click();await expect(work).toContainText('Resolving Admin: synthetic-admin');await shot('payment-selected-failure-resolution');
   for(const name of ['Finance Overview','Scheduled Settlements','Refund Adjustments','Payment Preparation']){await page.getByRole('navigation',{name:'Admin tools'}).getByRole('link',{name,exact:true}).click();await expect(page.getByRole('button',{name:/Select vendor:/})).toContainText('Vendor A');}
@@ -581,8 +603,8 @@ async function installR03Fixtures(page:import('@playwright/test').Page,baseURL:s
  });return {...shared,r03State:state,r03Requests:seen};
 }
 
-test('R03B Admin full payment and Adjustment pages Ready counting retry older exact selection and scope change',async({page,baseURL},info)=>{
- const {r03State:state,r03Requests:requests,allRequests,errors}=await installR03Fixtures(page,baseURL!);await page.goto('/admin/finance/payment-preparation');await chooseIntegratedVendor(page,'Vendor A');const work=page.getByRole('region',{name:'Selected Vendor payment working area'});await expect(work).toContainText('102 matching / 102 authorized');expect(await work.locator('.payment-preparation-table [role="button"]').count()).toBe(50);await expect(work).toContainText('Preparation estimate');await expect(work.getByLabel('Payment preparation detail panel')).toContainText('Estimate only, not a complete payment quote');await expect(work.getByLabel('Payment preparation detail panel')).not.toContainText('Missing payment evidence');state.fail=true;await work.getByRole('button',{name:'Next',exact:true}).click();await expect(work).toContainText('confirmed page remains visible');await work.getByRole('button',{name:'Retry page'}).click();await expect(work).not.toContainText('Preparation estimate');await work.getByRole('button',{name:'Next',exact:true}).click();await expect(work.locator('.payment-preparation-table [role="button"]')).toHaveCount(2);await expect(work.getByRole('button',{name:'Next',exact:true})).toBeDisabled();await work.locator('.payment-preparation-table [role="button"]').last().click();await expect.poll(()=>allRequests.filter(r=>r.path.includes('/admin/payout-batches/r03-payout-vendor-a-100')).length).toBeGreaterThan(0);await work.getByRole('button',{name:'Mark for Review',exact:true}).click();await expect(work.getByRole('dialog')).toBeVisible();await chooseIntegratedVendor(page,'Vendor B');await expect(page.getByRole('dialog')).toHaveCount(0);await expect(work).toContainText('Vendor B');
+test('R03B Admin full payment and Adjustment pages Ready counting retry older exact selection and scope change',async({page,context,baseURL},info)=>{
+ const {r03State:state,r03Requests:requests,allRequests,errors}=await installR03Fixtures(page,baseURL!);await page.goto('/admin/finance/payment-preparation');await chooseIntegratedVendor(page,'Vendor A');const work=page.getByRole('region',{name:'Selected Vendor payment working area'});await expect(work).toContainText('102 matching / 102 authorized');expect(await work.locator('.payment-preparation-table [role="button"]').count()).toBe(50);await expect(work).toContainText('Preparation estimate');await expect(work.getByLabel('Payment preparation detail panel')).toContainText('Estimate only, not a complete payment quote');await expect(work.getByLabel('Payment preparation detail panel')).not.toContainText('Missing payment evidence');state.fail=true;await work.getByRole('button',{name:'Next',exact:true}).click();await expect(work).toContainText('confirmed page remains visible');await work.getByRole('button',{name:'Retry page'}).click();await expect(work).not.toContainText('Preparation estimate');await work.getByRole('button',{name:'Next',exact:true}).click();await expect(work.locator('.payment-preparation-table [role="button"]')).toHaveCount(2);await expect(work.getByRole('button',{name:'Next',exact:true})).toBeDisabled();await work.locator('.payment-preparation-table [role="button"]').last().click();await expect.poll(()=>allRequests.filter(r=>r.path.includes('/admin/payout-batches/r03-payout-vendor-a-100')).length).toBeGreaterThan(0);await work.getByRole('button',{name:'Mark for Review',exact:true}).click();await switchPaymentContextDuringConfirmation(page,context,'vendor-b');await expect(work).toContainText('Vendor B');
  await page.goto('/admin/finance/refund-adjustments');const refund=page.getByRole('region',{name:'Selected Vendor refund working area'});await expect(refund).toContainText('251 matching / 251 authorized');await refund.getByPlaceholder('Vendor, order, refund').fill('9250');await expect(refund).toContainText('1 matching / 251 authorized');await expect(refund).toContainText('Order #9250');await page.setViewportSize({width:390,height:844});await page.screenshot({path:evidence?`${evidence}/r03b-admin-refund-narrow.png`:info.outputPath('refund-narrow.png'),fullPage:true});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);expect(allRequests.filter(r=>r.method!=='GET')).toHaveLength(0);expect(errors).toEqual([]);if(evidence)writeFileSync(`${evidence}/r03b-admin-network.json`,JSON.stringify({requests,allRequests,errors,syntheticHTTPOnly:true},null,2));
 });
 for(const role of ['admin','vendor']as const)test(`R03B ${role} independent Debt event and Vendor-wide offset traversal reference search detail`,async({page,baseURL},info)=>{

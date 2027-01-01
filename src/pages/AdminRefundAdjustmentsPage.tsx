@@ -1,3 +1,4 @@
+import {queryClient} from '../lib/api/queryClient';
 import {formatFinanceTimestamp} from '../lib/financePositionPresentation';
 import {useSearchParams} from 'react-router-dom';
 import {useFinanceHistory,FinanceHistoryNavigation} from '../features/finance/FinanceHistoryPagination';
@@ -743,6 +744,7 @@ function RefundVendorWorkspace({ currentVendorId, currentVendorName, ownerKey, i
   const runApprovedSettlementDeduction = async () => {
     if (!current() || busy.current || !financialTarget || financialTargetRef.current !== financialTarget) return;
     if (!eligibleTerminalDetail || !correctionPreview || !approvedSettlementDeductionState?.eligible ||
+        typeof approvedSettlementDeductionState.approvedSettlement?.monetaryTarget !== 'boolean' ||
         approvedSettlementDeductionApplication || approvedSettlementDeductionPending ||
         !currentPaidReason.trim() || currentPaidReason.trim().length > 500 ||
         correctionPreview.economicDirection !== 'VENDOR_DEDUCTION' ||
@@ -758,7 +760,8 @@ function RefundVendorWorkspace({ currentVendorId, currentVendorName, ownerKey, i
       });
       if (!relevant()) return;
       setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: '', value: '' });
-      await Promise.all([approvedSettlementDeductionQuery.refetch(), beforeSettlementDeductionQuery.refetch()]);
+      await Promise.all([approvedSettlementDeductionQuery.refetch(), beforeSettlementDeductionQuery.refetch(),
+        queryClient.invalidateQueries({queryKey:['finance']})]);
     } catch (error) {
       if (!relevant()) return;
       setApprovedSettlementDeductionError(error instanceof Error ? error.message : 'Approved-settlement deduction could not be applied.');
@@ -1316,9 +1319,13 @@ function RefundVendorWorkspace({ currentVendorId, currentVendorName, ownerKey, i
                             approvedSettlementDeductionState?.eligible && !approvedSettlementDeductionApplication ? (
                               <section className="op-panel-section" aria-label="Approved-settlement correction deduction application">
                                 <h5>Approved settlement vendor entitlement reduction</h5>
+                                {approvedSettlementDeductionState.approvedSettlement?.monetaryTarget ? (
+                                  <p className="page-description">Original approved Settlement remains {formatMinor(approvedSettlementDeductionState.approvedSettlement.netPayableMinor)}. The {formatMinor(correctionPreview.difference.vendorPayableReversalMinor)} deduction carries forward to subsequent eligible Settlement authority.</p>
+                                ) : approvedSettlementDeductionState.approvedSettlement?.monetaryTarget === false ? (
                                 <p className="page-description">Historical approved settlement: {formatMinor(approvedSettlementDeductionState.approvedSettlement?.netPayableMinor)}. Financial Correction: -{formatMinor(correctionPreview.difference.vendorPayableReversalMinor)}. Expected first payout entitlement before existing vendor debt: {formatMinor((approvedSettlementDeductionState.approvedSettlement?.netPayableMinor ?? 0) - correctionPreview.difference.vendorPayableReversalMinor)}. The historical approved settlement remains unchanged. This does not create vendor debt.</p>
+                                ) : <p role="alert">Settlement contract unavailable. Refresh before applying.</p>}
                                 <label><span>Required Admin reason</span><textarea maxLength={500} value={currentPaidReason} onChange={(event) => setPaidCorrectionReason({ reviewId: eligibleTerminalDetail.id, target: financialTarget, value: event.target.value })} /></label>
-                                <button type="button" disabled={approvedSettlementDeductionPending || !currentPaidReason.trim()} onClick={() => void runApprovedSettlementDeduction()}>
+                                <button type="button" disabled={typeof approvedSettlementDeductionState.approvedSettlement?.monetaryTarget !== 'boolean' || approvedSettlementDeductionPending || !currentPaidReason.trim()} onClick={() => void runApprovedSettlementDeduction()}>
                                   {approvedSettlementDeductionPending ? 'Applying...' : 'Approve & Apply Correction'}
                                 </button>
                               </section>
@@ -1474,12 +1481,18 @@ function RefundVendorWorkspace({ currentVendorId, currentVendorName, ownerKey, i
                       <MetadataRow label="Applied at" value={formatDate(approvedSettlementDeductionApplication.appliedAt)} />
                       <MetadataRow label="Correction authority" value={approvedSettlementDeductionApplication.id} />
                       <MetadataRow label="Deduction source" value={approvedSettlementDeductionApplication.deductionId} />
+                      {approvedSettlementDeductionApplication.route === 'SETTLEMENT_CARRY_FORWARD_VENDOR_DEDUCTION_V1' ? <>
+                        <MetadataRow label="Original approved Settlement" value={approvedSettlementDeductionApplication.historicalApprovedSettlementId} />
+                        <MetadataRow label="Original approved amount" value={formatMinor(approvedSettlementDeductionApplication.historicalApprovedSettlementNetMinor)} />
+                        <p className="page-description">The original approved amount remains unchanged. This deduction carries forward to subsequent eligible Settlement authority.</p>
+                      </> : <>
                       <MetadataRow label="Historical approved settlement" value={approvedSettlementDeductionApplication.historicalApprovedSettlementId} />
                       <MetadataRow label="Reserved coverage" value={formatMinor(approvedSettlementDeductionApplication.coverageAmountMinor)} />
                       <MetadataRow label="Coverage" value={approvedSettlementDeductionApplication.coverageId} />
-                      <MetadataRow label="Payout" value={approvedSettlementDeductionApplication.payoutBatchId ?? 'Not yet paid'} />
-                      <MetadataRow label="Reason" value={approvedSettlementDeductionApplication.reason} />
                       <p className="page-description">The historical approved settlement was not modified. This separate deduction reduces the first payout entitlement; it is not vendor debt.</p>
+                      <MetadataRow label="Payout" value={approvedSettlementDeductionApplication.payoutBatchId ?? 'Not yet paid'} />
+                      </>}
+                      <MetadataRow label="Reason" value={approvedSettlementDeductionApplication.reason} />
                     </MetadataGroup>
                   ) : null}
                   {draftPayoutCorrectionError ? <p className="op-alert op-tone-danger" role="alert">{draftPayoutCorrectionError}</p> : null}

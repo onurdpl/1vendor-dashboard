@@ -1,3 +1,7 @@
+import {formatFinanceMinor} from '../lib/financePositionPresentation';
+import {createPortal} from 'react-dom';
+import {SettlementPaymentSelection,preparationMessage} from '../features/finance/SettlementPaymentSelection';
+import {queryClient} from '../lib/api/queryClient';
 import {getPaymentPreparationGuidance,type PaymentPreparationIssue} from '../lib/financeOperationalProjection';
 import {formatFinanceTimestamp} from '../lib/financePositionPresentation';
 import {useSearchParams} from 'react-router-dom';
@@ -68,6 +72,8 @@ type PendingPaymentAction = {
   vendorFilter: string;
   requestId: string | null;
   r1Payment: boolean;
+  compatible?: PayoutBatch['compatiblePayment'];
+  ownerKey: string;
   paymentLabel: string;
   targetIdentity: string;
 };
@@ -210,7 +216,9 @@ export function getPaymentPeriodLabel(key: string) {
 function getPaymentLabel(item: PaymentQueueItem) {
   if (item.source === 'ready') {
     return {
-      primary: 'Preparation estimate',
+      primary: item.dashboard.payoutBatchSummary?.eligibleClosureCount &&
+        item.dashboard.payoutBatchSummary.eligibleClosureCount===item.dashboard.payoutBatchSummary.eligibleSettlementCount
+        ? 'Financial closure without EFT' : 'Preparation estimate',
       secondary: `${item.dashboard.payoutBatchSummary?.eligibleRowCount ?? 0} eligible ledger records${(item.dashboard.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0 ? ` · ${item.dashboard.payoutBatchSummary?.eligibleCreditCount} correction credit` : ''}`,
     };
   }
@@ -300,6 +308,7 @@ function getSupportedPaymentActions(item: PaymentQueueItem): PaymentAction[] {
     return ['mark_review', 'cancel'];
   }
   if (item.batch.status === 'review') {
+    if (item.batch.compatiblePayment) return ['mark_paid','cancel_review'];
     return hasAmount(item.batch.r1OffsetAmount) && !hasAmount(item.batch.netAmount)
       ? ['complete_cashless', 'cancel_review'] : hasAmount(item.batch.r1OffsetAmount)
         ? ['mark_paid', 'cancel_review'] : ['mark_paid'];
@@ -360,7 +369,7 @@ function buildSearchHaystack(item: PaymentQueueItem, vendorLabel: string) {
 function buildQueueItems(vendorId: string, dashboard: FinanceDashboard | null, batches: PayoutBatch[]) {
   const items: PaymentQueueItem[] = [];
   const summary = dashboard?.payoutBatchSummary;
-  if (vendorId && summary && ((summary.eligibleCreditCount ?? 0) > 0 || summary.eligibleRowCount > 0)) {
+  if (vendorId && summary && (summary.eligibleSettlementCount ?? (summary.eligibleCreditCount ?? 0) + summary.eligibleRowCount) > 0) {
     items.push({
       source: 'ready',
       id: `ready:${vendorId}`,
@@ -419,7 +428,7 @@ function PaymentActionConfirmationModal({
   r1Payment: boolean;
   submitting: boolean;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (settlementId?:string) => void;
   onEftDateChange: (value: string) => void;
   onEftTimeChange: (value: string) => void;
   onEftUtcOffsetChange: (value: string) => void;
@@ -433,7 +442,7 @@ function PaymentActionConfirmationModal({
   const actionConfig: Record<PaymentAction, { title: string; body: string; confirmLabel: string; pendingLabel: string }> = {
     prepare: {
       title: 'Prepare payout batch?',
-      body: 'This will prepare a payout batch for the selected payment period.',
+      body: 'Confirm the exact approved Settlement for preparation.',
       confirmLabel: 'Request preparation',
       pendingLabel: 'Preparing...',
     },
@@ -469,15 +478,22 @@ function PaymentActionConfirmationModal({
     },
   };
   const config = actionConfig[action];
+  if (target.compatible && action==='cancel_review') {
+    config.title='Cancel review before EFT?';
+    config.body='Confirm no external bank EFT was sent. The payment allocation will be released. Finalized Settlement applications remain in place.';
+  }
 
-  return (
+  return createPortal(
     <div className="scheduled-settlements-modal" role="dialog" aria-modal="true" aria-labelledby="payment-action-confirmation-title">
-      <div className="scheduled-settlements-modal-card">
+      <div className="scheduled-settlements-modal-card" style={{maxHeight:"calc(100dvh - 2rem)",overflowY:"auto",overflowWrap:"anywhere"}}>
         <p className="eyebrow">Payment preparation</p>
         <h3 id="payment-action-confirmation-title">{config.title}</h3>
         <p className="page-description">{config.body}</p>
         <p className="page-description">Vendor: {target.vendorId} · Payment: {target.paymentLabel}
           {target.batchId ? ` · Batch: ${target.batchId}` : ''}</p>
+        {action==='prepare' && <SettlementPaymentSelection vendorId={target.vendorId} owner={target.ownerKey}
+          disabled={submitting} onConfirm={onConfirm}/>}
+        {target.compatible && <p>Settlement {target.compatible.settlementId} · {target.compatible.currency} {(target.compatible.amountMinor/100).toFixed(2)}</p>}
         {action === 'mark_paid' ? (
           <div className="op-form-grid">
             <p className="page-description">Enter the actual bank-record EFT time. This is your Admin attestation, not bank verification.</p>
@@ -493,14 +509,14 @@ function PaymentActionConfirmationModal({
               <span>Bank record UTC offset (for example +03:00)</span>
               <input value={eftUtcOffset} onChange={(event) => onEftUtcOffsetChange(event.currentTarget.value)} placeholder="+03:00" required />
             </label>
-            {r1Payment ? (
+            {r1Payment || target.compatible ? (
               <label>
                 <span>Actual bank EFT amount (TRY)</span>
                 <input inputMode="decimal" value={eftAmount} onChange={(event) => onEftAmountChange(event.currentTarget.value)} required />
               </label>
             ) : null}
             <label>
-              <span>Payment reference optional</span>
+              <span>Payment reference {target.compatible ? 'required' : 'optional'}</span>
               <input
                 value={paymentReference}
                 onChange={(event) => onPaymentReferenceChange(event.currentTarget.value)}
@@ -516,13 +532,20 @@ function PaymentActionConfirmationModal({
             </label>
           </div>
         ) : null}
-        {action === 'cancel_review' || action === 'complete_cashless' ? (
+        {action==='mark_paid' && target.compatible?.destination && <details>
+          <summary>Reconcile EFT sent to the frozen destination</summary>
+          <p>{target.compatible.destination.beneficiary} · {target.compatible.destination.iban}</p>
+          <label><input type="checkbox" checked={confirmCashless} onChange={event=>onConfirmCashlessChange(event.currentTarget.checked)}/>
+            I confirm the EFT was sent to this frozen destination.</label>
+          {confirmCashless && <label>Reconciliation reason<textarea value={actionReason} onChange={event=>onActionReasonChange(event.currentTarget.value)}/></label>}
+        </details>}
+        {action === 'cancel_review' || action === 'complete_cashless' || (action==='cancel' && target.compatible) ? (
           <div className="op-form-grid">
             <label><span>Written reason</span><textarea value={actionReason}
               onChange={(event) => onActionReasonChange(event.currentTarget.value)} rows={3} required /></label>
-            <label className="op-checkbox-row"><input type="checkbox" checked={confirmNoEft}
+            {action!=='cancel' && <label className="op-checkbox-row"><input type="checkbox" checked={confirmNoEft}
               onChange={(event) => onConfirmNoEftChange(event.currentTarget.checked)} />
-              <span>I confirm no external EFT was sent.</span></label>
+              <span>I confirm no external EFT was sent.</span></label>}
             {action === 'complete_cashless' ? (
               <label className="op-checkbox-row"><input type="checkbox" checked={confirmCashless}
                 onChange={(event) => onConfirmCashlessChange(event.currentTarget.checked)} />
@@ -534,12 +557,12 @@ function PaymentActionConfirmationModal({
           <button type="button" className="button button-secondary" onClick={onCancel} disabled={submitting}>
             Cancel
           </button>
-          <button type="button" className="button button-primary" onClick={onConfirm} disabled={submitting}>
+          {action!=='prepare' && <button type="button" className="button button-primary" onClick={()=>onConfirm()} disabled={submitting}>
             {submitting ? config.pendingLabel : config.confirmLabel}
-          </button>
+          </button>}
         </div>
       </div>
-    </div>
+    </div>, document.body
   );
 }
 
@@ -662,7 +685,7 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
     (mismatchedBatch ? 'Payment records do not match the selected Vendor.' : null) ??
     batchesQuery.error ?? readinessQuery.error ?? 'Unable to load payment preparation data.';
 
-  useEffect(() => { if (pendingAction && pendingAction.targetIdentity !== selectedTarget) setPendingAction(null); }, [pendingAction, selectedTarget]);
+  useEffect(() => { if (pendingAction && pendingAction.action!=='prepare' && pendingAction.targetIdentity !== selectedTarget) setPendingAction(null); }, [pendingAction, selectedTarget]);
 
   async function refetchQueue() {
     if (!current()) return;
@@ -694,28 +717,30 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
       batchId: selectedItem.source === 'batch' ? selectedItem.batch.id : null,
       vendorFilter: normalizedVendorFilter,
       requestId: action === 'prepare' ? crypto.randomUUID() : null,
+      ownerKey, compatible:selectedItem.source==='batch' ? selectedItem.batch.compatiblePayment : undefined,
       r1Payment: selectedItem.source === 'batch' && hasAmount(selectedItem.batch.r1OffsetAmount),
       paymentLabel: getPaymentLabel(selectedItem).primary,
       targetIdentity: selectedTarget,
     });
   }
 
-  async function handleConfirmAction() {
+  async function handleConfirmAction(settlementId?:string) {
     if (!current() || !pendingAction || submittingRef.current) {
       return;
     }
     const target = pendingAction;
-    if (!selectedItem || selectedItem.vendorId !== currentVendorId || target.targetIdentity !== selectedTargetRef.current || blockingError || loading || target.vendorFilter !== normalizedVendorFilter ||
+    if (target.action !== 'prepare' && (!selectedItem || selectedItem.vendorId !== currentVendorId || target.targetIdentity !== selectedTargetRef.current || blockingError || loading || target.vendorFilter !== normalizedVendorFilter ||
       target.itemId !== selectedItem.id || target.source !== selectedItem.source ||
       target.vendorId !== selectedItem.vendorId ||
       target.batchId !== (selectedItem.source === 'batch' ? selectedItem.batch.id : null) ||
-      !supportedActions.includes(target.action)) {
+      !supportedActions.includes(target.action))) {
       setPendingAction(null);
       setActionError('Payment selection changed. Select the item again.');
       return;
     }
+    if (target.action==='prepare' && (!settlementId || target.vendorId!==currentVendorId || target.ownerKey!==ownerKey || blockingError || loading)) return;
     const contextVersion = contextVersionRef.current;
-    const relevant = () => current() && contextVersionRef.current === contextVersion && selectedTargetRef.current === target.targetIdentity;
+    const relevant = () => current() && contextVersionRef.current === contextVersion && (target.action==='prepare' || selectedTargetRef.current === target.targetIdentity);
     const verifyResult = (result: PayoutBatch) => { if (!result.id || result.vendorId !== target.vendorId || (target.batchId && result.id !== target.batchId)) throw new Error('Payment result does not match the confirmed identity. Refresh current financial information before trying again.'); };
     submittingRef.current = true;
     setActionSubmitting(true);
@@ -723,9 +748,11 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
     setActionSuccess(null);
     try {
       let successMessage: string;
-      if (target.action === 'prepare' && target.requestId) {
-        verifyResult(await preparePayoutBatch(target.vendorId, target.requestId));
-        successMessage = 'Payment batch prepared.';
+      let preparedBatchId: string | undefined;
+      if (target.action === 'prepare' && target.requestId && settlementId) {
+        const result = await preparePayoutBatch(target.vendorId, settlementId, target.requestId);
+        successMessage = preparationMessage(result,target.vendorId,settlementId);
+        if (result.kind==='PAYOUT') preparedBatchId=result.batch.id;
       } else if (target.action === 'mark_review' && target.batchId) {
         verifyResult(await markPayoutBatchReview(target.batchId));
         successMessage = 'Payment batch moved to review.';
@@ -736,18 +763,26 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
         const seconds = eftTime.length === 5 ? ':00' : '';
         verifyResult(await markPayoutBatchPaid(target.batchId, {
           eftDeclaredAt: `${eftDate}T${eftTime}${seconds}${eftUtcOffset.trim()}`,
-          ...(target.r1Payment ? { eftAmountMinor: parseEnteredEftMinor(eftAmount) } : {}),
+          ...(target.compatible && confirmCashless ? {reconciliation:{confirmExecutedToFrozenDestination:true as const,
+            amountMinor:parseEnteredEftMinor(eftAmount),currency:target.compatible.currency,reason:actionReason.trim()}} : {}),
+          ...(target.r1Payment || target.compatible ? { eftAmountMinor: parseEnteredEftMinor(eftAmount) } : {}),
           paymentReference: paymentReference.trim() || undefined,
           internalNote: internalNote.trim() || undefined,
         }));
         successMessage = 'Payment marked paid.';
       } else if (target.action === 'cancel' && target.batchId) {
-        verifyResult(await cancelPayoutBatch(target.batchId));
+        if (target.compatible && !actionReason.trim()) throw new Error('Written reason is required.');
+        verifyResult(target.compatible ? await cancelPayoutBatch(target.batchId,{reason:actionReason.trim()}) : await cancelPayoutBatch(target.batchId));
         successMessage = 'Payment batch cancelled.';
       } else if (target.action === 'cancel_review' && target.batchId) {
         if (!actionReason.trim() || !confirmNoEft) throw new Error('Written reason and no-EFT confirmation are required.');
-        verifyResult(await cancelR1ReviewPayout(target.batchId, actionReason.trim()));
-        successMessage = 'R1 review cancelled; reservations released.';
+        if (target.compatible) {
+          verifyResult(await cancelPayoutBatch(target.batchId,{reason:actionReason.trim(),confirmEftNotSent:true}));
+          successMessage = 'Review cancelled. Payment allocation released.';
+        } else {
+          verifyResult(await cancelR1ReviewPayout(target.batchId, actionReason.trim()));
+          successMessage = 'R1 review cancelled; reservations released.';
+        }
       } else if (target.action === 'complete_cashless' && target.batchId) {
         if (!actionReason.trim() || !confirmNoEft || !confirmCashless) {
           throw new Error('Written reason, no-EFT and cashless confirmations are required.');
@@ -760,7 +795,9 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
       if (relevant()) {
         setActionSuccess(successMessage);
         setPendingAction(null);
+        await queryClient.invalidateQueries({queryKey:['finance']});
         await refetchQueue();
+        if (preparedBatchId && relevant() && !linkedPaymentId) setSelectedId('batch:'+preparedBatchId);
       }
     } catch (error) {
       if (relevant()) {
@@ -775,6 +812,10 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
   return (
     <section className="payment-preparation-workspace" aria-label="Selected Vendor payment working area">
       <p>Selected Vendor: <strong>{currentVendorName}</strong> · {currentVendorId}</p>
+      {!readiness && !loading && !blockingError && <button type="button" disabled={actionSubmitting}
+        onClick={()=>{if(current())setPendingAction({action:'prepare',source:'ready',itemId:'ready:'+currentVendorId,
+          vendorId:currentVendorId,vendorFilter:currentVendorId,batchId:null,requestId:crypto.randomUUID(),
+          r1Payment:false,ownerKey,paymentLabel:'Exact Settlement',targetIdentity:selectedTarget});}}>Request preparation</button>}
       {linked.error ? <p role="alert">The referenced payment is unavailable in this Vendor context. Verify the reference and switch Vendor manually if appropriate.</p> : null}
       {actionSuccess ? <p className="action-feedback action-success" role="status">{actionSuccess}</p> : null}
       {actionError ? <p className="action-feedback action-error" role="alert">{actionError}</p> : null}
@@ -1018,6 +1059,9 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
                     <MetadataRow label="Commission VAT" value={formatPaymentAmount(selectedItem.batch.commissionVatAmount)}/>
                     {hasAmount(selectedItem.batch.correctionCreditAmount)&&<MetadataRow label="Financial correction credit" value={formatPaymentAmount(selectedItem.batch.correctionCreditAmount)}/>}
                     {hasAmount(selectedItem.batch.correctionDeductionAmount)&&<MetadataRow label="Financial correction deduction" value={`-${formatPaymentAmount(selectedItem.batch.correctionDeductionAmount)}`}/>}
+                    {evidence.data?.sources.filter(s=>s.reference.type==='DIRECT_REFUND').map(s=>
+                      <MetadataRow key={s.recordId} label="Direct refund applied at Settlement Approval"
+                        value={formatFinanceMinor(s.amountMinor,evidence.data!.currency)}/>)}
                     <MetadataRow label="Settlement refund deductions" value={formatOptionalPaymentAmount(selectedItem.batch.refundAmount,'No recorded refund deduction')}/>
                     {hasAmount(selectedItem.batch.r1OffsetAmount)&&<MetadataRow label="Verified R1 payout offsets (refund/debt)" value={formatPaymentAmount(selectedItem.batch.r1OffsetAmount)}/>}
                     <MetadataRow label="Recorded debt offset" value={formatOptionalPaymentAmount(selectedItem.batch.debtOffsetAmount??selectedItem.batch.outstandingDebtAmount,'No recorded debt offset')}/>
@@ -1053,7 +1097,7 @@ function PaymentVendorWorkspace({currentVendorId, currentVendorName, ownerKey, i
           r1Payment={pendingAction.r1Payment}
           submitting={actionSubmitting}
           onCancel={() => setPendingAction(null)}
-          onConfirm={() => void handleConfirmAction()}
+          onConfirm={id => void handleConfirmAction(id)}
           onEftDateChange={setEftDate}
           onEftTimeChange={setEftTime}
           onEftUtcOffsetChange={setEftUtcOffset}

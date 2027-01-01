@@ -787,11 +787,31 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     } })).toEqual(applicationBefore);
   });
 
+  // Seed the released historical contract at insertion. Its trusted origin
+  // is immutable and the current Admin creator now always selects target.
+  async function historicalRefundDraft(input: Parameters<typeof approval.createDraftApproval>[0]) {
+    const preview=await approval.previewApproval(input.vendorId,input.periodStart,input.periodEnd,input);
+    const {grossSalesMinor,refundTotalMinor,commissionMinor,commissionVatMinor,netPayableMinor}=preview.summary;
+    const saved=await db.settlementApproval.create({data:{
+      vendorId:input.vendorId,periodStart:input.periodStart,periodEnd:input.periodEnd,
+      creationOrigin:'ADMIN_MANUAL',status:'DRAFT',currency:'TRY',grossSalesMinor,refundTotalMinor,
+      commissionMinor,commissionVatMinor,netPayableMinor,
+      sourceSnapshotJson:{vendorId:input.vendorId,candidateScope:preview.candidateScope,
+        periodStart:preview.periodStart,periodEnd:preview.periodEnd,generatedAt:new Date().toISOString()},
+      lines:{create:preview.lines.map(line=>({
+        financeLedgerEntryId:line.financeLedgerEntryId,lineType:line.lineType,amountMinor:line.amountMinor,
+        commissionMinor:line.commissionMinor,commissionVatMinor:line.commissionVatMinor,
+        payableImpactMinor:line.payableImpactMinor,sourceSnapshotJson:line.sourceSnapshotJson,
+      }))},
+    },include:{lines:true}});
+    return saved;
+  }
+
   async function ordinaryZeroNetDraft() {
     const f = await fixture();
     afterRunDate(f.runDate);
     const evidence = await ingestAcceptedTestRefund({ ...f, originalId: '' }, 'zero-net', '200.00', '200.00');
-    const draft = await approval.createAdminManualDraftApproval({ vendorId: f.vendorId });
+    const draft = await historicalRefundDraft({ vendorId: f.vendorId });
     expect(new Set(draft.lines.map((line) => line.financeLedgerEntryId)))
       .toEqual(new Set([f.ledgerId, evidence.refundFinanceLedgerEntryId]));
     expect(draft.netPayableMinor).toBe(0);
@@ -829,7 +849,7 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     expect(await db.settlementRefundAdjustment.count({ where: { vendorId: f.vendorId } })).toBe(0);
   });
 
-  async function negativeNetDraft() {
+  async function directRefundFixture() {
     const f = await fixture();
     afterRunDate(f.runDate);
     const evidence = await ingestAcceptedTestRefund({ ...f, originalId: '' }, 'negative-net', '10.00');
@@ -842,8 +862,15 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     await db.financeLedgerEntry.update({ where: { id: f.ledgerId },
       data: { createdAt: new Date(periodStart.getTime() - dayMs) } });
     const periodEnd = new Date(refundLedger.createdAt.getTime() + 1_000);
-    const draft = await approval.createAdminManualDraftApproval({ vendorId: f.vendorId,
-      candidateScope: 'date_range', periodStart, periodEnd, asOfDate: periodEnd });
+    const input={vendorId:f.vendorId,candidateScope:'date_range' as const,periodStart,periodEnd,asOfDate:periodEnd};
+    return {f,evidence,input};
+  }
+
+  async function negativeNetDraft() {
+    const {f,evidence,input}=await directRefundFixture();
+    // Historical fixture only. The released trusted Admin creator persisted
+    // ADMIN_MANUAL before 01C routed new Admin requests to target composition.
+    const draft = await historicalRefundDraft(input);
     expect(draft.lines.map((line) => [line.financeLedgerEntryId, line.lineType]))
       .toEqual([[evidence.refundFinanceLedgerEntryId, 'REFUND']]);
     // A 10.00 TRY gross refund reverses 8.80 TRY of frozen vendor payable.
@@ -883,6 +910,374 @@ suite('FIN-BUG-002 current cancelled scheduled cycle behavior (PostgreSQL 16 or 
     expect(after.lines).toEqual(before.lines);
     expect(await db.payoutBatch.count({ where: { vendorId: f.vendorId } })).toBe(0);
     expect(await db.settlementRefundAdjustment.count({ where: { vendorId: f.vendorId } })).toBe(0);
+  });
+
+  async function targetEarnings(vendorId:string, amountMinor:number) {
+    const {createEligibleTargetCapacity}=await import('../tests/support/settlement-monetary-evidence.js');
+    vi.setSystemTime(new Date(Date.now()+dayMs));
+    const periodStart=new Date();
+    const id=vendorId+'-earning-'+Date.now();
+    const orderId=id+'-order';
+    await db.shopifyOrder.create({data:{id:orderId,sourceShopifyOrderId:orderId,sourceShopifyOrderNumber:orderId}});
+    await createEligibleTargetCapacity(db,{vendorId,id,orderId,amountMinor,createdAt:periodStart});
+    vi.setSystemTime(new Date(Date.now()+10000));
+    return {vendorId,periodStart,periodEnd:new Date(),asOfDate:new Date(),candidateScope:'date_range' as const};
+  }
+
+  async function directState(vendorId:string) {
+    const reader=new PrismaClient({adapter:new PrismaPg({connectionString:databaseUrl})});
+    try {
+      return await reader.$transaction(async tx=>{
+        await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+        const result={
+          headers:await tx.settlementApproval.findMany({where:{vendorId},include:{lines:true},orderBy:{createdAt:'asc'}}),
+          apps:await tx.settlementMonetaryApplication.findMany({where:{vendorId},orderBy:{createdAt:'asc'}}),
+          payouts:await tx.payoutBatch.findMany({where:{vendorId},include:{lines:true}}),
+          allocations:await tx.settlementPaymentAllocation.findMany({where:{vendorId}}),
+          adjustments:await tx.settlementRefundAdjustment.count({where:{vendorId}}),
+          events:await tx.vendorBalanceEvent.count({where:{vendorId}}),
+          claims:await tx.payoutOffsetClaim.count({where:{vendorId}}),
+          ledger:await tx.financeLedgerEntry.findMany({where:{vendorId},include:{refundEvidenceSnapshot:true},orderBy:{id:'asc'}}),
+        };
+        if(process.env.DIRECT_REFUND_EVIDENCE){
+          const {appendFileSync}=await import('node:fs');
+          appendFileSync(process.env.DIRECT_REFUND_EVIDENCE,JSON.stringify({vendorId,...result})+'\n');
+        }
+        return result;
+      },{isolationLevel:'RepeatableRead'});
+    } finally {await reader.$disconnect();}
+  }
+
+  async function directPaymentActor(vendorId:string) {
+    const id=vendorId+'-admin';
+    await db.user.create({data:{id,email:id+'@example.test',name:'Synthetic Admin',role:'ADMIN',status:'active',passwordHash:'synthetic-not-a-login'}});
+    return id;
+  }
+
+  it('01C direct refund alone remains discoverable without a negative or zero DRAFT',async()=>{
+    const {f,evidence,input}=await directRefundFixture();
+    const before=await directState(f.vendorId);
+    const preview=await approval.previewMonetaryDraft(f.vendorId,input.periodStart,input.periodEnd,input);
+    expect(preview.monetaryEstimate).toMatchObject({baseNetMinor:0,netPayableMinor:0,outstandingDirectRefundMinor:880,applications:[]});
+    await expect(approval.createAdminManualDraftApproval(input)).rejects.toThrow('No eligible settlement rows');
+    expect(await directState(f.vendorId)).toEqual(before);
+    const read=await import('../backend/src/modules/finance/finance-read-model.service.js');
+    for(const audience of ['ADMIN','VENDOR'] as const){
+      const detail=await read.getFinancialSourceHistory({audience,vendorId:f.vendorId},{type:'DIRECT_REFUND',id:evidence.refundFinanceLedgerEntryId});
+      expect(detail).toMatchObject({outstandingMinor:'880',amounts:{originalMinor:'880',availableMinor:'880',targetProvisionalMinor:'0',targetFinalizedMinor:'0'}});
+    }
+  });
+
+  it.each([500,880,2000,100000])('01C direct refund against %s minor capacity is finalized once before exact payment',async amount=>{
+    const {f,evidence,draft:original}=await negativeNetDraft();
+    const actorId=await directPaymentActor(f.vendorId);
+    await approval.approveSettlementApproval(original.id,actorId);
+    const before=await directState(f.vendorId);
+    const payment=await import('../backend/src/modules/finance/settlement-payment.service.js');
+    const read=await import('../backend/src/modules/finance/finance-read-model.service.js');
+    const finance=await import('../backend/src/modules/finance/finance.service.js');
+    const {approveSettlementDraftInternally}=await import('../backend/src/modules/finance/settlement-auto-approval.service.js');
+    const scope={audience:'ADMIN' as const,vendorId:f.vendorId};
+    const request={...scope,actorId};
+    const query={pagination:'keyset',vendorId:f.vendorId,q:'',status:'all',workflow:'all',period:'all',highValueOnly:'false',labelTimeZone:'Europe/Istanbul'};
+    expect((await finance.getPayoutHistoryPage(request,query)).ready).toBeNull();
+    expect(await read.getSettlementOrderDetail(scope,original.id)).toMatchObject({preparation:{kind:'UNAVAILABLE',reason:'SETTLEMENT_PAYMENT_NEGATIVE_AUTHORITY'}});
+    const apply=async(capacity:number,used:number,remaining:number)=>{
+      const input=await targetEarnings(f.vendorId,capacity);
+      const initial=await directState(f.vendorId);
+      const preview=await approval.previewMonetaryDraft(f.vendorId,input.periodStart,input.periodEnd,input);
+      expect(preview.monetaryEstimate).toMatchObject({baseNetMinor:capacity,netPayableMinor:capacity-used,
+        applications:[{type:'DIRECT_REFUND',id:evidence.refundFinanceLedgerEntryId,amountMinor:used}]});
+      expect(await directState(f.vendorId)).toEqual(initial);
+      const draft=await approval.createAdminManualDraftApproval(input);
+      const reserved=await directState(f.vendorId);
+      expect(reserved.apps.at(-1)).toMatchObject({directRefundLedgerId:evidence.refundFinanceLedgerEntryId,
+        originalAmountMinor:880,amountMinor:used,signedEffectMinor:-used,status:'PROVISIONAL'});
+      expect(reserved.headers.at(-1)?.netPayableMinor).toEqual(capacity-used);
+      expect(reserved.payouts).toEqual(initial.payouts);
+      expect(await read.getFinancialSourceHistory(scope,{type:'DIRECT_REFUND',id:evidence.refundFinanceLedgerEntryId}))
+        .toMatchObject({outstandingMinor:String(remaining+used),amounts:{availableMinor:String(remaining),targetProvisionalMinor:String(used)}});
+      await approveSettlementDraftInternally({settlementApprovalId:draft.id,expectedVendorId:f.vendorId});
+      const approved=await directState(f.vendorId);
+      expect(approved.headers.at(-1)).toMatchObject({status:'APPROVED',netPayableMinor:capacity-used,approvedBy:'system:settlement_auto_approval'});
+      expect(approved.apps.at(-1)).toMatchObject({status:'FINALIZED',amountMinor:used});
+      expect(approved.apps.reduce((n,a)=>n+a.amountMinor,0)+remaining).toEqual(880);
+      expect(approved.headers[0]).toEqual(before.headers[0]);
+      expect(approved.ledger.find(r=>r.id===evidence.refundFinanceLedgerEntryId)).toEqual(before.ledger.find(r=>r.id===evidence.refundFinanceLedgerEntryId));
+      expect(approved).toMatchObject({adjustments:0,events:0,claims:0});
+      for(const audience of ['ADMIN','VENDOR'] as const){
+        const owner={...scope,audience};
+        const source=await read.getFinancialSourceHistory(owner,{type:'DIRECT_REFUND',id:evidence.refundFinanceLedgerEntryId});
+        expect(source).toMatchObject({outstandingMinor:String(remaining),amounts:{originalMinor:'880',targetProvisionalMinor:'0',targetFinalizedMinor:String(880-remaining),availableMinor:String(remaining)}});
+        expect(await read.getSettlementOrderDetail(owner,draft.id)).toMatchObject({applications:[{type:'DIRECT_REFUND',reference:{type:'DIRECT_REFUND',id:evidence.refundFinanceLedgerEntryId},amountMinor:String(used)}]});
+      }
+      const result=await payment.prepareSettlementPayment({vendorId:f.vendorId,settlementId:draft.id,actorId});
+      const state=await directState(f.vendorId);
+      expect(state.apps).toEqual(approved.apps);
+      if(capacity===used){
+        expect(result).toEqual({kind:'FINANCIAL_CLOSURE_NO_EFT',settlementId:draft.id});
+        expect(state.payouts).toEqual([]);
+        expect(state.allocations).toEqual([]);
+      } else {
+        expect(result).toMatchObject({kind:'PAYOUT',payment:{paymentAmountMinor:capacity-used,approvedAmountMinor:capacity-used}});
+        expect(state.payouts).toHaveLength(1);
+        expect(state.allocations).toHaveLength(1);
+        expect(Number(state.payouts[0].netAmount)*100).toBeCloseTo(capacity-used);
+        expect(await read.getPaymentEvidence(scope,state.payouts[0].id)).toMatchObject({sources:[{reference:{type:'DIRECT_REFUND',id:evidence.refundFinanceLedgerEntryId},amountMinor:String(used)}]});
+        await expect(payment.prepareSettlementPayment({vendorId:f.vendorId,settlementId:draft.id,actorId})).rejects.toThrow();
+        expect(await directState(f.vendorId)).toEqual(state);
+      }
+    };
+    await apply(amount,Math.min(amount,880),Math.max(880-amount,0));
+    if(amount===500)await apply(2000,380,0);
+  });
+
+  it('01C direct refund payment cancellation and repreparation preserve exact finalized ownership',async()=>{
+    const {f,evidence,draft:original}=await negativeNetDraft();
+    const actorId=await directPaymentActor(f.vendorId);
+    await approval.approveSettlementApproval(original.id,actorId);
+    const draft=await approval.createAdminManualDraftApproval(await targetEarnings(f.vendorId,2000));
+    await approval.approveSettlementApproval(draft.id,actorId);
+    const payment=await import('../backend/src/modules/finance/settlement-payment.service.js');
+    const read=await import('../backend/src/modules/finance/finance-read-model.service.js');
+    const input={vendorId:f.vendorId,settlementId:draft.id,actorId};
+    const prepared=await payment.prepareSettlementPayment(input);
+    if(prepared.kind!=='PAYOUT')throw new Error('Expected positive payment');
+    const first=await directState(f.vendorId);
+    await payment.cancelSettlementPayment({payoutBatchId:prepared.batch.id,actorId,reason:'Synthetic unsent DRAFT'});
+    const cancelled=await directState(f.vendorId);
+    expect(cancelled.apps).toEqual(first.apps);
+    expect(cancelled.allocations).toMatchObject([{status:'RELEASED',paymentAmountMinor:1120}]);
+    const second=await payment.prepareSettlementPayment(input);
+    expect(second).toMatchObject({kind:'PAYOUT',payment:{paymentAmountMinor:1120}});
+    const state=await directState(f.vendorId);
+    expect(state.apps).toEqual(first.apps);
+    expect(state.allocations.map(a=>a.status).sort()).toEqual(['ACTIVE','RELEASED']);
+    expect(state.payouts.map(p=>p.status).sort()).toEqual(['CANCELLED','DRAFT']);
+    const foreign=await db.vendor.create({data:{id:f.vendorId+'-foreign',name:'Synthetic foreign Vendor'}});
+    const reference={type:'DIRECT_REFUND' as const,id:evidence.refundFinanceLedgerEntryId};
+    for(const audience of ['ADMIN','VENDOR'] as const){
+      expect(await read.getFinancialSourceHistory({audience,vendorId:foreign.id},reference)).toBeNull();
+      const source=await read.getFinancialSourceHistory({audience,vendorId:f.vendorId},reference);
+      expect(source).toMatchObject({lifecycle:'APPLIED',outstandingMinor:'0'});
+    }
+    await expect(payment.prepareSettlementPayment({...input,vendorId:foreign.id})).rejects.toThrow();
+    await expect(payment.prepareSettlementPayment({...input,settlementId:original.id})).rejects.toThrow('SETTLEMENT_PAYMENT_NEGATIVE_AUTHORITY');
+    expect(await directState(f.vendorId)).toEqual(state);
+  });
+
+  it('01C direct refund cancellation releases only the provisional slice and preserves historical ownership',async()=>{
+    const {f,draft:original}=await negativeNetDraft();
+    await approval.approveSettlementApproval(original.id,'historical-admin');
+    const input=await targetEarnings(f.vendorId,500);
+    const draft=await approval.createAdminManualDraftApproval(input);
+    const finance=await import('../backend/src/modules/finance/finance.service.js');
+    await expect(finance.preparePayoutBatch({vendorId:f.vendorId},'admin')).rejects.toThrow('TARGET_REQUIRES_COMPATIBLE_CONSUMER');
+    await approval.cancelSettlementApproval(draft.id,'admin');
+    expect((await directState(f.vendorId)).apps).toMatchObject([{status:'RELEASED',amountMinor:500}]);
+    expect((await approval.createAdminManualDraftApproval(input)).netPayableMinor).toEqual(0);
+    expect((await directState(f.vendorId)).apps).toMatchObject([{status:'RELEASED',amountMinor:500},{status:'PROVISIONAL',amountMinor:500}]);
+  });
+
+  it('01C direct refund historical payout reservation excludes target use',async()=>{
+    const {f,draft:original}=await negativeNetDraft();
+    const actorId=await directPaymentActor(f.vendorId);
+    await approval.approveSettlementApproval(original.id,actorId);
+    const finance=await import('../backend/src/modules/finance/finance.service.js');
+    const batch=await finance.preparePayoutBatch({vendorId:f.vendorId},actorId);
+    expect(batch.netAmount).toEqual('-8.80');
+    const draft=await approval.createAdminManualDraftApproval(await targetEarnings(f.vendorId,2000));
+    expect(draft.netPayableMinor).toEqual(2000);
+    await approval.approveSettlementApproval(draft.id,actorId);
+    const state=await directState(f.vendorId);
+    expect(state.apps).toEqual([]);
+    expect(state.payouts[0].status).toBe('DRAFT');
+  });
+
+  it('01C direct refund already consumed by a historical payout is never reused',async()=>{
+    const {f,evidence,draft:original}=await negativeNetDraft();
+    const actorId=await directPaymentActor(f.vendorId);
+    await approval.approveSettlementApproval(original.id,actorId);
+    const capacity=await approval.createDraftApproval(await targetEarnings(f.vendorId,2000));
+    await approval.approveSettlementApproval(capacity.id,actorId);
+    const finance=await import('../backend/src/modules/finance/finance.service.js');
+    const historical=await finance.preparePayoutBatch({vendorId:f.vendorId},actorId);
+    expect(historical.netAmount).toEqual('11.20');
+    await finance.markPayoutBatchReview(historical.id);
+    await finance.markPayoutBatchPaid(historical.id,{
+      paidAt:new Date().toISOString(),paymentReference:f.vendorId+'-synthetic-historical-paid',
+    },actorId);
+    const later=await targetEarnings(f.vendorId,2000);
+    const newDraft=await approval.createAdminManualDraftApproval(later);
+    expect(newDraft.netPayableMinor).toEqual(2000);
+    await approval.approveSettlementApproval(newDraft.id,actorId);
+    const state=await directState(f.vendorId);
+    expect(state.apps).toEqual([]);
+    expect(state.payouts).toMatchObject([{status:'PAID'}]);
+    expect(state.payouts[0].netAmount.mul(100).toNumber()).toEqual(1120);
+    expect(state.payouts[0].lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({financeLedgerEntryId:evidence.refundFinanceLedgerEntryId}),
+    ]));
+    expect(state.headers.find(h=>h.id===original.id)?.netPayableMinor).toEqual(-880);
+    const reader=await import('../backend/src/modules/finance/finance-read-model.service.js');
+    expect(await reader.getFinancialSourceHistory({audience:'VENDOR',vendorId:f.vendorId},
+      {type:'DIRECT_REFUND',id:evidence.refundFinanceLedgerEntryId})).toMatchObject({
+        lifecycle:'APPLIED',outstandingMinor:'0',amounts:{legacyAppliedMinor:'880',targetFinalizedMinor:'0',availableMinor:'0'},
+      });
+  });
+
+  it('01C direct refund rejects an inconsistent zero header before finalization without changing committed evidence',async()=>{
+    const {f,draft:original}=await negativeNetDraft();
+    await approval.approveSettlementApproval(original.id,'historical-admin');
+    const draft=await approval.createAdminManualDraftApproval(await targetEarnings(f.vendorId,880));
+    await db.settlementApproval.update({where:{id:draft.id},data:{netPayableMinor:1}});
+    const before=await directState(f.vendorId);
+    await expect(approval.approveSettlementApproval(draft.id,'admin')).rejects.toThrow('SETTLEMENT_FINANCIAL_CONTRACT_TARGET_INCONSISTENT');
+    expect(await directState(f.vendorId)).toEqual(before);
+    expect(before.apps).toMatchObject([{status:'PROVISIONAL',amountMinor:880}]);
+    expect(before.payouts).toEqual([]);
+  });
+
+  it('01C direct refund competes across two target DRAFTs under the Vendor fence',async()=>{
+    const {f,draft:original}=await negativeNetDraft();
+    await approval.approveSettlementApproval(original.id,'historical-admin');
+    const first=await targetEarnings(f.vendorId,500);
+    const second=await targetEarnings(f.vendorId,2000);
+    const [a,b]=await Promise.all([approval.createAdminManualDraftApproval(first),approval.createAdminManualDraftApproval(second)]);
+    const reserved=await directState(f.vendorId);
+    expect(reserved.apps.reduce((n,x)=>n+x.amountMinor,0)).toEqual(880);
+    expect(a.netPayableMinor+b.netPayableMinor).toEqual(1620);
+    for(const d of [a,b])await approval.approveSettlementApproval(d.id,'admin');
+    const committed=await directState(f.vendorId);
+    expect(committed.apps.every(app=>app.status==='FINALIZED')).toBe(true);
+    expect(committed.apps.reduce((n,x)=>n+x.amountMinor,0)).toEqual(880);
+    expect(committed.payouts).toEqual([]);
+  });
+
+  it('01C direct refund qualified scheduled cancellation and Replacement reserve the same slice',async()=>{
+    const {f,draft:original,evidence}=await negativeNetDraft();
+    await approval.approveSettlementApproval(original.id,'historical-admin');
+    const earnings=await targetEarnings(f.vendorId,500);
+    const runDate=new Date(earnings.periodStart);
+    runDate.setUTCHours(0,0,0,0);
+    const periodEnd=new Date(runDate.getTime()+dayMs-1);
+    vi.setSystemTime(new Date(periodEnd.getTime()+1000));
+    const cycleKey='scheduled-settlement:'+f.vendorId+':'+runDate.toISOString().slice(0,10);
+    const draft=await approval.createAdminScheduledDraftApproval({vendorId:f.vendorId,periodEnd,asOfDate:periodEnd,
+      scheduledRunDate:runDate,scheduledPeriodEnd:periodEnd,scheduledCycleKey:cycleKey,candidateScope:'date_range'});
+    // A scheduled period includes the earlier eligible TRY 176 sale as well.
+    expect(draft.netPayableMinor).toEqual(17220);
+    const before=await freshSettlementMonetary(draft.id);
+    expect(before.applications).toMatchObject([{directRefundLedgerId:evidence.refundFinanceLedgerEntryId,amountMinor:880,status:'PROVISIONAL'}]);
+    await approval.cancelSettlementApproval(draft.id,'admin');
+    const request=await replacementRequest({...f,originalId:draft.id,runDate,periodEnd,cycleKey},'direct-refund');
+    const result=await replacementWriter.createControlledSettlementReplacementDraft(request);
+    expect((await replacementWriter.createControlledSettlementReplacementDraft(request)).outcome).toBe('REPLAYED');
+    const after=await freshSettlementMonetary(result.replacementSettlementApprovalId);
+    expect(after.calculation[0].effectiveCutoff).toEqual(before.calculation[0].effectiveCutoff);
+    expect(after.applications.filter(a=>a.status==='PROVISIONAL')).toMatchObject([{directRefundLedgerId:evidence.refundFinanceLedgerEntryId,amountMinor:880}]);
+    expect(after.applications.filter(a=>a.status==='RELEASED')).toHaveLength(1);
+    await approval.approveSettlementApproval(result.replacementSettlementApprovalId,request.adminUserId);
+    expect((await directState(f.vendorId)).apps.filter(a=>a.status==='FINALIZED')).toHaveLength(1);
+  });
+
+  it('01C direct refund invalid parent, competing parent and foreign authority cannot be consumed',async()=>{
+    const {f,draft:original}=await negativeNetDraft();
+    await approval.approveSettlementApproval(original.id,'historical-admin');
+    const draft=await approval.createAdminManualDraftApproval(await targetEarnings(f.vendorId,2000));
+    const before=await directState(f.vendorId);
+    const app=before.apps[0];
+    await expect(db.settlementMonetaryApplication.update({where:{id:app.id},data:{directRefundLedgerId:'missing-ledger'}})).rejects.toThrow();
+    await expect(db.settlementMonetaryApplication.update({where:{id:app.id},data:{sourceType:'VENDOR_DEBT'}})).rejects.toThrow();
+    await expect(db.settlementMonetaryApplication.update({where:{id:app.id},data:{directRefundLedgerId:null}})).rejects.toThrow();
+    expect(await directState(f.vendorId)).toEqual(before);
+    const foreign=await fixture();
+    await db.settlementMonetaryApplication.update({where:{id:app.id},data:{directRefundLedgerId:foreign.ledgerId}});
+    const conflicting=await directState(f.vendorId);
+    await expect(approval.approveSettlementApproval(draft.id,'admin')).rejects.toThrow();
+    expect(await directState(f.vendorId)).toEqual(conflicting);
+    expect(conflicting.headers.at(-1)?.status).toBe('DRAFT');
+  });
+
+  it('01C direct refund omitted from a legacy approved target is blocked without recalculation',async()=>{
+    const {f,draft:original}=await negativeNetDraft();
+    const actorId=await directPaymentActor(f.vendorId);
+    await approval.approveSettlementApproval(original.id,actorId);
+    const draft=await approval.createAdminManualDraftApproval(await targetEarnings(f.vendorId,2000));
+    await approval.approveSettlementApproval(draft.id,actorId);
+    // Reproduce the independently observed pre-correction record as a disposable
+    // fixture. No business service may rewrite an approved target this way.
+    await db.$transaction(async tx=>{
+      await tx.settlementMonetaryApplication.deleteMany({where:{settlementApprovalId:draft.id}});
+      await tx.settlementMonetaryCalculation.update({where:{settlementApprovalId:draft.id},data:{negativeAppliedMinor:0}});
+      await tx.settlementApproval.update({where:{id:draft.id},data:{netPayableMinor:2000}});
+    });
+    const payment=await import('../backend/src/modules/finance/settlement-payment.service.js');
+    const before=await directState(f.vendorId);
+    await expect(payment.prepareSettlementPayment({vendorId:f.vendorId,settlementId:draft.id,actorId}))
+      .rejects.toThrow('SETTLEMENT_PAYMENT_DIRECT_REFUND_OMITTED_BEFORE_APPROVAL');
+    const read=await import('../backend/src/modules/finance/finance-read-model.service.js');
+    expect(await read.getSettlementOrderDetail({vendorId:f.vendorId,audience:'ADMIN'},draft.id))
+      .toMatchObject({preparation:{kind:'UNAVAILABLE',reason:'SETTLEMENT_PAYMENT_DIRECT_REFUND_OMITTED_BEFORE_APPROVAL'}});
+    expect(await directState(f.vendorId)).toEqual(before);
+  });
+
+  it.each(['DRAFT','REVIEW'] as const)('01C direct omission blocks progression from a retained %s payment with no new evidence',async status=>{
+    const {f,draft:original}=await negativeNetDraft();
+    const actorId=await directPaymentActor(f.vendorId);
+    const payment=await import('../backend/src/modules/finance/settlement-payment.service.js');
+    const {upsertVendorBillingProfile}=await import('../backend/src/modules/vendors/vendor-billing-profile.service.js');
+    await upsertVendorBillingProfile(f.vendorId,{legalCompanyName:'Synthetic Vendor',taxNumber:'synthetic-tax',taxOffice:'Synthetic',
+      billingAddress:'Synthetic address',iban:'AT611904300234573201',bankBeneficiaryName:'Synthetic beneficiary'},
+      {actor:{userId:actorId,email:actorId+'@example.test'}});
+    // Seed a retained pre-fix payment with no application, then import the
+    // independently established original approval as a historical test fact.
+    const originalTime=new Date();
+    const target=await approval.createAdminManualDraftApproval(await targetEarnings(f.vendorId,2000));
+    await approval.approveSettlementApproval(target.id,actorId);
+    const prepared=await payment.prepareSettlementPayment({vendorId:f.vendorId,settlementId:target.id,actorId});
+    if(prepared.kind!=='PAYOUT')throw new Error('Expected legacy positive payment');
+    if(status==='REVIEW')await payment.reviewSettlementPayment(prepared.batch.id,actorId);
+    await db.settlementApproval.update({where:{id:original.id},data:{status:'APPROVED',approvedAt:originalTime,approvedBy:actorId}});
+    const before=await directState(f.vendorId);
+    expect(before.apps).toEqual([]);
+    expect(before.payouts[0]).toMatchObject({status,paidAt:null,paymentReference:null});
+    const attempt=status==='DRAFT'?payment.reviewSettlementPayment(prepared.batch.id,actorId):
+      payment.markSettlementPaymentPaid({payoutBatchId:prepared.batch.id,actorId,eftAmountMinor:2000,
+        paidAt:new Date().toISOString(),eftDeclaredAt:new Date(Date.now()-1000).toISOString(),paymentReference:'synthetic-omission'});
+    await expect(attempt).rejects.toThrow('SETTLEMENT_PAYMENT_DIRECT_REFUND_OMITTED_BEFORE_APPROVAL');
+    expect(await directState(f.vendorId)).toEqual(before);
+  });
+
+  it('01C direct provisional refund is protected against an independent adjustment and a lost DRAFT response',async()=>{
+    const {f,evidence,draft:original}=await negativeNetDraft();
+    await approval.approveSettlementApproval(original.id,'historical-admin');
+    const input=await targetEarnings(f.vendorId,500);
+    const committed=await approval.createAdminManualDraftApproval(input);
+    const before=await directState(f.vendorId);
+    await expect(approval.createAdminManualDraftApproval(input)).rejects.toThrow('No eligible settlement rows');
+    const {createSettlementRefundAdjustmentForRefundLedger}=await import('../backend/src/modules/finance/settlement-refund-adjustment.service.js');
+    expect(await createSettlementRefundAdjustmentForRefundLedger(db,{refundFinanceLedgerEntryId:evidence.refundFinanceLedgerEntryId,
+      refundRecordId:evidence.refundRecordId})).toBeNull();
+    expect(await directState(f.vendorId)).toEqual(before);
+    expect(before.apps).toMatchObject([{settlementApprovalId:committed.id,amountMinor:500,status:'PROVISIONAL'}]);
+    await approval.approveSettlementApproval(committed.id,'admin');
+    const final=await directState(f.vendorId);
+    await expect(approval.approveSettlementApproval(committed.id,'admin')).rejects.toThrow();
+    expect(await directState(f.vendorId)).toEqual(final);
+    expect(final.apps).toMatchObject([{amountMinor:500,status:'FINALIZED'}]);
+    expect(final.adjustments).toBe(0);
+  });
+
+  it('01C direct changed source evidence fails canonical Approval and leaves the reservation intact',async()=>{
+    const {f,evidence,draft:original}=await negativeNetDraft();
+    await approval.approveSettlementApproval(original.id,'historical-admin');
+    const draft=await approval.createAdminManualDraftApproval(await targetEarnings(f.vendorId,2000));
+    await db.financeLedgerEntry.update({where:{id:evidence.refundFinanceLedgerEntryId},data:{payoutStatus:'HOLD'}});
+    const before=await directState(f.vendorId);
+    await expect(approval.approveSettlementApproval(draft.id,'admin')).rejects.toThrow('SETTLEMENT_MONETARY_DIRECT_REFUND_PLAN_CHANGED');
+    expect(await directState(f.vendorId)).toEqual(before);
+    expect(before.apps).toMatchObject([{amountMinor:880,status:'PROVISIONAL'}]);
   });
 
   it('R-1: an approved SALE with a pending accepted-refund adjustment has no standalone payout', async () => {

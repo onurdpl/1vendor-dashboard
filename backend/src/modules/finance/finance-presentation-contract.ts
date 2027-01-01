@@ -68,6 +68,6 @@ export type FinanceDashboard = {
 
 /** Structural display input only. Never financial eligibility or execution permission. */
 export type PaymentPreparationPresentation =
- | {source:'ready'; dashboard:{payoutBatchSummary?:{outstandingDebtAmount?:string;debtOffsetPreviewAmount?:string}}}
+ | {source:'ready'; dashboard:{payoutBatchSummary?:{eligibleSettlementCount?:number;eligibleClosureCount?:number;outstandingDebtAmount?:string;debtOffsetPreviewAmount?:string}}}
  | {source:'batch'; batch:{status:string;netAmount?:string;refundAmount?:string;outstandingDebtAmount?:string;debtOffsetAmount?:string;remainingDebtAmount?:string;warning?:string|null}};
 export type PaymentPreparationIssue = 'Refund' | 'Debt' | 'Debt preview' | 'Review required';

@@ -148,3 +148,8 @@ Both required GitHub jobs run `node scripts/ci/wp5-wp6-read-model.mjs` in additi
 Each invocation creates a uniquely named disposable database, verifies cluster identity, owner and a random database provenance marker, uses the existing snapshot/bootstrap and unchanged migration identities, and runs all WP5 payment-history and WP6 search/date PostgreSQL cases by namespace. Both namespaces must contain only successful selected cases; filtered unrelated suites are not counted as acceptance. Actual identities, case results and independently verified database cleanup are retained as CI artifacts. The initial local runner failures and corrected results belong to the combined publication, not suppressed test outcomes.
 
 The combined browser harness waits for the existing Vendor selector shell before choosing its role-specific control. Exact related-source navigation first opens its existing disclosure and uses matching typed synthetic source identities. No production timing, financial assertion, retry or timeout policy changed.
+
+
+## 01C compatible payment regression
+
+The existing settlement-payment-compatible real scenario includes a signed historical refund, a partial target application, zero closure and the original TRY 900 payment. Inspect eligibility in both Admin entry points and the source balance with the actual roles. The independent database check covers one finalized 500-minor application against 880, a 380 residual, zero-net closure and the original payment cancellation and recorded EFT evidence. The two clean Docker campaigns retain their existing gates.

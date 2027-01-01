@@ -34,6 +34,7 @@ const prismaMock = vi.hoisted(() => ({
     count: vi.fn(),
     findMany: vi.fn(),
   },
+  settlementMonetaryApplication: {findMany: vi.fn()},
   settlementApprovalLine: {
     findMany: vi.fn(),
   },
@@ -426,6 +427,7 @@ describe('payout batch preparation', () => {
     prismaMock.payoutOffsetClaim.findMany.mockReset();
     prismaMock.payoutOffsetClaim.findMany.mockResolvedValue([]);
     prismaMock.settlementApprovalLine.findMany.mockReset();
+    prismaMock.settlementMonetaryApplication.findMany.mockResolvedValue([]);
     prismaMock.settlementApprovalLine.findMany.mockResolvedValue([]);
     prismaMock.financialCorrectionCredit.findFirst.mockReset();
     prismaMock.financialCorrectionCredit.findFirst.mockResolvedValue(null);

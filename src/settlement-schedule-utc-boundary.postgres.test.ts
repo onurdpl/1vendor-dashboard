@@ -322,6 +322,8 @@ suite('scheduled settlement UTC day-end baseline (PostgreSQL 16 or 18)', () => {
 
     const manualVendorId = manual.candidates[0].vendorId;
     const verified = await approval.createAdminManualDraftApproval({ vendorId: manualVendorId });
+    expect(await db.$queryRaw`SELECT "status","contractVersion" FROM "SettlementMonetaryCalculation" WHERE "settlementApprovalId"=${verified.id}`)
+      .toEqual([{status:'PROVISIONAL',contractVersion:'SETTLEMENT_SOURCES_V1'}]);
     expect((await db.settlementApproval.findUniqueOrThrow({ where: { id: verified.id } })).creationOrigin)
       .toBe('ADMIN_MANUAL');
 

@@ -3,13 +3,14 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import { requireValidIban } from '../../lib/iban-validation.js';
 import { coordinateFinancialVendor } from './financial-vendor-coordination.service.js';
+import { readDirectRefundAuthority } from './settlement-approval.service.js';
 import { resolveSettlementFinancialContract } from './settlement-financial-contract.service.js';
 import { hasApprovedOpenReturnHold } from './settlement-return-hold.service.js';
 import { customerCancellationFinanceHoldSelect, hasActiveCustomerCancellationFinanceHold } from './customer-cancellation-finance-hold.service.js';
 import { hasActiveVendorBlockedFinanceHold, hasBlockingCancelRefundReviewStatus } from './cancel-refund-review-hold.service.js';
 import { assertNoOpenFinanceIntegrityAlertForMoneyMovement } from './finance-integrity-alert.service.js';
 import { parseAdminDeclaredEftTime } from './manual-eft-attestation.js';
-import { prepareHistoricalSettlementPaymentInTransaction, validateHistoricalSettlementPaymentInTransaction, completeHistoricalSettlementPaymentInTransaction, cancelDraftPayoutBatchWithClient, cancelReviewPayoutBatchWithClient } from './finance.service.js';
+import { runOrdinaryPayoutPreparation, prepareHistoricalSettlementPaymentInTransaction, validateHistoricalSettlementPaymentInTransaction, completeHistoricalSettlementPaymentInTransaction, cancelDraftPayoutBatchWithClient, cancelReviewPayoutBatchWithClient } from './finance.service.js';
 
 type Tx = Prisma.TransactionClient;
 const active = ['DRAFT','REVIEW','APPROVED','EXECUTION_PENDING','PAID','PAID_PLACEHOLDER','CASHLESS_COMPLETED'] as const;
@@ -41,7 +42,31 @@ async function header(tx: Tx, settlementId: string, vendorId: string) {
 }
 async function eligible(tx:Tx, state:Awaited<ReturnType<typeof header>>, ownBatchId?:string) {
   const {h,contract}=state;
-  if (contract.contract==='SETTLEMENT_SOURCES_V1' && state.membership.applications.some(a=>a.status!=='FINALIZED')) failure('APPLICATION_NOT_FINALIZED');
+  if (contract.contract==='SETTLEMENT_SOURCES_V1') {
+    if (state.membership.applications.some(a=>a.status!=='FINALIZED')) failure('APPLICATION_NOT_FINALIZED');
+    const calculation=await tx.settlementMonetaryCalculation.findUniqueOrThrow({where:{settlementApprovalId:h.id}});
+    const applicationKeys=new Set(state.membership.applications.map(application=>application.sourceKey));
+    const refunds=await readDirectRefundAuthority(tx,h.vendorId,undefined,applicationKeys);
+    for(const source of refunds){
+      const applied=applicationKeys.has(JSON.stringify(['DIRECT_REFUND',source.id]));
+      if(applied && !source.eligible) failure('DIRECT_REFUND_AUTHORITY_CHANGED');
+      // A current balance alone cannot prove a historical omission. Require a
+      // qualifying approved original before both selection and the frozen cutoff,
+      // with no competing historical or target use and positive unused capacity.
+      if(!applied && source.eligible && source.provableSince && source.provableSince<=h.createdAt &&
+        source.at<=h.createdAt && source.at<=calculation.effectiveCutoff &&
+        source.provableSince<=calculation.effectiveCutoff && h.approvedAt && source.provableSince<=h.approvedAt &&
+        calculation.baseNetMinor>calculation.negativeAppliedMinor && !h.replacesSettlementApprovalId)
+        failure('DIRECT_REFUND_OMITTED_BEFORE_APPROVAL');
+    }
+    for(const app of state.membership.applications){
+      if(app.sourceKey.startsWith('["DIRECT_REFUND",') &&
+        !refunds.some(source=>JSON.stringify(['DIRECT_REFUND',source.id])===app.sourceKey))
+        failure('DIRECT_REFUND_AUTHORITY_CHANGED');
+    }
+  } else if(h.lines.some(l=>l.lineType==='REFUND') && await tx.settlementMonetaryApplication.count({
+    where:{directRefundLedgerId:{in:h.lines.filter(l=>l.lineType==='REFUND').map(l=>l.financeLedgerEntryId)},status:{in:['PROVISIONAL','FINALIZED']}}
+  })) failure('DIRECT_REFUND_ALREADY_OWNED');
   for (const l of h.lines) {
     const ledger=l.financeLedgerEntry;const allocation=ledger.vendorAllocation;
     if (ledger.vendorId!==h.vendorId || ledger.voidedAt || !allocation) failure('LEDGER_AUTHORITY_CHANGED');
@@ -64,26 +89,32 @@ function amountMinor(n:Prisma.Decimal){const v=n.mul(100);if(!v.isInteger()||!Nu
  * This propagates the caller snapshot and invokes no preparation/banking writer.
  */
 export async function readSettlementPaymentRestrictionInTransaction(tx:Tx, settlementId:string, vendorId:string, ownBatchId?:string) {
-  const state=await header(tx,settlementId,vendorId);
-  try { await eligible(tx,state,ownBatchId); return {restricted:false,reason:null}; }
+  try {
+    const state=await header(tx,settlementId,vendorId);
+    if(state.contract.netPayableMinor<0)failure('NEGATIVE_AUTHORITY');
+    await eligible(tx,state,ownBatchId);
+    return {restricted:false,reason:null};
+  }
   catch(error) {
-    if(error instanceof Error && (error.message.startsWith('SETTLEMENT_PAYMENT_') || error.name==='FinanceIntegrityMoneyMovementBlockedError'))
+    if(error instanceof Error && (error.message.startsWith('SETTLEMENT_PAYMENT_') || error.message.startsWith('SETTLEMENT_FINANCIAL_CONTRACT_') ||
+        error.message.startsWith('SETTLEMENT_MONETARY_DIRECT_REFUND_') || error.name==='FinanceIntegrityMoneyMovementBlockedError'))
       return {restricted:true,reason:error.name==='FinanceIntegrityMoneyMovementBlockedError'?'FINANCE_INTEGRITY_RESTRICTION':error.message};
     throw error;
   }
 }
 
 export async function prepareSettlementPayment(input:{settlementId:string;vendorId:string;actorId:string}) {
- return prisma.$transaction(async tx=>{
+ return runOrdinaryPayoutPreparation(input.vendorId,async (tx,verifiedVendor)=>{
   await admin(tx,input.actorId);
   if((await coordinateFinancialVendor(tx,input.vendorId)).length!==1)failure('VENDOR_MISSING');
   await tx.$queryRaw`SELECT "id" FROM "SettlementApproval" WHERE "id"=${input.settlementId} FOR UPDATE`;
-  const state=await header(tx,input.settlementId,input.vendorId);await eligible(tx,state);
-  if(state.contract.netPayableMinor===0)return {kind:'FINANCIAL_CLOSURE_NO_EFT' as const,settlementId:input.settlementId};
+  const state=await header(tx,input.settlementId,input.vendorId);
   if(state.contract.netPayableMinor<0)failure('NEGATIVE_AUTHORITY');
+  await eligible(tx,state);
+  if(state.contract.netPayableMinor===0)return {kind:'FINANCIAL_CLOSURE_NO_EFT' as const,settlementId:input.settlementId};
   if(await tx.settlementPaymentAllocation.count({where:{settlementApprovalId:input.settlementId,status:{in:['ACTIVE','COMPLETED']}}}))failure('ALREADY_ALLOCATED');
   const batch=state.contract.contract==='HISTORICAL'
-    ? await prepareHistoricalSettlementPaymentInTransaction(tx,input,input.actorId)
+    ? await prepareHistoricalSettlementPaymentInTransaction(tx,input,input.actorId,verifiedVendor)
     : await tx.payoutBatch.create({data:{vendorId:input.vendorId,status:'DRAFT',currency:state.h.currency,
       grossAmount:state.h.grossSalesMinor/100,commissionAmount:state.h.commissionMinor/100,
       commissionVatAmount:state.h.commissionVatMinor/100,refundAmount:state.h.refundTotalMinor/100,
@@ -97,7 +128,7 @@ export async function prepareSettlementPayment(input:{settlementId:string;vendor
     settlementApprovalId:input.settlementId,vendorId:input.vendorId,currency:state.h.currency,financialContract:state.contract.contract,
     approvedAmountMinor:state.h.netPayableMinor,paymentAmountMinor:net,status:'ACTIVE',membershipJson:state.membership}});
   return {kind:'PAYOUT' as const,payment,batch};
- },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
+ },true);
 }
 
 async function identity(tx:Tx,id:string,actorId:string){

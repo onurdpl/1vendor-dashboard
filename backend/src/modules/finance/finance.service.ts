@@ -2218,7 +2218,7 @@ export async function getVendorFinanceDashboard(
         settlementApproval: { vendorId, currency: 'TRY', status: 'APPROVED' },
         payoutLines: { none: { status: { in: ['ACTIVE', 'PAID'] } } },
       },
-      select: { amountMinor: true,
+      select: { amountMinor: true, creditId:true,
         credit: { select: { vendorId: true, currency: true, amountMinor: true,
           authority: { select: { vendorId: true, currency: true, economicDirection: true,
             applicationRoute: true, vendorPayableDifferenceMinor: true, appliedAt: true,
@@ -2306,12 +2306,30 @@ export async function getVendorFinanceDashboard(
     return sum + calculateEntryBatchAmounts(entry, profile).netAmount;
   }, 0);
   const payoutStatus = summaryEntries[0]?.payoutStatus?.toLowerCase() ?? 'pending';
+  // The Ready queue represents exact approved units. Historical signed rows
+  // are not independently payable and target applications are already netted.
+  const approvedUnits=await readClient.settlementApproval.findMany({
+    where:{vendorId,status:'APPROVED',approvedAt:{not:null},netPayableMinor:{gte:0},
+      paymentAllocations:{none:{status:{in:['ACTIVE','COMPLETED']}}}},
+    select:{id:true,netPayableMinor:true,monetaryCalculation:{select:{status:true}},
+      lines:{select:{financeLedgerEntryId:true}},correctionCreditLines:{where:{status:'ACTIVE'},select:{creditId:true}}},
+  });
+  const {readSettlementPaymentRestrictionInTransaction}=await import('./settlement-payment.service.js');
+  const readyUnits=await Promise.all(approvedUnits.map(async unit=>({
+    unit,restriction:await readSettlementPaymentRestrictionInTransaction(readClient,unit.id,vendorId),
+  })));
+  const eligibleUnits=readyUnits.filter(r=>!r.restriction.restricted).map(r=>r.unit);
+  const targetUnits=eligibleUnits.filter(u=>u.monetaryCalculation);
+  const historicalUnits=eligibleUnits.filter(u=>!u.monetaryCalculation);
+  const historicalIds=new Set(historicalUnits.map(u=>u.id));
+  const historicalCredits=eligibleCreditLines.filter(l=>historicalUnits.some(u=>u.correctionCreditLines.some(c=>c.creditId===l.creditId)));
   const payoutBatchEligibility = summaryEntries.reduce(
     (summary, entry) => {
       if (hasDraftSettlementReview(entry)) {
         return summary;
       }
-      if (!isEntryEligibleForPayoutBatch(entry)) {
+      if (!entry.settlementApprovalLines.some(l=>historicalIds.has(l.settlementApproval.id)) ||
+          !isEntryEligibleForPayoutBatch(entry)) {
         const settlement = buildSettlement(entry);
         const type = normalizeType(entry.entryType);
         return {
@@ -2336,14 +2354,16 @@ export async function getVendorFinanceDashboard(
       blockedRowCount: 0,
     },
   );
-  for (const line of eligibleCreditLines) {
+  for (const line of historicalCredits) {
     assertFinancialCorrectionCreditSource(line.credit);
     if (line.amountMinor !== line.credit.amountMinor) throw new Error('Financial Correction Credit settlement source is inconsistent.');
   }
-  const eligibleCreditMinor = eligibleCreditLines.reduce((sum, line) => sum + line.amountMinor, 0);
-  const eligibleNetTotalMinor = toMinorUnits(payoutBatchEligibility.eligibleNetAmount) + eligibleCreditMinor;
+  const eligibleCreditMinor = historicalCredits.reduce((sum, line) => sum + line.amountMinor, 0);
+  const historicalNetMinor = toMinorUnits(payoutBatchEligibility.eligibleNetAmount) + eligibleCreditMinor;
+  const targetNetMinor = targetUnits.reduce((total,u)=>total+u.netPayableMinor,0);
+  const eligibleNetTotalMinor = historicalNetMinor + targetNetMinor;
   const debtPreview = calculateVendorDebtOffset({
-    grossPayableMinor: Math.max(eligibleNetTotalMinor, 0),
+    grossPayableMinor: Math.max(historicalNetMinor, 0),
     outstandingDebtMinor: vendorBalance.outstandingDebtMinor,
   });
 
@@ -2369,14 +2389,16 @@ export async function getVendorFinanceDashboard(
       outstandingVendorDebt: toAmountString(vendorBalance.outstandingDebtMinor / 100),
       netPayableAfterDebt: toAmountString(
         (eligibleNetTotalMinor > 0
-          ? debtPreview.netPayableMinor
+          ? debtPreview.netPayableMinor + targetNetMinor
           : eligibleNetTotalMinor) / 100,
       ),
     },
     profile,
     payoutBatchSummary: {
-      eligibleRowCount: payoutBatchEligibility.eligibleRowCount,
-      eligibleCreditCount: eligibleCreditLines.length,
+      eligibleRowCount: payoutBatchEligibility.eligibleRowCount + targetUnits.reduce((n,u)=>n+u.lines.length,0),
+      eligibleSettlementCount: eligibleUnits.length,
+      eligibleClosureCount: eligibleUnits.filter(unit=>unit.netPayableMinor===0).length,
+      eligibleCreditCount: historicalCredits.length + targetUnits.reduce((n,u)=>n+u.correctionCreditLines.length,0),
       eligibleCreditAmount: toAmountString(eligibleCreditMinor / 100),
       eligibleNetAmount: toAmountString(eligibleNetTotalMinor / 100),
       blockedRowCount: payoutBatchEligibility.blockedRowCount,
@@ -2384,7 +2406,7 @@ export async function getVendorFinanceDashboard(
       debtOffsetPreviewAmount: toAmountString(debtPreview.debtOffsetMinor / 100),
       netEligibleAfterDebtOffset: toAmountString(
         (eligibleNetTotalMinor > 0
-          ? debtPreview.netPayableMinor
+          ? debtPreview.netPayableMinor + targetNetMinor
           : eligibleNetTotalMinor) / 100,
       ),
       remainingDebtAfterPreview: toAmountString(debtPreview.remainingDebtMinor / 100),
@@ -2874,18 +2896,31 @@ export async function preparePayoutBatch(
     throw new Error('vendorId is required.');
   }
 
+  return runOrdinaryPayoutPreparation(input.vendorId, (tx, verified) =>
+    preparePayoutBatchInTransaction(tx, input, createdByUserId, false, verified));
+}
+
+/** The historical executor retains its original confirmed-rollback retry and
+ * failure evidence. Target payments must never enter that retry policy. */
+export async function runOrdinaryPayoutPreparation<T>(
+  vendorId: string,
+  execute: (tx: Prisma.TransactionClient, verified: (id: string) => void) => Promise<T>,
+  historicalOnly = false,
+): Promise<T> {
   let verifiedVendorId: string | null = null;
   for (let attempt = 1; ; attempt += 1) {
+    let verifiedThisAttempt = false;
     try {
-      return await observePostgresOperation({owner:'ordinary-payout',operationId:input.vendorId!,vendorId:input.vendorId!},()=>prisma.$transaction((tx) => preparePayoutBatchInTransaction(tx, input, createdByUserId, false, (id) => { verifiedVendorId = id; }), {
-        isolationLevel: 'ReadCommitted',
-      }));
+      return await observePostgresOperation({owner:'ordinary-payout',operationId:vendorId,vendorId},()=>prisma.$transaction(
+        tx => execute(tx, id => { verifiedVendorId = id; verifiedThisAttempt = true; }), {
+          isolationLevel: 'ReadCommitted',
+        }));
     } catch (error) {
       const observed = confirmedPostgresAbort(error, 'ordinary-payout');
       const supportedObserved = observed?.sqlState === '40001' || observed?.sqlState === '40P01' && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
       const supportedNative = POSTGRES_AUTHORITY_RUNTIME.client === '6.19.3' && error instanceof Prisma.PrismaClientKnownRequestError && error.clientVersion === '6.19.3' &&
         (error.code === 'P2034' || error.code === 'P2010' && error.meta?.code === '40001');
-      if (!supportedObserved && !supportedNative) {
+      if ((historicalOnly && !verifiedThisAttempt) || (!supportedObserved && !supportedNative)) {
         throw error;
       }
       if (attempt === 2) {
@@ -3242,6 +3277,11 @@ async function preparePayoutBatchInTransaction(
       isFullOrderCancelled(entry.vendorAllocation?.order));
     const customerCancellationHeldEntries = entries.filter((entry) =>
       hasActiveCustomerCancellationFinanceHold(entry.vendorAllocation));
+    const directOwners = await tx.settlementMonetaryApplication.findMany({
+      where:{vendorId:input.vendorId,sourceType:'DIRECT_REFUND',status:{in:['PROVISIONAL','FINALIZED']}},
+      select:{directRefundLedgerId:true},
+    });
+    const directIds = new Set(directOwners.map(a=>a.directRefundLedgerId));
     const approvedCandidates = entries.flatMap((entry) =>
       entry.settlementApprovalLines.map((settlementLine) => ({
         entry,
@@ -3249,7 +3289,7 @@ async function preparePayoutBatchInTransaction(
       }))
     );
     const allEligibleCandidates = approvedCandidates.filter(({ entry, settlementLine }) =>
-      isApprovedSettlementLineEligibleForPayout(settlementLine, r1EligibleProjection(entry))
+      !directIds.has(entry.id) && isApprovedSettlementLineEligibleForPayout(settlementLine, r1EligibleProjection(entry))
     );
     const eligibleCandidates = allEligibleCandidates.filter(({settlementLine})=>!compatibleSettlementId||settlementLine.settlementApproval.id===compatibleSettlementId);
     // A payout must not select only the apparently eligible lines of an approved
@@ -3262,6 +3302,9 @@ async function preparePayoutBatchInTransaction(
       for (const line of entry.settlementApprovalLines) {
         blockedApprovalReasons.set(line.settlementApproval.id, risk.reason ?? REFUND_EVIDENCE_UNVERIFIED_REASON);
       }
+    }
+    for (const {entry,settlementLine} of approvedCandidates) {
+      if(directIds.has(entry.id))blockedApprovalReasons.set(settlementLine.settlementApproval.id,'SETTLEMENT_PAYMENT_DIRECT_REFUND_ALREADY_OWNED');
     }
     const selectedBlockedApproval = eligibleCandidates.find(({ settlementLine }) =>
       blockedApprovalReasons.has(settlementLine.settlementApproval.id));
@@ -5214,10 +5257,10 @@ export async function upsertVendorFinancialProfile(
 /** Compatible per-Settlement historical owner. Caller owns economic Vendor.
  * Existing monetary formulas/selected line checks are reused, never target money. */
 export async function prepareHistoricalSettlementPaymentInTransaction(tx:Prisma.TransactionClient,
- input:{vendorId:string;settlementId:string},actorId:string) {
+ input:{vendorId:string;settlementId:string},actorId:string,verifiedVendor:(id:string)=>void) {
  const c=await resolveSettlementFinancialContract(tx,input.settlementId,input.vendorId);
  if(c.contract!=='HISTORICAL'||c.status!=='APPROVED')throw new Error('HISTORICAL_PAYMENT_AUTHORITY_REQUIRED');
- const batch=await preparePayoutBatchInTransaction(tx,{vendorId:input.vendorId},actorId,false,undefined,input.settlementId);
+ const batch=await preparePayoutBatchInTransaction(tx,{vendorId:input.vendorId},actorId,false,verifiedVendor,input.settlementId);
  return {...batch,netAmount:new Prisma.Decimal(batch.netAmount)};
 }
 export async function validateHistoricalSettlementPaymentInTransaction(tx:Prisma.TransactionClient,id:string){
@@ -5267,7 +5310,9 @@ function getPaymentPeriodKey(item: HistoryQueueItem) {
 function getPaymentLabel(item: HistoryQueueItem,zone='UTC') {
   if (item.source === 'ready') {
     return {
-      primary: 'Preparation estimate',
+      primary: item.dashboard.payoutBatchSummary?.eligibleClosureCount &&
+        item.dashboard.payoutBatchSummary.eligibleClosureCount===item.dashboard.payoutBatchSummary.eligibleSettlementCount
+        ? 'Financial closure without EFT' : 'Preparation estimate',
       secondary: `${item.dashboard.payoutBatchSummary?.eligibleRowCount ?? 0} eligible ledger records${(item.dashboard.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0 ? ` · ${item.dashboard.payoutBatchSummary?.eligibleCreditCount} correction credit` : ''}`,
     };
   }
@@ -5416,7 +5461,7 @@ export async function getPayoutHistoryPage(scope:import('./finance.types.js').Fi
  // Match existing real frontend transport formatting for Ready search/high-value predicates only.
  const money=(v:string)=>Number(v).toLocaleString('en-US',{style:'currency',currency:'TRY',minimumFractionDigits:2,maximumFractionDigits:2});
  const displayed={...dashboard,summary:{...dashboard.summary,grossSales:money(dashboard.summary.grossSales),payableBalance:money(dashboard.summary.payableBalance??'0')},payoutBatchSummary:summary?{...summary,eligibleNetAmount:money(summary.eligibleNetAmount),netEligibleAfterDebtOffset:money(summary.netEligibleAfterDebtOffset)}:summary};
- const ready:HistoryQueueItem|null=summary&&((summary.eligibleCreditCount??0)>0||summary.eligibleRowCount>0)?{source:'ready',id:'ready:'+scope.vendorId,vendorId:scope.vendorId,dashboard:displayed}:null;
+ const ready:HistoryQueueItem|null=summary&&(summary.eligibleSettlementCount??0)>0?{source:'ready',id:'ready:'+scope.vendorId,vendorId:scope.vendorId,dashboard:displayed}:null;
  const items:HistoryQueueItem[]=[...(ready?[ready]:[]),...mapped.map(batch=>({source:'batch' as const,id:'batch:'+batch.id,vendorId:batch.vendorId,batch}))];
  const advanced=items.filter(item=>matchesStatusFilter(item,q.status)&&(q.period==='all'||getPaymentPeriodKey(item)===q.period)&&(q.highValueOnly!=='true'||Math.abs(getAmountValue(getNetPayable(item)))>=100000)&&referenceMatch(q.q,[buildSearchHaystack(item,vendor.name,q.labelTimeZone)]));
  const tabs=['all','ready_to_prepare','draft','review','approved','paid','cashless_completed','cancelled'],workflowCounts=Object.fromEntries(tabs.map(tab=>[tab,advanced.filter(item=>matchesWorkflow(item,tab)).length]));

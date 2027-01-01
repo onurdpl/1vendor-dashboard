@@ -60,6 +60,7 @@ async function assertBeforeSettlement(db: Pick<typeof prisma, 'financeLedgerEntr
     include: {
       settlementApprovalLines: { include: { settlementApproval: { select: { status: true } } } },
       payoutBatchLines: { select: { id: true } },
+      directRefundApplications: { where: { status: { in: ['PROVISIONAL','FINALIZED'] } }, select: { id: true } },
     },
   });
   if (ids[0] === ids[1] || rows.length !== 2) return fail('HISTORICAL_FINANCE_MISMATCH');
@@ -69,7 +70,7 @@ async function assertBeforeSettlement(db: Pick<typeof prisma, 'financeLedgerEntr
         row.vendorAllocationId !== preview.vendorAllocationId || row.voidedAt || row.supersededByLedgerId) {
       return fail('HISTORICAL_FINANCE_MISMATCH');
     }
-    if (row.settlementApprovalLines.some((line) => line.settlementApproval.status !== 'CANCELLED')) {
+    if (row.directRefundApplications.length || row.settlementApprovalLines.some((line) => line.settlementApproval.status !== 'CANCELLED')) {
       return fail('ACTIVE_SETTLEMENT_EXISTS');
     }
     if (row.payoutBatchLines.length > 0) return fail('PAYOUT_ALREADY_EXISTS');

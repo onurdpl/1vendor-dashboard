@@ -430,8 +430,11 @@ export async function createSettlementRefundAdjustmentForRefundLedger(
       amount: true,
       payoutStatus: true,
       settlementStatus: true,
+      voidedAt: true,
       commissionPercentSnapshot: true,
       commissionVatPercentSnapshot: true,
+      directRefundApplications: { where: { status: { in: ['PROVISIONAL','FINALIZED'] } }, select: { id: true } },
+      settlementApprovalLines: { where: { settlementApproval: { status: { in: ['DRAFT','APPROVED'] } } }, select: { id: true } },
       vendorAllocation: {
         select: {
           sourceShopifyOrderId: true,
@@ -496,7 +499,8 @@ export async function createSettlementRefundAdjustmentForRefundLedger(
     },
   });
 
-  if (!refundLedgerEntry || normalize(refundLedgerEntry.entryType) !== 'REFUND') {
+  if (!refundLedgerEntry || isLedgerVoided(refundLedgerEntry) || normalize(refundLedgerEntry.entryType) !== 'REFUND' ||
+      refundLedgerEntry.directRefundApplications?.length || refundLedgerEntry.settlementApprovalLines?.length) {
     return null;
   }
 

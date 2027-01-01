@@ -1,3 +1,5 @@
+import { verifyNormalizedRefundEvidenceHash } from './refund-evidence-normalizer.service.js';
+import {readAvailableMonetarySources, planMonetaryApplications} from './settlement-monetary-application.service.js';
 import {copyDraftSaleQuantities} from './sale-quantity-evidence.service.js';
 import { assertHistoricalMonetaryPreparation, reserveSettlementMonetaryApplications, validateSettlementMonetaryApplications, finalizeSettlementMonetaryApplications, releaseSettlementMonetaryApplications, readMonetaryCalculation } from './settlement-monetary-application.service.js';
 import { coordinateFinancialVendor } from './financial-vendor-coordination.service.js';
@@ -284,6 +286,7 @@ export type SettlementApprovalTotalsDto = {
 };
 
 export type SettlementApprovalPreviewDto = {
+  monetaryEstimate?: {outstandingDirectRefundMinor?:number;cutoff:string;baseNetMinor:number;netPayableMinor:number;applications:Array<{type:string;id:string;amountMinor:number}>};
   ok: true;
   writesPerformed: false;
   vendorId: string;
@@ -361,6 +364,7 @@ export type SettlementCancellationEligibilityDto = {
 };
 
 export type SettlementCancellationReason =
+  | 'FINALIZED_REVERSAL_NOT_AUTHORIZED'
   | 'ALREADY_CANCELLED'
   | 'ACTIVE_DEDUCTION_COVERAGE'
   | 'ACTIVE_COMMISSION_INVOICE'
@@ -1087,7 +1091,7 @@ async function getBlockingIntegrityAlertsForRow(
   return findBlockingFinanceIntegrityAlerts({ vendorAllocationId }, tx);
 }
 
-function lineAmountsChanged(line: SettlementApprovalLine, currentLine: SettlementApprovalLineDraft) {
+function lineAmountsChanged(line: Pick<SettlementApprovalLine, 'lineType'|'amountMinor'|'commissionMinor'|'commissionVatMinor'|'payableImpactMinor'>, currentLine: SettlementApprovalLineDraft) {
   return (
     line.lineType !== currentLine.lineType ||
     line.amountMinor !== currentLine.amountMinor ||
@@ -2049,13 +2053,13 @@ function filterRowsByCandidateSelection(rows: SettlementApprovalLedgerRow[], inp
 }
 
 /** Shared candidate query only; caller owns the snapshot. No locks, writes or provider calls. */
-async function readApprovalCandidateRows(input: SettlementApprovalInput, tx: SettlementApprovalTransaction) {
+async function readApprovalCandidateRows(input: SettlementApprovalInput, tx: SettlementApprovalTransaction, directOnly = false) {
   return await tx.financeLedgerEntry.findMany({
     where: {
       vendorId: input.vendorId,
       ...activeFinanceLedgerWhere,
       entryType: {
-        in: ['sale', 'refund'],
+        in: directOnly ? ['refund'] : ['sale', 'refund'],
       },
       ...buildPeriodWhere(input),
     },
@@ -2086,8 +2090,16 @@ async function readApprovalCandidateRows(input: SettlementApprovalInput, tx: Set
       settledAt: true,
       settlementHoldReason: true,
       createdAt: true,
+      refundAdjustments: {select: {id:true}},
+      vendorBalanceEvents: {where:{type:'VENDOR_DEBT_CREATED'},select:{id:true}},
+      directRefundApplications: {select:{status:true, vendorId:true, currency:true, originalAmountMinor:true,
+        amountMinor:true, establishedAt:true, sourceSnapshotJson:true}},
+      payoutBatchLines: {select:{settlementApprovalLineId:true,amountSnapshot:true,
+        payoutBatch:{select:{status:true,vendorId:true,currency:true}}}},
       refundEvidenceSnapshot: {
         select: {
+          id:true, capturedAt:true, currency:true, monetaryClassification:true, refundTotalAmount:true,
+          evidenceHash:true, hashAlgorithm:true, normalizedEvidenceJson:true,
           refundFinanceLedgerEntryId: true,
           refundRecordId: true,
           sourceShopifyRefundId: true,
@@ -2196,10 +2208,11 @@ async function readApprovalCandidateRows(input: SettlementApprovalInput, tx: Set
           },
         },
         select: {
-          id: true,
+          id: true, settlementApprovalId:true, lineType:true, amountMinor:true, commissionMinor:true,
+          commissionVatMinor:true, payableImpactMinor:true,
           settlementApproval: {
             select: {
-              id: true,
+              id: true, vendorId:true, currency:true, approvedAt:true, netPayableMinor:true, monetaryCalculation:{select:{status:true}},
               status: true,
             },
           },
@@ -2213,6 +2226,116 @@ async function readApprovalCandidateRows(input: SettlementApprovalInput, tx: Set
 
 }
 
+/** A direct REFUND owns one frozen reversal. Its historical approval is provenance,
+ * while an active historical payout owns the whole line. Only target applications
+ * may split the remaining authority. The caller owns the snapshot/Vendor fence. */
+export async function readDirectRefundAuthority(
+  tx: SettlementApprovalTransaction, vendorId: string, currentDraftId?: string,
+  paymentApplicationKeys?: ReadonlySet<string>,
+) {
+  const rows = await readApprovalCandidateRows({vendorId}, tx, true);
+  const sources: Array<{
+    id: string; original: number; available: number; at: Date;
+    historicalApplied: number; historicalReserved: number; hasTargetOwnership: boolean;
+    snapshot: Prisma.InputJsonObject; eligible: boolean; provableSince: Date | null;
+  }> = [];
+  for (const row of rows) {
+    const evidence = row.refundEvidenceSnapshot;
+    const exact = getExactRefundEvidence(row);
+    const members = row.settlementApprovalLines;
+    const historical = members.find(line => line.settlementApproval.status === 'APPROVED');
+    const owned = row.directRefundApplications.filter(a => a.status !== 'RELEASED');
+    const requiresVerification = !paymentApplicationKeys ||
+      paymentApplicationKeys.has(JSON.stringify(['DIRECT_REFUND',row.id]));
+    // Already closed ledger rows with no pending Settlement authority are not
+    // newly available obligations. A signed refund netted against its own SALE
+    // inside a nonnegative historical approval belongs to that whole frozen membership.
+    if (!owned.length && !historical && (row.payoutStatus === 'PAID' || row.settlementStatus === 'SETTLED')) continue;
+    if (historical && historical.settlementApproval.netPayableMinor >= 0) {
+      if (owned.length && requiresVerification) throw new Error('SETTLEMENT_MONETARY_DIRECT_REFUND_LINE_CONFLICT');
+      continue;
+    }
+    if (row.refundAdjustments.length || row.vendorBalanceEvents.length) {
+      if (owned.length && requiresVerification) throw new Error('SETTLEMENT_MONETARY_DIRECT_REFUND_COMPETING_SOURCE');
+      continue;
+    }
+    if (!evidence || !exact || !row.vendorAllocation || !evidence.capturedAt ||
+        evidence.currency !== 'TRY' || evidence.monetaryClassification !== 'MONETARY_REFUND' ||
+        !verifyNormalizedRefundEvidenceHash(evidence) || !evidence.refundTotalAmount.greaterThanOrEqualTo(row.amount) ||
+        !exact.record.amount || String(exact.record.amount) !== String(row.amount) ||
+        row.supersededByLedgerId || members.length > 1 ||
+        members.some(line => line.lineType !== 'REFUND' || line.settlementApproval.vendorId !== vendorId ||
+          line.settlementApproval.currency !== 'TRY')) {
+      if ((owned.length || historical) && requiresVerification) throw new Error('SETTLEMENT_MONETARY_DIRECT_REFUND_EVIDENCE_INVALID');
+      continue;
+    }
+    // A legacy target's ordinary signed line is already in its base.
+    if (historical?.settlementApproval.monetaryCalculation || members.some(line => line.settlementApproval.status === 'DRAFT')) {
+      if (owned.length && requiresVerification) throw new Error('SETTLEMENT_MONETARY_DIRECT_REFUND_LINE_CONFLICT');
+      continue;
+    }
+    const rates = resolveRefundCommissionSnapshot(row);
+    if (rates.commissionPercentSnapshot == null || rates.commissionVatPercentSnapshot == null) {
+      if (requiresVerification) throw new Error('SETTLEMENT_MONETARY_DIRECT_REFUND_EVIDENCE_INVALID');
+      continue;
+    }
+    const frozen = buildLine(row);
+    if (historical && (lineAmountsChanged(historical, frozen) || !historical.settlementApproval.approvedAt)) {
+      if (requiresVerification) throw new Error('SETTLEMENT_MONETARY_DIRECT_REFUND_AMOUNT_CONFLICT');
+      continue;
+    }
+    const original = -(historical?.payableImpactMinor ?? frozen.payableImpactMinor);
+    if (!Number.isSafeInteger(original) || original <= 0) continue;
+    const payouts = row.payoutBatchLines.filter(p => p.payoutBatch.status !== 'CANCELLED');
+    if (payouts.length > 1 || payouts.some(p => p.payoutBatch.vendorId !== vendorId ||
+        p.payoutBatch.currency !== 'TRY' || !historical ||
+        (p.settlementApprovalLineId && p.settlementApprovalLineId !== historical.id) ||
+        !p.amountSnapshot.equals(-original / 100))) {
+      if (requiresVerification) throw new Error('SETTLEMENT_MONETARY_DIRECT_REFUND_PAYOUT_CONFLICT');
+      continue;
+    }
+    const paid = payouts.some(p => ['PAID','PAID_PLACEHOLDER','CASHLESS_COMPLETED'].includes(p.payoutBatch.status));
+    if ((row.payoutStatus === 'PAID') !== paid || (owned.length && payouts.length)) {
+      if (requiresVerification) throw new Error('SETTLEMENT_MONETARY_DIRECT_REFUND_OWNERSHIP_CONFLICT');
+      continue;
+    }
+    const historicalApplied = paid ? original : 0;
+    const historicalReserved = !paid && payouts.length ? original : 0;
+    const snapshot = {
+      ledgerId: row.id, evidenceId: evidence.id, evidenceHash: evidence.evidenceHash,
+      refundRecordId: evidence.refundRecordId, saleLedgerId: evidence.historicalSaleFinanceLedgerEntryId,
+      allocationId: evidence.vendorAllocationId, historicalSettlementId: historical?.settlementApprovalId ?? null,
+      historicalLineId: historical?.id ?? null, grossMinor: frozen.amountMinor,
+      commissionMinor: frozen.commissionMinor, commissionVatMinor: frozen.commissionVatMinor,
+      payableImpactMinor: -original,
+    };
+    if (owned.some(a => a.vendorId !== vendorId || a.currency !== 'TRY' || a.originalAmountMinor !== original ||
+        a.establishedAt.getTime() !== evidence.capturedAt.getTime() ||
+        Object.entries(snapshot).some(([key,value]) => readSnapshotRecord(a.sourceSnapshotJson)?.[key] !== value)) ||
+        owned.reduce((sum,a) => sum + a.amountMinor, 0) > original) {
+      if (requiresVerification) throw new Error('SETTLEMENT_MONETARY_DIRECT_REFUND_OWNERSHIP_CONFLICT');
+      continue;
+    }
+    const eligible = !paid && !historicalReserved && !isFullOrderCancelled(row.vendorAllocation.order) &&
+      !hasActiveVendorBlockedFinanceHold(row.vendorAllocation) &&
+      !hasActiveCustomerCancellationFinanceHold(row.vendorAllocation) &&
+      !hasBlockingCancelRefundReviewStatus(row.vendorAllocation) &&
+      !hasApprovedOpenReturnHold(row) && row.payoutStatus !== 'HOLD' &&
+      !['HELD','DISPUTED','SETTLED'].includes(row.settlementStatus) &&
+      (Boolean(historical) || owned.length > 0 || rowIsEligible(row, currentDraftId)) &&
+      !(await getBlockingIntegrityAlertsForRow(tx,row)).length;
+    sources.push({
+      id: row.id, original, at: evidence.capturedAt, snapshot, historicalApplied, historicalReserved, hasTargetOwnership: owned.length > 0,
+      available: original - historicalApplied - historicalReserved, eligible,
+      // Only a verified, already-approved historical member with no prior competing
+      // history is sufficient for the retrospective omission check.
+      provableSince: historical && !row.payoutBatchLines.length && !row.directRefundApplications.length
+        ? historical.settlementApproval.approvedAt : null,
+    });
+  }
+  return sources;
+}
+
 /** Read-only estimate composition. Missing frozen authority is explicitly unknown;
  * neither current profile defaults nor bank readiness establish a financial fact.
  * Selection and money reuse the canonical validators/calculator above.
@@ -2221,7 +2344,7 @@ export async function readSettlementPipelineInTransaction(tx: Prisma.Transaction
   const rows = await readApprovalCandidateRows({vendorId, asOfDate}, tx);
   const result: Array<{ledgerId:string;vendorId:string;currency:'TRY';position:'PENDING_MATURITY'|'ELIGIBLE_UNAPPROVED'|'UNKNOWN';netMinor:number|null;reason:string|null}> = [];
   for (const row of rows) {
-    if (rowHasActiveApproval(row) || normalizeStatus(row.payoutStatus)==='paid') continue;
+    if (rowHasActiveApproval(row) || normalizeStatus(row.payoutStatus)==='paid' || row.directRefundApplications.some(a=>a.status!=='RELEASED')) continue;
     if (row.supersededByLedgerId) {
       result.push({ledgerId:row.id,vendorId,currency:'TRY',position:'UNKNOWN',netMinor:null,reason:'CONTRADICTORY_SUPERSESSION'}); continue;
     }
@@ -2454,7 +2577,32 @@ async function buildApprovalPreview(
     }
   }
   const unapprovedRows = integritySafeRows.filter((row) => !rowHasActiveApproval(row));
-  const lines = unapprovedRows.map((row) => buildLine(row, input.asOfDate));
+  // Preserve ordinary signed membership for an exact, fully covered SALE
+  // and its own refunds. Only independent obligations enter the FIFO plan.
+  const ordinaryRefunds = new Set<string>();
+  if (targetCutoff && unapprovedRows.some(row => normalizeType(row.entryType) === 'refund')) {
+    const direct = await readDirectRefundAuthority(tx, input.vendorId);
+    const refundsBySale = new Map<string, typeof direct>();
+    for (const row of unapprovedRows) {
+      if (normalizeType(row.entryType) !== 'refund') continue;
+      const source = direct.find(item => item.id === row.id);
+      if (!source) throw new Error('SETTLEMENT_MONETARY_DIRECT_REFUND_EVIDENCE_INVALID');
+      const saleId = row.refundEvidenceSnapshot!.historicalSaleFinanceLedgerEntryId;
+      if (source.at > targetCutoff || source.hasTargetOwnership) continue;
+      const group = refundsBySale.get(saleId) ?? [];
+      group.push(source);
+      refundsBySale.set(saleId, group);
+    }
+    for (const sale of unapprovedRows) {
+      const group = refundsBySale.get(sale.id);
+      if (group && buildLine(sale, input.asOfDate).payableImpactMinor >= group.reduce((sum, refund) => sum + refund.original, 0)) {
+        for (const refund of group) ordinaryRefunds.add(refund.id);
+      }
+    }
+  }
+  const lines = unapprovedRows
+    .filter(row => !targetCutoff || normalizeType(row.entryType) !== 'refund' || ordinaryRefunds.has(row.id))
+    .map(row => buildLine(row, input.asOfDate));
   const finalLineIds = new Set(lines.map((line) => line.financeLedgerEntryId));
   // Explicit order/allocation/date scopes must not silently pull in an unrelated credit.
   const correctionCredits = (candidateSelection.candidateScope === 'vendor_wide' ||
@@ -2646,6 +2794,35 @@ function readLineExplanation(sourceSnapshotJson: unknown) {
   };
 }
 
+export async function previewMonetaryDraft(
+  vendorId: string,
+  periodStart?: Date | null,
+  periodEnd?: Date | null,
+  selection?: Pick<SettlementApprovalInput, 'candidateScope' | 'selectedOrderIds' | 'selectedShopifyOrderIds' | 'selectedAllocationIds' | 'asOfDate'>,
+  db?: SettlementApprovalTransaction,
+) {
+  const now = new Date();
+  const cutoff = periodEnd ?? now;
+  const read = async (tx: SettlementApprovalTransaction) => {
+    const preview = await buildApprovalPreview({vendorId, periodStart, periodEnd, ...selection,
+      asOfDate: selection?.asOfDate ?? now}, tx, cutoff);
+    const included = new Set(preview.lines.map(line => line.financeLedgerEntryId));
+    const sources = (await readAvailableMonetarySources(tx, vendorId, cutoff))
+      .filter(source => source.type !== 'DIRECT_REFUND' || !included.has(source.id));
+    const {plans,remaining} = planMonetaryApplications(sources, preview.summary.netPayableMinor);
+    return {...preview, monetaryEstimate: {
+      outstandingDirectRefundMinor: sources.filter(s => s.type === 'DIRECT_REFUND').reduce((n,s) => n+s.available,0),
+      cutoff: cutoff.toISOString(), baseNetMinor: preview.summary.netPayableMinor, netPayableMinor: remaining,
+      applications: plans.map(({s,amount})=>({type:s.type,id:s.id,amountMinor:amount})),
+    }};
+  };
+  if (db) return read(db);
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+    return read(tx);
+  }, {isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead});
+}
+
 export async function previewApproval(
   vendorId: string,
   periodStart?: Date | null,
@@ -2666,16 +2843,16 @@ export async function createDraftApproval(
 export async function createAdminManualDraftApproval(
   input: SettlementApprovalInput,
 ): Promise<SettlementApprovalDto> {
-  return createDraftApprovalWithOrigin(input, SettlementDraftCreationOrigin.ADMIN_MANUAL);
+  return createTrustedMonetaryDraft(input, SettlementDraftCreationOrigin.ADMIN_MANUAL);
 }
 
 /** Internal scheduled-service entry points. Neither accepts an origin string from a caller. */
 export async function createAutonomousScheduledDraftApproval(input: SettlementApprovalInput): Promise<SettlementApprovalDto> {
-  return createDraftApprovalWithOrigin(input, SettlementDraftCreationOrigin.AUTONOMOUS_SCHEDULER);
+  return createTrustedMonetaryDraft(input, SettlementDraftCreationOrigin.AUTONOMOUS_SCHEDULER);
 }
 
 export async function createAdminScheduledDraftApproval(input: SettlementApprovalInput): Promise<SettlementApprovalDto> {
-  return createDraftApprovalWithOrigin(input, SettlementDraftCreationOrigin.ADMIN_SCHEDULED);
+  return createTrustedMonetaryDraft(input, SettlementDraftCreationOrigin.ADMIN_SCHEDULED);
 }
 
 async function createDraftApprovalWithOrigin(
@@ -2688,9 +2865,12 @@ async function createDraftApprovalWithOrigin(
   });
 }
 
-/** Inactive target contract. Not routed or scheduled. Reuses current calculator,
- * financial eligibility and canonical Approval; no caller-supplied amounts. */
 export async function createSettlementMonetaryDraft(input: SettlementApprovalInput) {
+  return createTrustedMonetaryDraft(input, input.scheduledPeriodEnd
+    ? SettlementDraftCreationOrigin.ADMIN_SCHEDULED : SettlementDraftCreationOrigin.ADMIN_MANUAL);
+}
+
+async function createTrustedMonetaryDraft(input: SettlementApprovalInput, creationOrigin: SettlementDraftCreationOrigin) {
   assertScheduledDraftMetadata(input);
   return prisma.$transaction(async tx => {
     await coordinateFinancialVendor(tx,input.vendorId);
@@ -2703,7 +2883,7 @@ export async function createSettlementMonetaryDraft(input: SettlementApprovalInp
     // eligibility uses the financial cutoff. Scheduled asOf remains its UTC cutoff.
     const evaluationAt=input.scheduledPeriodEnd?cutoff:input.asOfDate??selectionTimestamp;
     const draft = await createDraftApprovalInTransaction({...input,asOfDate:evaluationAt},tx,undefined,
-      input.scheduledPeriodEnd ? SettlementDraftCreationOrigin.ADMIN_SCHEDULED : SettlementDraftCreationOrigin.ADMIN_MANUAL,cutoff);
+      creationOrigin, cutoff);
     await reserveSettlementMonetaryApplications(tx,{id:draft.id,vendorId:input.vendorId,cutoff,cutoffOrigin:origin,baseNetMinor:draft.netPayableMinor});
     const header=await tx.settlementApproval.findUniqueOrThrow({where:{id:draft.id},include:{lines:true,correctionCreditLines:true,correctionDeductionLines:true}});
     return mapApproval(header,true);
@@ -2909,6 +3089,7 @@ async function createDraftApprovalInTransaction(
             candidateScope: preview.candidateScope,
             candidateSelectionSummary: preview.candidateSelectionSummary,
             generatedAt: generatedAt.toISOString(),
+            ...(targetCutoff ? {directRefundPolicy:'DIRECT_REFUND_V1'} : {}),
             settlementBillingSnapshot,
             eligibleRowCount: preview.summary.eligibleRowCount,
             excludedActiveApprovalRowCount: preview.summary.excludedActiveApprovalRowCount,
@@ -3454,14 +3635,18 @@ export async function assessSettlementCancellationEligibility(
     const guard = existing.status === SettlementApprovalStatus.CANCELLED
       ? cancellationBlocker('ALREADY_CANCELLED', 'Settlement approval is already cancelled.')
       : await findFirstCancellationGuard(tx, existing, id, false);
+    const finalized = !guard && (await readMonetaryCalculation(tx, id))?.status === 'FINALIZED';
+    const restriction = finalized
+      ? cancellationBlocker('FINALIZED_REVERSAL_NOT_AUTHORIZED', 'Finalized Settlement authority cannot be reversed.')
+      : guard;
     return {
       ok: true,
       writesPerformed: false,
       settlementApprovalId: id,
       vendorId: existing.vendorId,
       settlementStatus: existing.status.toLowerCase() as SettlementApprovalDto['status'],
-      state: guard?.state ?? 'eligible',
-      reason: guard?.reason ?? null,
+      state: restriction?.state ?? 'eligible',
+      reason: restriction?.reason ?? null,
       assessedAt: new Date().toISOString(),
     };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
@@ -3885,6 +4070,11 @@ export async function getSettlementApprovalAudit(id: string): Promise<Settlement
 }
 
 export const __settlementApprovalTesting = {
+  // Retained historical fixtures need a trusted origin without public creator dispatch.
+  createHistoricalAdminDraft(input: SettlementApprovalInput) {
+    if (process.env.NODE_ENV !== 'test') throw new Error('Historical Admin fixture requires test mode.');
+    return createDraftApprovalWithOrigin(input, SettlementDraftCreationOrigin.ADMIN_MANUAL);
+  },
   buildApprovalPreview,
   buildLine,
   buildSettlementEligibilityExplanation,

@@ -16,7 +16,7 @@ const parsed = new URL(target);
 const pg16 = parsed.port === '5433' && parsed.pathname === '/fin_auto_f06_pg16_7d31e84c1a64';
 const pg18 = parsed.port === '5432' && parsed.pathname === '/fin_auto_f06_pg18_4f88ae2b0c39';
 const local = parsed.username === 'onur' && !parsed.password && (pg16 || pg18);
-const ci = process.env.GITHUB_ACTIONS === 'true' && process.env.CI === 'true' &&
+const ci = ((process.env.GITHUB_ACTIONS === 'true' && process.env.CI === 'true') || process.env.FIN_AUTO_DISPOSABLE_LOCAL === '1') &&
   process.env.FIN_AUTO_CI_DB_PROOF?.match(/^[a-f0-9]{64}$/) &&
   process.env.FIN_AUTO_CI_CLUSTER_ID?.match(/^\d+$/) &&
   parsed.username === 'postgres' && parsed.password === 'postgres' &&

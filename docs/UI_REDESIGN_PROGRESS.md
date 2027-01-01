@@ -2733,3 +2733,8 @@ refund/review regressions). Backend typecheck, backend build, frontend build and
 `git diff --check` passed. No live Shopify, provider or database operation was
 run. The accumulated I01/I02 commits remain local pending combined-package
 owner review and exact-head GitHub CI after an authorized push.
+
+
+## 01C local candidate — financial readiness
+
+The Admin Ready estimate reflects eligible approved units and excludes negative historical refund authority. The Payment Preparation dialog and Finance secondary action use the same server-projected eligibility. The original signed refund stays visible. Zero closure has distinct wording. The existing Settlement and source histories link the original and consuming records, including provisional, finalized and remaining amounts.

@@ -10,7 +10,7 @@ export const financePositionLabel:Record<string,string>={
 export const financeContractLabel:Record<string,string>={
   SETTLEMENT_SOURCES_V1:'Settlement esaslı hakediş',HISTORICAL:'Eski sözleşmeli hakedişler',
   UNOWNED_LEDGER_ESTIMATE:'Henüz Settlement seçimine alınmamış tahminler',
-  REFUND_ADJUSTMENT:'İade düzeltmeleri',VENDOR_DEBT:'Vendor borcu',
+  DIRECT_REFUND:'Doğrudan iadeler', REFUND_ADJUSTMENT:'İade düzeltmeleri',VENDOR_DEBT:'Vendor borcu',
   CORRECTION_CREDIT:'Pozitif düzeltmeler (Credit)',CORRECTION_DEDUCTION:'Kesintiler (Deduction)',UNKNOWN:'Sözleşme doğrulanmadı',
 };
 export function hasVerifiedTwoDigitScale(currency:string){

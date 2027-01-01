@@ -560,8 +560,8 @@ export function retryEconomicTransfer(
   );
 }
 
-export function preparePayoutBatch(vendorId: string): Promise<PayoutBatch> {
-  return apiClient.post<PayoutBatch>('/admin/payout-batches/prepare', { vendorId, requestId: crypto.randomUUID() });
+export function preparePayoutBatch(vendorId: string, settlementId: string): Promise<import('../../lib/api/contracts').SettlementPaymentPreparation> {
+  return apiClient.post('/admin/payout-batches/prepare', {vendorId, settlementId, requestId: crypto.randomUUID() });
 }
 
 export function attachShippingCost(input: {

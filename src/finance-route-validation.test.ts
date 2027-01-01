@@ -928,13 +928,12 @@ describe('finance route validation', () => {
       vendorId: 'vendor-1',
     } }, missing);
     expect(missing.statusCode).toBe(400);
-    prepareAdminPayoutBatchWithR1Mock.mockResolvedValue({ id: 'r1-batch' });
     const allowed = createReply();
-    expect(await enabled.get(path)?.({ authUser: { role: 'admin', id: 'admin-1' }, body: {
+    await enabled.get(path)?.({ authUser: { role: 'admin', id: 'admin-1' }, body: {
       vendorId: 'vendor-1', requestId: 'stable-1',
-    } }, allowed)).toEqual({ id: 'r1-batch' });
-    expect(prepareAdminPayoutBatchWithR1Mock).toHaveBeenCalledWith({ vendorId: 'vendor-1',
-      requestId: 'stable-1' }, 'admin-1', 'stable-1');
+    } }, allowed);
+    expect(allowed.statusCode).toBe(400);
+    expect(prepareAdminPayoutBatchWithR1Mock).not.toHaveBeenCalled();
   });
 
   it('routes verified R1 REVIEW and payment transitions without changing claimsless handlers', async () => {

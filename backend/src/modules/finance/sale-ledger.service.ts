@@ -1,3 +1,4 @@
+import { order1001, pairs, retirement } from './order-1001-scope.js';
 import {captureSaleQuantityEvidence,quantityMetadata,type SaleQuantityProducer} from './sale-quantity-evidence.service.js';
 import {
   FinanceEventType,
@@ -309,6 +310,16 @@ export async function upsertSaleLedgerForAllocation(
 
   if (!allocation) {
     throw new Error(`Cannot create sale ledger entry for missing allocation ${allocationId}.`);
+  }
+
+  // The original seed SALE uses a different key from the current producer.
+  // Never mint a fresh SALE for the retired allocation on replay.
+  if (allocation.order.id === order1001 && allocation.order.sourceShopifyOrderId === '1001') {
+    const retired = await tx.financeLedgerEntry.findFirst({
+      where: { id: { in: pairs.map(p => p.sale) }, voidedAt: { not: null }, voidReason: retirement },
+      select: { id: true },
+    });
+    if (retired) throw new Error('ORDER_1001_FINANCIAL_AUTHORITY_RETIRED');
   }
 
   const amount = allocation.lineItems.reduce((sum, lineItem) => sum + toNumber(lineItem.lineAmount), 0);

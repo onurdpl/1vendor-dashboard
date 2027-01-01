@@ -102,6 +102,7 @@ type CancellationAssessment =
 
 const CANCELLATION_REASON_TEXT: Record<SettlementCancellationReason, string> = {
   ALREADY_CANCELLED: 'Settlement already cancelled.',
+  FINALIZED_REVERSAL_NOT_AUTHORIZED: 'Cancellation unavailable: finalized Settlement authority cannot be reversed.',
   ACTIVE_DEDUCTION_COVERAGE: 'Cancellation unavailable: active financial deduction coverage exists.',
   ACTIVE_COMMISSION_INVOICE: 'Cancellation unavailable: an active commission invoice exists.',
   PAID_PAYOUT: 'Cancellation unavailable: a linked payout has already been paid.',
@@ -2781,9 +2782,14 @@ export function AdminSettlementApprovalsPage() {
       details: [
         { label: 'Eligible rows', value: preview ? formatNumber(preview.summary.eligibleRowCount) : 'No eligible rows' },
         { label: 'Excluded rows', value: preview ? formatNumber(preview.summary.excludedActiveApprovalRowCount) : 'No eligible rows' },
+        ...(preview?.monetaryEstimate ? [
+          {label:'Before source applications',value:formatMinor(preview.monetaryEstimate.baseNetMinor,preview.summary.currency)},
+          {label:'Estimated Settlement net',value:formatMinor(preview.monetaryEstimate.netPayableMinor,preview.summary.currency)},
+        ] : [
         { label: 'Net payable', value: preview ? formatMinor(preview.summary.netPayableMinor, preview.summary.currency) : 'No payment evidence yet' },
         { label: 'Debt offset', value: preview && previewDebtProjection ? formatMinor(previewDebtProjection.debtOffsetPreviewMinor, preview.summary.currency) : 'No debt adjustment' },
         { label: 'Net after debt', value: preview && previewDebtProjection ? formatMinor(previewDebtProjection.netPayableAfterDebtOffsetMinor, preview.summary.currency) : 'No payment evidence yet' },
+        ]),
       ],
     },
     {
@@ -3941,11 +3947,22 @@ export function AdminSettlementApprovalsPage() {
                   <KPIStatCard label="Commission VAT" value={formatMinor(preview.summary.commissionVatMinor, preview.summary.currency)} tone="info" />
                   {(preview.summary.correctionCreditMinor ?? 0) > 0 ? <KPIStatCard label="Financial correction credit" value={formatMinor(preview.summary.correctionCreditMinor ?? 0, preview.summary.currency)} tone="info" /> : null}
                   {(preview.summary.correctionDeductionMinor ?? 0) > 0 ? <KPIStatCard label="Financial correction deduction" value={`-${formatMinor(preview.summary.correctionDeductionMinor ?? 0, preview.summary.currency)}`} tone="info" /> : null}
-                  <KPIStatCard label="Net payable" value={formatMinor(preview.summary.netPayableMinor, preview.summary.currency)} tone={preview.summary.netPayableMinor > 0 ? 'success' : 'neutral'} />
+                  {preview.monetaryEstimate ? <>
+                    <KPIStatCard label="Before source applications" value={formatMinor(preview.monetaryEstimate.baseNetMinor,preview.summary.currency)} tone="info"/>
+                    <KPIStatCard label="Estimated Settlement net" value={formatMinor(preview.monetaryEstimate.netPayableMinor,preview.summary.currency)} tone="info"/>
+                    {Boolean(preview.monetaryEstimate.outstandingDirectRefundMinor) && <p>
+                      Outstanding direct refunds: {formatMinor(preview.monetaryEstimate.outstandingDirectRefundMinor!,preview.summary.currency)}
+                      {preview.summary.eligibleRowCount===0 && !preview.correctionCredits?.length &&
+                        ' · No eligible earnings. The refund remains outstanding without a new Settlement.'}
+                    </p>}
+                    {preview.monetaryEstimate.applications.map(a=><p key={a.type+':'+a.id}>{a.type} · {a.id} · −{formatMinor(a.amountMinor,preview.summary.currency)}</p>)}
+                  </> : <>
+                  {!preview.monetaryEstimate && <KPIStatCard label="Net payable" value={formatMinor(preview.summary.netPayableMinor, preview.summary.currency)} tone={preview.summary.netPayableMinor > 0 ? 'success' : 'neutral'} />}
                   <KPIStatCard label="Outstanding debt" value={formatMinor(previewDebtProjection?.outstandingVendorDebtMinor ?? 0, preview.summary.currency)} tone={(previewDebtProjection?.outstandingVendorDebtMinor ?? 0) > 0 ? 'danger' : 'neutral'} />
                   <KPIStatCard label="Debt offset" value={formatMinor(previewDebtProjection?.debtOffsetPreviewMinor ?? 0, preview.summary.currency)} tone={(previewDebtProjection?.debtOffsetPreviewMinor ?? 0) > 0 ? 'warning' : 'neutral'} />
-                  <KPIStatCard label="Net after debt" value={formatMinor(previewDebtProjection?.netPayableAfterDebtOffsetMinor ?? preview.summary.netPayableMinor, preview.summary.currency)} tone={(previewDebtProjection?.netPayableAfterDebtOffsetMinor ?? preview.summary.netPayableMinor) > 0 ? 'success' : 'neutral'} />
+                  {!preview.monetaryEstimate && <KPIStatCard label="Net after debt" value={formatMinor(previewDebtProjection?.netPayableAfterDebtOffsetMinor ?? preview.summary.netPayableMinor, preview.summary.currency)} tone={(previewDebtProjection?.netPayableAfterDebtOffsetMinor ?? preview.summary.netPayableMinor) > 0 ? 'success' : 'neutral'} />}
                   <KPIStatCard label="Remaining debt" value={formatMinor(previewDebtProjection?.remainingVendorDebtMinor ?? 0, preview.summary.currency)} tone={(previewDebtProjection?.remainingVendorDebtMinor ?? 0) > 0 ? 'danger' : 'neutral'} />
+                  </>}
                 </div>
                 <SettlementCompositionSummary
                   lines={preview.lines}
@@ -3960,7 +3977,7 @@ export function AdminSettlementApprovalsPage() {
                   acknowledged={mixedVatAcknowledged}
                   onAcknowledgedChange={setMixedVatAcknowledged}
                 />
-                <PendingRefundAdjustmentsCard preview={preview} />
+                {!preview.monetaryEstimate && <PendingRefundAdjustmentsCard preview={preview} />}
                 <SelectedOrderDiagnostics
                   diagnostics={selectedOrderDiagnostics}
                   onOpenApproval={(id) => void handleOpenRecentApproval(id)}

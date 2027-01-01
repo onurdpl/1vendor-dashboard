@@ -224,7 +224,7 @@ describeWithPostgres('FIN-BUG-005 isolated scheduled preview with real PostgreSQ
         where: { acceptedEvidenceSnapshotId: f.snapshot },
       });
       const deductionBefore = await f.db.financialCorrectionDeduction.findUniqueOrThrow({ where: { id: applied.deductionId } });
-      const dryRun = await f.getSettlementScheduleDryRun({ runDate: f.runDate });
+      const dryRun = await f.getSettlementScheduleDryRun({ runDate: f.runDate },f.previewApproval);
       const owned = dryRun.vendors.filter((item) => ['a', 'b', 'c'].some((letter) => item.vendorId === f.vendor(letter)));
       expect(owned.map((item) => item.vendorId)).toEqual(['a', 'b', 'c'].map(f.vendor));
       expect(owned[0]).toEqual(expect.objectContaining({ state: 'BLOCKED', preview: null,
@@ -279,7 +279,7 @@ describeWithPostgres('FIN-BUG-005 isolated scheduled preview with real PostgreSQ
   it('stages a valid correction between two real service passes without drafting A', async () => {
     const f = await fixture();
     try {
-      const first = await f.getSettlementScheduleDryRun({ runDate: f.runDate });
+      const first = await f.getSettlementScheduleDryRun({ runDate: f.runDate },f.previewApproval);
       expect(first.vendors.find((item) => item.vendorId === f.vendor('a'))?.state).toBe('READY');
       const applied = await f.applyDeduction();
       const offset = f.periodEnd.getTime() + 1 - realNow() + 1_000;

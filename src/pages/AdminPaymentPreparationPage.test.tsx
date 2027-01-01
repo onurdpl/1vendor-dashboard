@@ -1,3 +1,14 @@
+import {paymentSelectionFixture} from '../../tests/support/finance-position-ui-fixtures';
+import * as settlementApi from '../lib/api/finance';
+async function chooseExactSettlement(vendorId:string) {
+  const dialog=screen.getByRole('dialog');
+  fireEvent.click(await within(dialog).findByRole('button',{name:'settlement-'+vendorId}));
+  await waitFor(()=>expect(within(dialog).getByRole('button',{name:'Request preparation'})).toBeEnabled());
+}
+function mockSelection() {
+  vi.spyOn(settlementApi,'getSettlementRegistry').mockImplementation(async vendor=>paymentSelectionFixture(vendor).registry);
+  vi.spyOn(settlementApi,'getSettlementDetail').mockImplementation(async vendor=>paymentSelectionFixture(vendor).detail);
+}
 import {getPaymentPeriodLabel} from './AdminPaymentPreparationPage';
 import {paymentHistoryFixture,paymentEvidenceFixture} from '../../tests/support/finance-position-ui-fixtures';
 import {getCurrentVendorContext} from '../lib/auth/vendorContext';
@@ -241,6 +252,7 @@ async function selectQueueRow(user: ReturnType<typeof userEvent.setup>, matcher:
 }
 
 beforeEach(() => {
+  mockSelection();
   setSession('test-session', adminUser);
   setCurrentVendorId('yalispor');
   listPayoutBatchesMock.mockResolvedValue(payoutBatches);
@@ -251,7 +263,7 @@ beforeEach(() => {
     reservedRefundAmount: '0.00', reservedDebtAmount: '0.00', reasons: [], writesPerformed: false });
   cancelR1ReviewPayoutMock.mockResolvedValue(makeBatch({ status: 'cancelled' }));
   completeR1CashlessPayoutMock.mockResolvedValue(makeBatch({ status: 'cashless_completed' }));
-  preparePayoutBatchMock.mockResolvedValue(makeBatch({ id: 'batch-prepared-raw-66666666', status: 'draft' }));
+  preparePayoutBatchMock.mockImplementation(async (vendorId,settlementId)=>({kind:'PAYOUT',batch:{...makeBatch({vendorId,id:'batch-prepared-raw-66666666',status:'draft'}),compatiblePayment:{settlementId}} as PayoutBatch}));
   markPayoutBatchReviewMock.mockResolvedValue(makeBatch({ id: 'batch-draft-raw-11111111', status: 'review' }));
   markPayoutBatchPaidMock.mockResolvedValue(makeBatch({
     id: 'batch-review-raw-22222222',
@@ -283,6 +295,30 @@ describe('AdminPaymentPreparationPage', () => {
       expect(within(tabs).getByText(label)).toBeInTheDocument();
     }
     expect(within(tabs).queryByText('Ready to Prepare')).not.toBeInTheDocument();
+  });
+
+  it('keeps negative refund history visible and offers only verified zero closure',async()=>{
+    const {registry,detail}=paymentSelectionFixture('yalispor');
+    const negative={...detail,settlementId:'historical-refund',contract:'HISTORICAL' as const,
+      totals:{...detail.totals,netMinor:'-880'},preparation:{kind:'UNAVAILABLE' as const,reason:'SETTLEMENT_PAYMENT_NEGATIVE_AUTHORITY'}};
+    const zero={...detail,settlementId:'closure',totals:{...detail.totals,netMinor:'0'},
+      preparation:{kind:'FINANCIAL_CLOSURE_NO_EFT' as const,reason:null}};
+    vi.mocked(settlementApi.getSettlementRegistry).mockResolvedValue({...registry,settlements:[negative,zero],
+      page:{...registry.page,totalRecords:2,matchingCount:2},coverage:{...registry.coverage,returned:2}});
+    vi.mocked(settlementApi.getSettlementDetail).mockResolvedValue(zero);
+    getPaymentPreparationReadinessMock.mockResolvedValue({...financeDashboard,payoutBatchSummary:{
+      ...financeDashboard.payoutBatchSummary,eligibleSettlementCount:1,eligibleClosureCount:1,
+      eligibleRowCount:1,eligibleNetAmount:'0.00',netEligibleAfterDebtOffset:'0.00'}});
+    renderPage();
+    expect(await screen.findByText('Financial closure without EFT',{selector:'.payment-preparation-table strong'})).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Request preparation',exact:true}));
+    const dialog=within(screen.getByRole('dialog'));
+    expect(await dialog.findByRole('button',{name:'historical-refund'})).toBeDisabled();
+    expect(dialog.getByText(/Outstanding refund, unavailable for payment/)).toHaveTextContent('-8,80 TRY');
+    fireEvent.click(dialog.getByRole('button',{name:'closure'}));
+    await waitFor(()=>expect(dialog.getByRole('button',{name:'Confirm financial closure'})).toBeEnabled());
+    expect(dialog.getByText(/Zero-net closure without a Payout or EFT/)).toBeVisible();
+    expect(preparePayoutBatchMock).not.toHaveBeenCalled();
   });
 
   it('renders the exact operational table columns', async () => {
@@ -444,10 +480,11 @@ describe('AdminPaymentPreparationPage', () => {
     await user.click(within(panel).getByRole('button', { name: 'Request preparation' }));
 
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('This will prepare a payout batch for the selected payment period.');
+    expect(dialog).toHaveTextContent('Confirm the exact approved Settlement for preparation.');
+    await chooseExactSettlement('yalispor');
     await user.click(within(dialog).getByRole('button', { name: 'Request preparation' }));
 
-    await waitFor(() => expect(preparePayoutBatchMock).toHaveBeenCalledWith('yalispor', expect.any(String)));
+    await waitFor(() => expect(preparePayoutBatchMock).toHaveBeenCalledWith('yalispor','settlement-yalispor', expect.any(String)));
     expect(await screen.findByText('Payment batch prepared.')).toBeInTheDocument();
     await waitFor(() => expect(listPayoutBatchesMock.mock.calls.length).toBeGreaterThan(initialBatchCalls));
     await waitFor(() => expect(getPaymentPreparationReadinessMock.mock.calls.length).toBeGreaterThan(initialReadinessCalls));
@@ -726,13 +763,14 @@ describe('AdminPaymentPreparationPage', () => {
     const user = userEvent.setup();
     let resolvePrepare: (batch: PayoutBatch) => void = () => undefined;
     preparePayoutBatchMock.mockImplementationOnce(() => new Promise((resolve) => {
-      resolvePrepare = resolve;
+      resolvePrepare = batch=>resolve({kind:'PAYOUT',batch:{...batch,compatiblePayment:{settlementId:'settlement-yalispor'}} as PayoutBatch});
     }));
     renderPage();
 
     await screen.findByText('Preparation estimate', {selector:'.payment-preparation-table strong'});
     const panel = screen.getByLabelText('Payment preparation detail panel');
     await user.click(within(panel).getByRole('button', { name: 'Request preparation' }));
+    await chooseExactSettlement('yalispor');
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Request preparation' }));
 
     expect(screen.getByRole('button', { name: 'Preparing...' })).toBeDisabled();
@@ -892,6 +930,7 @@ describe('Correction04 verified canonical payment context', () => {
     await select(id); renderPage();
     await waitFor(()=>expect(screen.getByLabelText('Payment preparation detail panel')).toBeInTheDocument());
     fireEvent.click(within(screen.getByLabelText('Payment preparation detail panel')).getByRole('button',{name:action==='prepare'?'Request preparation':action==='mark_paid'?'Mark Paid':'Cancel Batch',exact:true}));
+    if(action==='prepare')await chooseExactSettlement(id);
     if(action==='mark_paid')enterBankEftTime();
     return screen.getByRole('dialog');
   }
@@ -908,12 +947,13 @@ describe('Correction04 verified canonical payment context', () => {
     expect(preparePayoutBatchMock).not.toHaveBeenCalled();expect(markPayoutBatchPaidMock).not.toHaveBeenCalled();expect(cancelPayoutBatchMock).not.toHaveBeenCalled();
     await select('yalispor');await screen.findByLabelText('Payment preparation detail panel');expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await select('vendor-b');await screen.findByLabelText('Payment preparation detail panel');fireEvent.click(within(screen.getByLabelText('Payment preparation detail panel')).getByRole('button',{name:label,exact:true}));
+    if(action==='prepare')await chooseExactSettlement('vendor-b');
     if(action==='mark_paid')enterBankEftTime();
     const result=makeBatch({id:'batch-vendor-b',vendorId:'vendor-b',status:action==='mark_paid'?'paid':action==='cancel'?'cancelled':'draft'});
-    preparePayoutBatchMock.mockResolvedValue(result);markPayoutBatchPaidMock.mockResolvedValue(result);cancelPayoutBatchMock.mockResolvedValue(result);
+    preparePayoutBatchMock.mockResolvedValue({kind:'PAYOUT',batch:{...result,compatiblePayment:{settlementId:'settlement-vendor-b'}} as PayoutBatch});markPayoutBatchPaidMock.mockResolvedValue(result);cancelPayoutBatchMock.mockResolvedValue(result);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:label,exact:true}));
     await waitFor(()=>expect(action==='prepare'?preparePayoutBatchMock:action==='mark_paid'?markPayoutBatchPaidMock:cancelPayoutBatchMock).toHaveBeenCalledTimes(1));
-    if(action==='prepare')expect(preparePayoutBatchMock).toHaveBeenCalledWith('vendor-b',expect.any(String));else expect((action==='mark_paid'?markPayoutBatchPaidMock:cancelPayoutBatchMock).mock.calls[0][0]).toBe('batch-vendor-b');
+    if(action==='prepare')expect(preparePayoutBatchMock).toHaveBeenCalledWith('vendor-b','settlement-vendor-b',expect.any(String));else expect((action==='mark_paid'?markPayoutBatchPaidMock:cancelPayoutBatchMock).mock.calls[0][0]).toBe('batch-vendor-b');
   });
   it.each(['session','storage'] as const)('invalidates financial confirmations on %s change',async kind=>{
     const dialog=await open('cancel'),button=within(dialog).getByRole('button',{name:'Cancel Batch',exact:true});
@@ -941,8 +981,8 @@ describe('Correction04 verified canonical payment context', () => {
   it('uses actual payment wrappers with explicit Vendor and exact action IDs without new parameters',async()=>{
     await select('yalispor');const api=await vi.importActual<typeof import('../features/finance/paymentPreparationApi')>('../features/finance/paymentPreparationApi');const {setCsrfToken,clearCsrfToken}=await import('../lib/api-client');setCsrfToken('synthetic-only');const calls:Array<{url:string;init:RequestInit}>=[];
     vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init:RequestInit={})=>{calls.push({url:String(input),init});return new Response(JSON.stringify(makeBatch({})),{status:200,headers:{'Content-Type':'application/json'}});}));
-    try{await api.listPayoutBatches({vendorId:'yalispor'});await api.getAdminPayoutOffsetObligations('yalispor');await api.preparePayoutBatch('yalispor','stable-request');await api.markPayoutBatchReview('exact-payout');await api.markPayoutBatchPaid('exact-payout',{eftDeclaredAt:'2026-07-04T11:30:00+03:00',paymentReference:'exact-reference'});await api.cancelPayoutBatch('exact-payout');await api.cancelR1ReviewPayout('r1-payout','Existing reason');await api.completeR1CashlessPayout('cashless-payout','Existing reason');await api.listPayoutPreparationFailures({vendorId:'yalispor',cursor:'opaque'});await api.getPayoutPreparationFailure('exact-failure','yalispor');await api.resolvePayoutPreparationFailure('exact-failure','Investigated');
-      expect(calls).toHaveLength(11);expect(calls[0].url).toContain('vendorId=yalispor');expect(calls[1].url).toContain('/r1-payout-obligations/yalispor');expect(JSON.parse(String(calls[2].init.body))).toEqual({vendorId:'yalispor',requestId:'stable-request'});expect(calls[4].url).toContain('/exact-payout/mark-paid');expect(JSON.parse(String(calls[4].init.body))).toMatchObject({eftDeclaredAt:'2026-07-04T11:30:00+03:00',paymentReference:'exact-reference'});expect(JSON.parse(String(calls[6].init.body))).toEqual({reason:'Existing reason',confirmEftNotSent:true});expect(JSON.parse(String(calls[7].init.body))).toEqual({reason:'Existing reason',confirmEftNotSent:true,confirmCashlessCompletion:true});expect(calls[8].url).toContain('vendorId=yalispor');expect(calls[8].url).toContain('cursor=opaque');expect(calls[9].url).toContain('/exact-failure?vendorId=yalispor');expect(JSON.parse(String(calls[10].init.body))).toEqual({reason:'Investigated'});
+    try{await api.listPayoutBatches({vendorId:'yalispor'});await api.getAdminPayoutOffsetObligations('yalispor');await api.preparePayoutBatch('yalispor','settlement-yalispor','stable-request');await api.markPayoutBatchReview('exact-payout');await api.markPayoutBatchPaid('exact-payout',{eftDeclaredAt:'2026-07-04T11:30:00+03:00',paymentReference:'exact-reference'});await api.cancelPayoutBatch('exact-payout');await api.cancelR1ReviewPayout('r1-payout','Existing reason');await api.completeR1CashlessPayout('cashless-payout','Existing reason');await api.listPayoutPreparationFailures({vendorId:'yalispor',cursor:'opaque'});await api.getPayoutPreparationFailure('exact-failure','yalispor');await api.resolvePayoutPreparationFailure('exact-failure','Investigated');
+      expect(calls).toHaveLength(11);expect(calls[0].url).toContain('vendorId=yalispor');expect(calls[1].url).toContain('/r1-payout-obligations/yalispor');expect(JSON.parse(String(calls[2].init.body))).toEqual({vendorId:'yalispor',settlementId:'settlement-yalispor',requestId:'stable-request'});expect(calls[4].url).toContain('/exact-payout/mark-paid');expect(JSON.parse(String(calls[4].init.body))).toMatchObject({eftDeclaredAt:'2026-07-04T11:30:00+03:00',paymentReference:'exact-reference'});expect(JSON.parse(String(calls[6].init.body))).toEqual({reason:'Existing reason',confirmEftNotSent:true});expect(JSON.parse(String(calls[7].init.body))).toEqual({reason:'Existing reason',confirmEftNotSent:true,confirmCashlessCompletion:true});expect(calls[8].url).toContain('vendorId=yalispor');expect(calls[8].url).toContain('cursor=opaque');expect(calls[9].url).toContain('/exact-failure?vendorId=yalispor');expect(JSON.parse(String(calls[10].init.body))).toEqual({reason:'Investigated'});
     }finally{vi.unstubAllGlobals();clearCsrfToken();}
   });
 

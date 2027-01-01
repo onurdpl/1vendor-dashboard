@@ -616,3 +616,30 @@ The separate diagnostic exclusion sample remains bounded by the existing `limit`
 Direct retrieval adds linear candidate materialization; existing source coordination already locks all applicable pending parent rows. There is no replacement financial cap or new batching policy. Fresh PostgreSQL 16.15/18.3 correction validation covers 99/100/101/150 sources (nets 10,100/10,000/9,900/5,000 TRY), reserved-window net 15,000 TRY, capacity 5,050 partial 51 applications, mixed historical/R1/target completion and release, and 350-source workload observations. Local observations are not production performance acceptance. Historical paid records are not rewritten. Full results and failures are retained in `FIN_HOTFIX_01B3_6_R01A_HISTORICAL_REFUND_ADJUSTMENT_AUTHORITY_CORRECTION`.
 
 F06 is locally corrected but remains open for independent R01B acceptance. All other Record Display Limitations Audit findings remain open, including F01–F05. No R01B, historical remediation, target activation, R02 or WP5–WP7 work is authorized or completed here.
+
+
+## 01C local candidate — direct refund ownership
+
+The accepted refund ledger, original SALE, economic Vendor and normalized evidence identify a single financial obligation. For an independently outstanding signed historical refund, retain the original REFUND line and header. Use the existing frozen payable effect. An exact fully covered SALE/refund pair in the same selection can remain signed ordinary membership. A nonnegative historical approval already incorporating a refund retains that membership. The direct application never adds a second Debt or Adjustment.
+
+Use the frozen cutoff, establishment time and existing typed FIFO tie-break. An eligible direct source competes for remaining capacity with other negative sources. Preview is read-only. DRAFT reserves a slice and Approval revalidates and finalizes it. Cancellation releases only the predecessor's provisional amount. Qualified Replacement must reuse the exact released slice. A finalized application survives payment cancellation.
+
+Original = historical consumption + target finalization + outstanding. Available = outstanding − historical reservation − target provisional amount. Released amounts are history only. No earnings means no refund-only target DRAFT. At TRY 5.00, a TRY 8.80 refund leaves TRY 3.80 outstanding and zero payable. The next TRY 20.00 yields TRY 16.20. With TRY 20.00 initially, the approved and prepared amount is TRY 11.20. Zero closure creates no Payout or EFT evidence.
+
+The single additive migration 20261210120000_direct_refund_monetary_application extends the five-way exclusive parent check and the typed reference to FinanceLedgerEntry. It preserves the nonnegative base, inherited 141 migrations and existing rows. No backfill is required.
+
+### 01C local historical Adjustment compatibility
+
+The owner authorized one historical exception for Sporjinal Adjustment cmql9ifdy000bbd3n3kamvc5d. Its verified insertion timestamp 2026-06-19T18:28:36.839Z is an explicit historical establishment basis. The original refund ledger, approved SALE, signed application, synchronized refund line and retained webhook digest must match the pinned evidence. The source retains its original identity. Its 299792 minor units include 262400 already assigned to a historical DRAFT and 37392 remaining. No accepted snapshot is synthesized. The original rule for current Refund Adjustments, Debt and Corrections continues to apply.
+
+Settlement composition and financial inspection distinguish signed historical DRAFT and approved ownership from positive available capacity. A proven fully owned Adjustment can have zero available capacity without an accepted capture. A released amount must qualify again before use. The historical split is already included in the applied subtotal. The ordinary payout claim lifecycle retains its original evidence requirements. Target source slices preserve the historical basis and use the existing cutoff, typed order key, reservation, Approval and exact payment rules.
+
+This is local candidate behavior. The exact test Order #1001 has a separately authorized offline correction. No production execution is authorized by this change. Retain the controlled stop-before-start deployment requirement.
+
+### 01C one-time test Order #1001 disposition
+
+The only permitted data correction is the exact set in order-1001-scope.ts. The procedure in order-1001-correction.ts requires the original Order and both economic owners, exact parent and line identities, signed minor-unit amounts, an active Admin, a fresh preflight digest and independent no-EFT evidence for each existing DRAFT batch. It is an offline operation with no route, worker or startup invocation. It does not create financial sources or recalculate genuine financial authority.
+
+One Serializable transaction coordinates both Vendors, validates all linked facts, archives the original test membership, cancels the two specific Adjustments, removes the test-only application and five active membership lines, and voids the four original ledgers. Only the exact mixed headers and affected snapshot fields change. The original signed evidence remains recorded in the two ADJUSTMENT_CANCELLED events. Both approved headers retain status and approval evidence. All 43 remaining memberships, the unrelated TRY 3,027.38 reservation and the separate TRY 675.30 slice are preserved. The independent before and after ownership digests must match.
+
+Current eligibility ignores the retired pairs only with exact evidence. Replays use the same operation identities. A missing or conflicting marker fails closed. No ordinary cancellation, reversal, Approval, payment or monetary policy is extended. Do not execute against production without the separately authorized procedure, verified backup, independent transfer evidence and a stopped old backend.

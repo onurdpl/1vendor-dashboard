@@ -1,0 +1,25 @@
+// Owner-authorized evidence for one pre-snapshot adjustment. This is the
+// insertion instant, not an accepted capture. No other source inherits it.
+export const historicalRefundProof = Object.freeze({
+  adjustment: 'cmql9ifdy000bbd3n3kamvc5d',
+  vendor: 'sporjinal',
+  order: 'cmp7cdzp600038k233u0z7cka',
+  externalOrder: '7621834670417',
+  allocation: 'alloc-sporjinal-7621834670417',
+  sale: 'fin-sporjinal-sale-7621834670417',
+  refund: 'refund-sporjinal-1074533826897',
+  externalRefund: '1074533826897',
+  ledger: 'fin-sporjinal-refund-1074533826897',
+  approval: 'cmq86fqre001c8535mfuop5bu',
+  line: 'cmq86fqrf001i85356p9mlq48',
+  application: 'cmqrmp4cq000h8l3o7p4zub45',
+  draft: 'cmqrmp4a900018l3oa1jg23rl',
+  draftLine: 'cmqrmp4aa000b8l3ob6noctb0',
+  createdAt: '2026-06-19T18:28:36.839Z',
+  webhook: 'cmp8gafxv000o5h3nkklduu1o',
+  digest: 'e79af40bfbd9c8363d56d6f5a49fafd0ea33b77847ec006572e5fa97cec3e348',
+  sync: 'cmp8gafyg000s5h3n4sbl9k8e',
+  syncLine: 'cmp8gafyo000u5h3nx5wqa9c4',
+  externalLine: '20346971095377',
+  externalRefundLine: '763264598353',
+} as const);

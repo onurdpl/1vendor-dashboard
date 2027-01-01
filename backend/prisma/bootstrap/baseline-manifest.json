@@ -8,17 +8,17 @@
   },
   "schema": {
     "path": "../schema.prisma",
-    "sha256": "5647c3ca0771d40008ddfeee22d66ea14211b37ab3e9bde8947480f64cd65653"
+    "sha256": "725816b0cbd764ad02afca39fa9c9fc5d60953fb736f56bf605c9eea28e739b6"
   },
   "snapshot": {
     "path": "current-schema.sql",
-    "sha256": "8dd96d81d00ae5bc4a75d14c5ebe39dd2d9ee9a83cbe8186a05c732e75980bc7"
+    "sha256": "9de1f79f9f026dd3740ae969fb5a31347caadbf39687e3183a77a2b9d5c1d51e"
   },
   "catalog": {
-    "sha256": "3ca9d950f141b60ee8c9caeeaf868a7a9a477f3e8db4152ed650e13711414ad0"
+    "sha256": "13bcd715eddd5fd66e0222a788d855939c43f8385f23289b24716b36d8f8b485"
   },
-  "migrationCutoff": "20261209200000_settlement_payment_allocations",
-  "baselineMigrationFilesSha256": "803a99ead253bb0f2c0c11c98d228173ab6142b88f235a71e474753cf61bcd19",
+  "migrationCutoff": "20261210120000_direct_refund_monetary_application",
+  "baselineMigrationFilesSha256": "990da84615c2d3f9d9e40ed52d28e3a220e16388a4170ec8d34165e21a781834",
   "baselineMigrations": [
     "20260511081144_init",
     "20260511081846_seed_identity_fields",
@@ -160,6 +160,7 @@
     "20261209180000_settlement_owned_monetary_applications",
     "20261209181000_target_correction_carry_forward_route",
     "20261209182000_target_correction_direction_guard",
-    "20261209200000_settlement_payment_allocations"
+    "20261209200000_settlement_payment_allocations",
+    "20261210120000_direct_refund_monetary_application"
   ]
 }

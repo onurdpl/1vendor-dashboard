@@ -73,6 +73,15 @@ describe.skipIf(!url)('durable payout failure history on disposable PostgreSQL 1
   const write = (invocationId = randomUUID(), verifiedVendorId = vendorA) => history.recordPayoutPreparationFailure({ invocationId, verifiedVendorId, correlationReference: 'safe-request-1' });
 
   it('records genuine database rollbacks after original Vendor verification without financial writes', async () => {
+    // The public route now requires one exact, eligible historical Settlement.
+    // Enter the same historical writer and inject at the unchanged claim read.
+    const {createEligibleTargetCapacity}=await import('../tests/support/settlement-monetary-evidence.js');
+    const {createDraftApproval,approveSettlementApproval}=await import('../backend/src/modules/finance/settlement-approval.service.js');
+    const orderId=randomUUID();
+    await db.shopifyOrder.create({data:{id:orderId,sourceShopifyOrderId:orderId,sourceShopifyOrderNumber:orderId,currency:'TRY'}});
+    await createEligibleTargetCapacity(db,{vendorId:vendorA,id:orderId,orderId,amountMinor:10000});
+    const draft=await createDraftApproval({vendorId:vendorA});
+    await approveSettlementApproval(draft.id,'c1-admin');
     const before = await financialCounts();
     const initial = await db.payoutPreparationFailure.count();
     const transaction = db.$transaction.bind(db);
@@ -98,7 +107,7 @@ describe.skipIf(!url)('durable payout failure history on disposable PostgreSQL 1
     }) as never);
     for (let index = 0; index < 2; index++) {
       const result = await app.inject({ method: 'POST', url: '/admin/payout-batches/prepare',
-        headers: { authorization: `Bearer ${tokens.admin}` }, payload: { vendorId: vendorA } });
+        headers: { authorization: `Bearer ${tokens.admin}` }, payload: { vendorId: vendorA, settlementId: draft.id } });
       expect(result.statusCode).toBe(400);
       expect(result.json()).toEqual({ message: 'Payout preparation stopped because financial state changed concurrently. Refresh payment preparation and try again.' });
     }

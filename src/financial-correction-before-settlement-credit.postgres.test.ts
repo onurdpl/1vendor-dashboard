@@ -426,7 +426,7 @@ describeWithPostgres('before-settlement financial correction credit with isolate
     expect(preview.correctionCredits).toHaveLength(1);
     expect(preview.summary.correctionCreditMinor).toBe(10000);
     const draft = actor === 'system'
-      ? await createAdminManualDraftApproval({ vendorId: ids.vendor })
+      ? await (await import('../backend/src/modules/finance/settlement-approval.service.js')).__settlementApprovalTesting.createHistoricalAdminDraft({ vendorId: ids.vendor })
       : await createDraftApproval({ vendorId: ids.vendor });
     settlementIds.push(draft.id);
     expect(draft.lines).toHaveLength(0);
@@ -639,7 +639,13 @@ describeWithPostgres('before-settlement financial correction credit with isolate
   it('01B3.3 Credit excluded by explicit cutoff remains automatically available later without manual transfer',async()=>{
     preserveTargetFixture=true;await setHundredTryCreditFixture();const applied=await applyBeforeSettlementFinancialCorrectionCredit(await inputFor(),db as never);await addEligibleFutureSale();
     const cutoff=new Date();const later=new Date(cutoff.getTime()+60000);await db.financialCorrectionAuthority.update({where:{id:applied.id},data:{appliedAt:later}});
-    const api=await import('../backend/src/modules/finance/settlement-approval.service.js');const d=await api.createSettlementMonetaryDraft({vendorId:ids.vendor,periodEnd:cutoff});expect(d.correctionCreditMinor).toBe(0);await approveSettlementApproval(d.id,ids.admin);const before=await freshSettlementMonetary(d.id);expect(before.applications).toHaveLength(0);
+    const api=await import('../backend/src/modules/finance/settlement-approval.service.js');const d=await api.createSettlementMonetaryDraft({vendorId:ids.vendor,periodEnd:cutoff});expect(d.correctionCreditMinor).toBe(0);await approveSettlementApproval(d.id,ids.admin);const before=await freshSettlementMonetary(d.id);// The original SALE lacks delivery evidence. Its eligible refund is an
+    // independent obligation, even while the later Credit is outside the cutoff.
+    expect(before.applications).toHaveLength(1);
+    expect(before.applications[0]).toMatchObject({sourceType:'DIRECT_REFUND',directRefundLedgerId:ids.refundLedger,
+      amountMinor:15000,signedEffectMinor:-15000,status:'FINALIZED'});
+    expect(d.netPayableMinor).toEqual(15000);
+    expect(d.correctionCreditLines).toHaveLength(0);
     const second=await api.createSettlementMonetaryDraft({vendorId:ids.vendor,periodEnd:new Date(later.getTime()+60000)});expect(second.netPayableMinor).toBe(10000);expect(second.correctionCreditLines[0].creditId).toBe(applied.creditId);await approveSettlementApproval(second.id,ids.admin);await freshSettlementMonetary(second.id);
   });
 

@@ -1,6 +1,7 @@
+import {readMonetaryCalculation, readMonetaryApplications, readAvailableMonetarySources} from './settlement-monetary-application.service.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
-import { previewApproval } from './settlement-approval.service.js';
+import { previewApproval, previewMonetaryDraft } from './settlement-approval.service.js';
 import { buildScheduledSettlementCycleKey } from './settlement-schedule.service.js';
 import { getAvailableFinancialCorrectionCredits } from './financial-correction-credit-consumption.service.js';
 import { getAvailableFinancialCorrectionDeductions } from './financial-correction-deduction-consumption.service.js';
@@ -62,7 +63,7 @@ export async function assessCancelledScheduledSettlementReplacement(input: {
     const original = await tx.settlementApproval.findUnique({
       where: { id: input.originalSettlementApprovalId },
       include: { lines: true, replacementSettlementApproval: { select: { id: true } },
-        commissionInvoices: { select: { id: true } }, correctionCreditLines: { select: { id: true } },
+        commissionInvoices: { select: { id: true } }, correctionCreditLines: { select: { id: true, creditId: true, amountMinor: true, status: true } },
         correctionDeductionLines: { select: { id: true } }, refundAdjustmentApplications: { select: { id: true } } },
     });
     const result: SettlementReplacementAssessment = {
@@ -103,7 +104,9 @@ export async function assessCancelledScheduledSettlementReplacement(input: {
       blockers.push({ code: 'REPLACEMENT_EXISTS', detail: 'A replacement already claims this settlement.',
         sourceId: original.replacementSettlementApproval.id });
     } else result.replacementLineage = 'CLEAR';
-    if (original.commissionInvoices.length || original.correctionCreditLines.length ||
+    const calculation = await readMonetaryCalculation(tx, original.id);
+    const target = calculation?.status === 'RELEASED';
+    if (original.commissionInvoices.length || (!target && original.correctionCreditLines.length) ||
         original.correctionDeductionLines.length || original.refundAdjustmentApplications.length) {
       blockers.push({ code: 'ORIGINAL_FINANCIAL_LINKS', detail: 'Original has invoice, correction or adjustment lineage.' });
     }
@@ -142,7 +145,35 @@ export async function assessCancelledScheduledSettlementReplacement(input: {
       commissionVatMinor: totals.commissionVatMinor + item.commissionVatMinor,
       netPayableMinor: totals.netPayableMinor + item.payableImpactMinor,
     }), { grossSalesMinor: 0, refundTotalMinor: 0, commissionMinor: 0, commissionVatMinor: 0, netPayableMinor: 0 });
-    if (original.correctionCreditMinor || original.correctionDeductionMinor ||
+    if (target) {
+      const frozen = await readMonetaryApplications(tx, original.id);
+      const credits = frozen.filter(a => a.sourceType === 'CORRECTION_CREDIT');
+      const creditTotal = credits.reduce((sum,a)=>sum+a.amountMinor,0);
+      if (calculation.effectiveCutoff.getTime() !== cutoff.getTime() || calculation.cutoffOrigin !== 'SCHEDULED' ||
+          calculation.baseNetMinor !== frozenTotals.netPayableMinor + creditTotal ||
+          original.correctionCreditMinor !== creditTotal || credits.length !== original.correctionCreditLines.length ||
+          credits.some(a=>!original.correctionCreditLines.some(l=>l.status==='CANCELLED' && l.creditId===a.correctionCreditId && l.amountMinor===a.amountMinor))) {
+        blockers.push({code:'ORIGINAL_FINANCIAL_LINKS',detail:'Released calculation or Credit identity differs from the original.'});
+      }
+      frozenTotals.netPayableMinor = calculation.baseNetMinor - calculation.negativeAppliedMinor;
+      try {
+        const available = await readAvailableMonetarySources(tx, original.vendorId, cutoff);
+        for (const app of frozen.filter(a=>a.sourceType!=='CORRECTION_CREDIT')) {
+          const match = available.find(s=>s.key===app.sourceKey);
+          if (!match || match.original!==app.originalAmountMinor || match.available<app.amountMinor ||
+              match.at.getTime()!==app.establishedAt.getTime()) {
+            blockers.push({code:'ORIGINAL_FINANCIAL_LINKS',detail:'An original released source slice is unavailable.',sourceId:app.id});
+          }
+        }
+        const currentCredits = (await getAvailableFinancialCorrectionCredits(tx,original.vendorId)).filter(c=>c.authority.appliedAt<=cutoff);
+        if (credits.length!==currentCredits.length || credits.some(a=>!currentCredits.some(c=>c.id===a.correctionCreditId && c.amountMinor===a.amountMinor && c.authority.appliedAt.getTime()===a.establishedAt.getTime()))) {
+          blockers.push({code:'VENDOR_WIDE_CREDIT_SCOPE',detail:'Original whole Credit membership is unavailable or has changed.'});
+        }
+      } catch (error) {
+        unknowns.push({code:'CORRECTION_AUTHORITY_UNVERIFIED',detail:error instanceof Error ? error.message : 'Original authority unavailable.'});
+      }
+    }
+    if ((!target && original.correctionCreditMinor) || original.correctionDeductionMinor ||
         Object.entries(frozenTotals).some(([key, value]) => original[key as keyof typeof frozenTotals] !== value)) {
       unknowns.push({ code: 'ORIGINAL_TOTALS_UNVERIFIED', detail: 'Original totals do not match interpretable frozen source lines.' });
     }
@@ -197,7 +228,7 @@ export async function assessCancelledScheduledSettlementReplacement(input: {
         detail: 'A post-cutoff refund on an original allocation lacks matched evidence.', sourceId: refund.id });
     }
     result.pendingAdjustments = adjustments;
-    for (const adjustment of adjustments) blockers.push({ code: 'PENDING_REFUND_ADJUSTMENT',
+    if (!target) for (const adjustment of adjustments) blockers.push({ code: 'PENDING_REFUND_ADJUSTMENT',
       detail: 'A vendor-wide pending refund adjustment has no proven attribution to the frozen cutoff.', sourceId: adjustment.id });
     try {
       const [credits, deductions] = await Promise.all([
@@ -206,15 +237,15 @@ export async function assessCancelledScheduledSettlementReplacement(input: {
       ]);
       result.correctionEvidence.availableCreditIds = credits.map((item) => item.id);
       result.correctionEvidence.availableDeductionIds = deductions.map((item) => item.id);
-      for (const credit of credits) blockers.push({ code: 'VENDOR_WIDE_CREDIT_SCOPE',
+      if (!target) for (const credit of credits) blockers.push({ code: 'VENDOR_WIDE_CREDIT_SCOPE',
         detail: 'An available vendor-wide credit is not selected by date-range preview.', sourceId: credit.id });
-      for (const deduction of deductions) blockers.push({ code: 'VENDOR_WIDE_DEDUCTION_SCOPE',
+      if (!target) for (const deduction of deductions) blockers.push({ code: 'VENDOR_WIDE_DEDUCTION_SCOPE',
         detail: 'An available vendor-wide deduction requires a vendor-wide draft.', sourceId: deduction.id });
     } catch (error) {
       unknowns.push({ code: 'CORRECTION_AUTHORITY_UNVERIFIED', detail: error instanceof Error ? error.message : 'Correction authority could not be verified.' });
     }
     try {
-      const preview = await previewApproval(input.vendorId, null, cutoff,
+      const preview = await (target ? previewMonetaryDraft : previewApproval)(input.vendorId, null, cutoff,
         { candidateScope: 'date_range', asOfDate: cutoff }, tx);
       if (preview.writesPerformed !== false || preview.candidateScope !== 'date_range' || preview.periodEnd !== cutoff.toISOString()) {
         unknowns.push({ code: 'PREVIEW_SCOPE_CONFLICT', detail: 'The finance preview did not use the frozen date-range cutoff.' });
@@ -235,7 +266,7 @@ export async function assessCancelledScheduledSettlementReplacement(input: {
       if (result.sourceComparison.originalOnlyIds.length || result.sourceComparison.currentOnlyIds.length) {
         unknowns.push({ code: 'SOURCE_SET_CHANGED', detail: 'The eligible source set differs at the same frozen cutoff.' });
       }
-      if (preview.pendingRefundAdjustments.pendingAdjustmentCount || preview.correctionCredits.length || preview.correctionDeductions.length) {
+      if (!target && (preview.pendingRefundAdjustments.pendingAdjustmentCount || preview.correctionCredits.length || preview.correctionDeductions.length)) {
         blockers.push({ code: 'NON_PERIOD_FINANCIAL_SOURCE', detail: 'Date-range preview includes or encounters vendor-wide financial sources.' });
       }
     } catch (error) {

@@ -1,3 +1,5 @@
+import {createPortal} from 'react-dom';
+import {SettlementPaymentSelection,preparationMessage} from '../features/finance/SettlementPaymentSelection';
 import {formatFinanceTimestamp,financeRecordPeriod,type FinanceRecordPeriod} from '../lib/financePositionPresentation';
 import {VendorPaymentsPanel} from '../features/finance/VendorPaymentsPanel';
 import {useQueryClient} from '@tanstack/react-query';
@@ -1573,27 +1575,21 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
     setRecordPeriod({value:'all',bounds:{}});
   }
 
+  const [selectPayment,setSelectPayment]=useState(false);
   const preparePayoutBatchMutation = useMutationAction(
-    () => {
-      if (!authContextReady || !isCurrentVendorContext() || !finance ||
-        ((finance.payoutBatchSummary?.eligibleRowCount ?? 0) === 0 &&
-          (finance.payoutBatchSummary?.eligibleCreditCount ?? 0) === 0)) {
-        return Promise.reject(new Error('Current vendor finance data is unavailable.'));
-      }
-      return preparePayoutBatch(currentVendor.vendorId);
+    async (settlementId:string) => {
+      if (!authContextReady || !isCurrentVendorContext() || !finance) throw new Error('Current vendor finance data is unavailable.');
+      return preparationMessage(await preparePayoutBatch(currentVendor.vendorId,settlementId),currentVendor.vendorId,settlementId);
     },
     {
-      invalidateQueryKeys: [
-        queryKeys.finance.summary(currentVendor.vendorId),
-        queryKeys.finance.transactions(currentVendor.vendorId),
-        queryKeys.finance.vendorDebtHistory(currentVendor.vendorId),
-      ],
-      onSuccess: async (batch) => {
+      invalidateQueryKeys: [['finance']],
+      onSuccess: async (message) => {
         if (!isCurrentVendorContext()) return;
+        setSelectPayment(false);
         await Promise.all([refetch(), refetchVendorDebtHistory()]);
         if (!isCurrentVendorContext()) return;
         setPagination({ key: '', cursors: [null], index: 0 });
-        showFeedback(`Draft settlement payment review ${batch.id} prepared.`, 'success');
+        showFeedback(message, 'success');
       },
       onError: (mutationError) => {
         if (isCurrentVendorContext())
@@ -2333,11 +2329,20 @@ function FinancePageContent({ appReadiness, vendorGeneration, vendorGenerationRe
                   <button
                     type="button"
                     className="button button-primary button-compact"
-                    disabled={!authContextReady || !finance || preparePayoutBatchMutation.isPending || ((financeView.payoutBatchSummary?.eligibleRowCount ?? 0) === 0 && (financeView.payoutBatchSummary?.eligibleCreditCount ?? 0) === 0)}
-                    onClick={() => preparePayoutBatchMutation.mutate(undefined)}
+                    disabled={!authContextReady || !finance || preparePayoutBatchMutation.isPending}
+                    onClick={() => setSelectPayment(true)}
                   >
                     {preparePayoutBatchMutation.isPending ? 'Preparing...' : 'Request preparation'}
                   </button>
+                  {selectPayment && createPortal(<div role="dialog" aria-label="Prepare one Settlement" className="scheduled-settlements-modal">
+                    <div className="scheduled-settlements-modal-card" style={{maxHeight:"calc(100dvh - 2rem)",overflowY:"auto",overflowWrap:"anywhere"}}>
+                      <p>Vendor: {currentVendor.vendorId}</p>
+                      <SettlementPaymentSelection vendorId={currentVendor.vendorId} owner={String(vendorGeneration)}
+                        disabled={preparePayoutBatchMutation.isPending} onConfirm={id=>preparePayoutBatchMutation.mutate(id)}/>
+                      {Boolean(preparePayoutBatchMutation.error) && <p role="alert">{String(preparePayoutBatchMutation.error)}</p>}
+                      <button type="button" disabled={preparePayoutBatchMutation.isPending} onClick={()=>setSelectPayment(false)}>Cancel</button>
+                    </div>
+                  </div>,document.body)}
                   <StatusBadge tone={(financeView.payoutBatchSummary?.eligibleRowCount ?? 0) > 0 || (financeView.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0 ? 'success' : 'neutral'}>
                     {(financeView.payoutBatchSummary?.eligibleCreditCount ?? 0) > 0
                       ? `${financeView.payoutBatchSummary?.eligibleCreditCount} correction credit ready`

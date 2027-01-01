@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "currentStage": "WP7 consolidated timezone and payment-guidance corrections accepted locally in isolated unstaged candidate. Owner review and separately authorized GitHub CI/publication remain; no production acceptance or formal Workspace closure.",
+  "currentStage": "01C local candidate with direct refund integration. Retain all 54 accepted entries. Owner review, release verification, pinned CI and activation decisions remain separate.",
   "ownerDecision": {
     "option": "A",
     "direction": "Complete the original Finance Workspace pathway; validate corrected Finance accessibility together. Review independent unresolved findings in their relevant future development chapters. This sequencing neither corrects those findings nor approves permanent arbitrary caps or a production-release waiver.",

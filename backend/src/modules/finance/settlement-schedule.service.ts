@@ -4,6 +4,7 @@ import {
   createDraftApproval,
   createAutonomousScheduledDraftApproval,
   createAdminScheduledDraftApproval,
+  previewMonetaryDraft,
   previewApproval,
   type SettlementApprovalDto,
   type SettlementApprovalPreviewDto,
@@ -397,10 +398,10 @@ function summarizeDryRunVendor(input: {
     preview: input.preview,
     eligibleLineCount,
     excludedActiveApprovalRowCount: input.preview?.summary.excludedActiveApprovalRowCount ?? 0,
-    netPayableMinor: input.preview?.summary.netPayableMinor ?? 0,
+    netPayableMinor: input.preview?.monetaryEstimate?.netPayableMinor ?? input.preview?.summary.netPayableMinor ?? 0,
     pendingRefundAdjustmentCount,
     pendingRefundAdjustmentTotalMinor: input.preview?.summary.pendingRefundAdjustmentTotalMinor ?? 0,
-    netAfterPendingRefundAdjustmentsMinor: input.preview?.summary.netAfterPendingRefundAdjustmentsMinor ?? 0,
+    netAfterPendingRefundAdjustmentsMinor: input.preview?.monetaryEstimate?.netPayableMinor ?? input.preview?.summary.netAfterPendingRefundAdjustmentsMinor ?? 0,
     canCreateDraft: state === 'READY',
     blockedReason,
     warnings: buildAutomationWarnings(schedule),
@@ -409,6 +410,7 @@ function summarizeDryRunVendor(input: {
 
 export async function getSettlementScheduleDryRun(
   input: SettlementScheduleRequestInput = {},
+  previewCreator: typeof previewApproval = previewMonetaryDraft,
 ): Promise<SettlementScheduleDryRunResponseDto> {
   const runDate = toSettlementRunDate(input.runDate);
   const periodEnd = endOfUtcDay(runDate);
@@ -424,14 +426,14 @@ export async function getSettlementScheduleDryRun(
     let previewBlockedReason: string | undefined;
     if (dueResult.due) {
       try {
-        preview = await previewApproval(row.vendorId, null, periodEnd, {
+        preview = await previewCreator(row.vendorId, null, periodEnd, {
           candidateScope: 'date_range',
           asOfDate: periodEnd,
         });
       } catch (error) {
-        // Only this exact, fail-closed correction scope guard is a vendor-level blocker.
-        // Unknown preview failures still abort the run.
-        if (!(error instanceof Error) || error.message !== VENDOR_DEDUCTION_SCOPE_REASON) {
+        // Only known Vendor-specific restrictions may isolate a preview.
+        if (!(error instanceof Error) || (error.message !== VENDOR_DEDUCTION_SCOPE_REASON &&
+            error.message !== 'SETTLEMENT_MONETARY_HISTORICAL_AUTHORITY_UNRESOLVED')) {
           throw error;
         }
         previewBlockedReason = error.message;
@@ -496,7 +498,7 @@ async function createSettlementScheduleDraftsWithCreator(
 
   assertScheduledDraftDayComplete(toSettlementRunDate(input.runDate));
 
-  const dryRun = await getSettlementScheduleDryRun(input);
+  const dryRun = await getSettlementScheduleDryRun(input, createDraft===createDraftApproval ? previewApproval : previewMonetaryDraft);
   const createdDrafts: SettlementScheduleCreateDraftsResponseDto['createdDrafts'] = [];
   const skipped: SettlementScheduleCreateDraftsResponseDto['skipped'] = [];
   const failed: SettlementScheduleCreateDraftsResponseDto['failed'] = [];

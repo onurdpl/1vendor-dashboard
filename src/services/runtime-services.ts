@@ -2357,26 +2357,10 @@ export const runtimeServices = {
             },
             message: 'Mock economic transfer retry completed.',
           }),
-    preparePayoutBatch: (vendorId: string) =>
+    preparePayoutBatch: (vendorId: string, settlementId: string): Promise<import('../lib/api/contracts').SettlementPaymentPreparation> =>
       runtimeConfig.apiMode === 'real'
-        ? realFinance.preparePayoutBatch(vendorId)
-        : Promise.resolve({
-            id: `mock-payout-batch-${vendorId}`,
-            vendorId,
-            status: 'draft' as const,
-            grossAmount: '$0.00',
-            commissionAmount: '$0.00',
-            commissionVatAmount: '$0.00',
-            shippingDeductionAmount: '$0.00',
-            refundAmount: '$0.00',
-            netAmount: '$0.00',
-            currency: 'TRY',
-            createdByUserId: null,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            lineCount: 0,
-            warning: null,
-          }),
+        ? realFinance.preparePayoutBatch(vendorId, settlementId)
+        : Promise.reject(new Error('No approved synthetic Settlement is available for preparation.')),
     attachShippingCost: (input: Parameters<typeof realFinance.attachShippingCost>[0]) =>
       runtimeConfig.apiMode === 'real'
         ? realFinance.attachShippingCost(input)

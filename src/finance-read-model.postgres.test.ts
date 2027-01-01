@@ -31,7 +31,7 @@ const url=process.env.TEST_DATABASE_URL;
   db=new PrismaClient({adapter:new PrismaPg({connectionString:url})});const [identity]=await db.$queryRaw`SELECT current_database() AS name,current_user AS owner,inet_server_port() AS port,current_setting('data_directory') AS directory,system_identifier::text AS systemid FROM pg_control_system()`;
   expect(identity).toEqual(JSON.parse(process.env.READ_MODEL_DATABASE_IDENTITY!));
   if(target.pathname!=='/fin_read_model'){expect(process.env.WP56_DB_PROOF).toMatch(/^[a-f0-9]{64}$/);const [proof]=await db.$queryRaw<Array<{marker:string}>>`SELECT shobj_description(oid,'pg_database') AS marker FROM pg_database WHERE datname=current_database()`;expect(proof.marker).toBe('wp56-read-model:'+process.env.WP56_DB_PROOF);}
-  const migrations=readdirSync('backend/prisma/migrations',{withFileTypes:true}).filter(x=>x.isDirectory()).map(x=>({migration_name:x.name,checksum:createHash('sha256').update(readFileSync(`backend/prisma/migrations/${x.name}/migration.sql`)).digest('hex')})).sort((a,b)=>a.migration_name.localeCompare(b.migration_name));expect(migrations).toHaveLength(141);
+  const migrations=readdirSync('backend/prisma/migrations',{withFileTypes:true}).filter(x=>x.isDirectory()).map(x=>({migration_name:x.name,checksum:createHash('sha256').update(readFileSync(`backend/prisma/migrations/${x.name}/migration.sql`)).digest('hex')})).sort((a,b)=>a.migration_name.localeCompare(b.migration_name));expect(migrations).toHaveLength(142);
   expect(await db.$queryRaw`SELECT migration_name,checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`).toEqual(migrations);
   process.env.DATABASE_URL=url;process.env.NODE_ENV='test';({prisma:globalDb}=await import('../backend/src/db/prisma.js'));reader=await import('../backend/src/modules/finance/finance-read-model.service.js');settlement=await import('../backend/src/modules/finance/settlement-approval.service.js');payment=await import('../backend/src/modules/finance/settlement-payment.service.js');
   actorId=next();await db.user.create({data:{id:actorId,email:actorId+'@example.test',name:'Synthetic Admin',role:'ADMIN',status:'active',passwordHash:'not-a-login'}});
@@ -278,6 +278,70 @@ const url=process.env.TEST_DATABASE_URL;
   const f=await quantityFixture(true);await quantitySale(f.a);const d=await settlement.createSettlementMonetaryDraft({vendorId:f.v});await db.$executeRaw`UPDATE "SettlementMonetaryCalculation" SET "baseNetMinor"="baseNetMinor"+1 WHERE "settlementApprovalId"=${d.id}`;const r=await reader.getSettlementOrderDetail({audience:'VENDOR',vendorId:f.v},d.id);expect(r).toMatchObject({verification:'UNKNOWN',contract:'UNKNOWN',reason:'SETTLEMENT_FINANCIAL_CONTRACT_TARGET_INCONSISTENT',totals:{netMinor:'44000',baseNetMinor:null},applications:[]});expect(r?.quantity).toMatchObject({verification:'VERIFIED',total:'5'});
  });
  async function sourceDetail(v:string,type:import('../backend/src/modules/finance/finance.types.js').FinancialSourceType,id:string){return await reader.getFinancialSourceHistory({audience:'VENDOR',vendorId:v},{type,id}) as import('../backend/src/modules/finance/finance.types.js').FinancialSourceHistoryDetail;}
+ it('01C approved target payment replacement preserves exact Admin and Vendor history and finalized source ownership',async()=>{
+   const v=await vendor(),other=await vendor(),o=next();
+   await db.shopifyOrder.create({data:{id:o,sourceShopifyOrderId:o,sourceShopifyOrderNumber:o}});
+   const source=await addAcceptedRefundObligation(db,{id:next(),vendorId:v,orderId:o,netMinor:10000,kind:'debt',at:new Date('2026-01-02')});
+   await capacity(v,100000);
+   const d=await settlement.createAdminManualDraftApproval({vendorId:v});
+   await settlement.approveSettlementApproval(d.id,actorId);
+   const first=await payment.prepareSettlementPayment({vendorId:v,settlementId:d.id,actorId});
+   if(first.kind!=='PAYOUT')throw Error('Missing compatible payment');
+   await payment.cancelSettlementPayment({payoutBatchId:first.batch.id,actorId,reason:'Synthetic unsent draft'});
+   const second=await payment.prepareSettlementPayment({vendorId:v,settlementId:d.id,actorId});
+   if(second.kind!=='PAYOUT')throw Error('Missing replacement payment');
+   const before=await independently(v,'01C exact reader before');
+   for(const audience of ['ADMIN','VENDOR'] as const){
+     const detail=await reader.getSettlementOrderDetail({vendorId:v,audience},d.id);
+     expect(detail?.totals.netMinor).toBe('90000');
+     expect(detail?.payments.map(p=>p.payoutId).sort()).toEqual([first.batch.id,second.batch.id].sort());
+     expect(detail?.applications).toMatchObject([{status:'FINALIZED',amountMinor:'10000'}]);
+     expect(await reader.getSettlementOrderDetail({vendorId:other,audience},d.id)).toBeNull();
+   }
+   expect((await sourceDetail(v,'VENDOR_DEBT',source.sourceId)).amounts).toMatchObject({targetFinalizedMinor:'10000',availableMinor:'0'});
+   expect(await independently(v,'01C exact reader after')).toEqual(before);
+ });
+ it('01C zero residual historical ownership distinguishes DRAFT and approved slices and rechecks release',async()=>{
+   const v=await vendor();
+   const order=next();
+   await db.shopifyOrder.create({data:{id:order,sourceShopifyOrderId:order,sourceShopifyOrderNumber:order,currency:'TRY'}});
+   const {createSettlementRefundAdjustmentForRefundLedger}=await import('../backend/src/modules/finance/settlement-refund-adjustment.service.js');
+   const ids:string[]=[];
+   for(const amount of [221318,262318,409918,370268,370268,10800]){
+     const id=next();
+     await db.vendorAllocation.create({data:{id,sourceShopifyOrderId:order,sourceShopifyOrderNumber:order,originalVendorId:v,assignedVendorId:v}});
+     const value=(amount/100).toFixed(2);
+     await db.financeLedgerEntry.create({data:{id:id+'-sale',vendorAllocationId:id,vendorId:v,entryType:'sale',amount:value,payoutStatus:'APPROVED',commissionPercentSnapshot:0,commissionVatPercentSnapshot:0}});
+     await db.settlementApproval.create({data:{id:id+'-origin',vendorId:v,status:'APPROVED',approvedAt:new Date('2025-01-01'),grossSalesMinor:amount,refundTotalMinor:0,commissionMinor:0,commissionVatMinor:0,netPayableMinor:amount,sourceSnapshotJson:{synthetic:true},lines:{create:{id:id+'-line',financeLedgerEntryId:id+'-sale',lineType:'SALE',amountMinor:amount,commissionMinor:0,commissionVatMinor:0,payableImpactMinor:amount,sourceSnapshotJson:{}}}}});
+     await db.refundRecord.create({data:{id:id+'-refund',vendorAllocationId:id,sourceShopifyOrderId:order,sourceShopifyOrderNumber:order,sourceShopifyRefundId:id+'-external',amount:value,status:'processed'}});
+     await db.financeLedgerEntry.create({data:{id:id+'-ledger',vendorAllocationId:id,vendorId:v,entryType:'refund',amount:value,payoutStatus:'HOLD',settlementStatus:'PARTIALLY_REFUNDED'}});
+     const source=await createSettlementRefundAdjustmentForRefundLedger(db,{refundRecordId:id+'-refund',refundFinanceLedgerEntryId:id+'-ledger',createdBy:actorId});
+     expect(source?.originalAmountMinor).toBe(amount);
+     ids.push(source!.id);
+     for(const slice of amount===409918?[328000,81918]:[amount]){
+       await capacity(v,slice);
+       const draft=await settlement.createDraftApproval({vendorId:v});
+       expect(draft.netPayableMinor).toBe(0);
+       if(amount===262318||slice===328000)await settlement.approveSettlementApproval(draft.id,actorId);
+     }
+   }
+   await capacity(v,100000);
+   const preview=(await settlement.previewMonetaryDraft(v)).monetaryEstimate;
+   expect(preview).toMatchObject({baseNetMinor:100000,netPayableMinor:100000,applications:[]});
+   for(const audience of ['ADMIN','VENDOR'] as const){
+     for(const [index,id] of ids.entries()){
+       const detail=await reader.getFinancialSourceHistory({audience,vendorId:v},{type:'REFUND_ADJUSTMENT',id});
+       const draft=[221318,0,81918,370268,370268,10800][index];
+       const finalized=[0,262318,328000,0,0,0][index];
+       expect(detail?.amounts).toMatchObject({legacySettlementProvisionalMinor:String(draft),legacySettlementFinalizedMinor:String(finalized),legacyAppliedMinor:String(draft+finalized),availableMinor:'0',establishedAt:null});
+     }
+   }
+   const app=await db.settlementRefundAdjustmentApplication.findFirstOrThrow({where:{settlementRefundAdjustmentId:ids[0]}});
+   await settlement.cancelSettlementApproval(app.settlementApprovalId,actorId);
+   expect((await db.settlementRefundAdjustment.findUniqueOrThrow({where:{id:ids[0]}})).remainingAmountMinor).toBe(221318);
+   await expect(settlement.previewMonetaryDraft(v)).rejects.toThrow('SETTLEMENT_MONETARY_HISTORICAL_AUTHORITY_UNRESOLVED');
+   expect(await db.settlementMonetaryApplication.count({where:{vendorId:v}})).toBe(0);
+ });
  it('WP4 source880 is one obligation with provisional/released and exact finalized500+380 history, not duplicate debts',async()=>{
   const v=await vendor(),order=next();await db.shopifyOrder.create({data:{id:order,sourceShopifyOrderId:order,sourceShopifyOrderNumber:'#origin'}});const source=await addAcceptedRefundObligation(db,{id:next(),vendorId:v,orderId:order,netMinor:88000,kind:'adjustment',at:new Date('2026-01-02')});const first=await draft(v,50000);let r=await sourceDetail(v,'REFUND_ADJUSTMENT',source.sourceId);expect(r.amounts).toMatchObject({originalMinor:'88000',targetProvisionalMinor:'50000',availableMinor:'38000'});expect(r.outstandingMinor).toBe('88000');expect(r.origin).toMatchObject({verification:'VERIFIED',localOrderId:order});expect(r.history.filter(h=>h.recordType==='TARGET_APPLICATION')).toMatchObject([{status:'PROVISIONAL',amountMinor:'50000'}]);
   await settlement.cancelSettlementApproval(first.id,actorId);r=await sourceDetail(v,'REFUND_ADJUSTMENT',source.sourceId);expect(r.amounts).toMatchObject({targetProvisionalMinor:'0',targetReleasedMinor:'50000',availableMinor:'88000'});const second=await settlement.createSettlementMonetaryDraft({vendorId:v});await settlement.approveSettlementApproval(second.id,actorId);const third=await draft(v,60000);await settlement.approveSettlementApproval(third.id,actorId);r=await sourceDetail(v,'REFUND_ADJUSTMENT',source.sourceId);expect(r.amounts).toMatchObject({originalMinor:'88000',targetFinalizedMinor:'88000',availableMinor:'0'});expect(r.outstandingMinor).toBe('0');expect(r.history.filter(h=>h.recordType==='TARGET_APPLICATION'&&h.status==='FINALIZED').map(h=>h.amountMinor).sort()).toEqual(['38000','50000']);expect(r.history.filter(h=>h.recordType==='TARGET_APPLICATION'&&h.status==='RELEASED')).toHaveLength(1);const registry=await reader.getFinancialSourceHistory({audience:'VENDOR',vendorId:v})as import('../backend/src/modules/finance/finance.types.js').FinancialSourceRegistry;expect(registry.sources.filter(s=>s.reference.type==='REFUND_ADJUSTMENT')).toHaveLength(1);await independently(v,'WP4 source880 committed');
@@ -289,6 +353,43 @@ const url=process.env.TEST_DATABASE_URL;
   const v=await vendor(),o=next();await db.shopifyOrder.create({data:{id:o,sourceShopifyOrderId:o,sourceShopifyOrderNumber:o}});const source=await addAcceptedRefundObligation(db,{id:next(),vendorId:v,orderId:o,netMinor:88000,kind:'adjustment',at:new Date('2026-01-02')});const d=await draft(v,50000);let reached!:()=>void,release!:()=>void;const ready=new Promise<void>(r=>reached=r),go=new Promise<void>(r=>release=r);let first=true;
   const observed=new PrismaClient({adapter:new PrismaPg({connectionString:url}),log:[{emit:'event',level:'query'}]});const sql:string[]=[];observed.$on('query',q=>sql.push(q.query));const before=await independently(v,'WP4 before reader');const pending=observed.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;const proxy=new Proxy(tx,{get(t,k){if(k!=='settlementRefundAdjustment')return Reflect.get(t,k);return new Proxy(t.settlementRefundAdjustment,{get(t,k){if(k!=='findMany')return Reflect.get(t,k);return async(args:any)=>{const rows=await t.findMany(args);if(first){first=false;reached();await go;}return rows;};}});}});return reader.readFinancialSourceHistoryInTransaction(proxy,{audience:'VENDOR',vendorId:v},{type:'REFUND_ADJUSTMENT',id:source.sourceId});},{isolationLevel:'RepeatableRead'});
   try{await ready;await settlement.approveSettlementApproval(d.id,actorId);release();const old=await pending as import('../backend/src/modules/finance/finance.types.js').FinancialSourceHistoryDetail;expect(old.amounts).toMatchObject({targetProvisionalMinor:'50000',targetFinalizedMinor:'0'});expect(old.outstandingMinor).toBe('88000');const current=await sourceDetail(v,'REFUND_ADJUSTMENT',source.sourceId);expect(current.amounts).toMatchObject({targetProvisionalMinor:'0',targetFinalizedMinor:'50000'});expect(current.outstandingMinor).toBe('38000');expect(sql.some(q=>/\b(INSERT|UPDATE|DELETE|FOR SHARE|FOR NO KEY UPDATE|pg_advisory)\b/i.test(q))).toBe(false);appendFileSync(process.env.READ_MODEL_EVIDENCE!,JSON.stringify({label:'WP4 complete SELECT-only SQL',sql})+'\n');const committed=await independently(v,'WP4 after concurrent Approval');await sourceDetail(v,'REFUND_ADJUSTMENT',source.sourceId);expect(await independently(v,'WP4 after repeat GET')).toEqual(committed);expect(before.sources[0].originalAmountMinor).toBe(committed.sources[0].originalAmountMinor);}finally{release();await pending;await observed.$disconnect();}
+ });
+ it('01C direct refund source registry keeps exact ownership, release history and residual across roles',async()=>{
+  const {createDirectRefundOrigin}=await import('../tests/support/settlement-monetary-evidence.js');
+  const vendorId=await vendor(),orderId=next();
+  await db.shopifyOrder.create({data:{id:orderId,sourceShopifyOrderId:orderId,sourceShopifyOrderNumber:orderId,currency:'TRY'}});
+  const original=await createDirectRefundOrigin(db,{id:next(),vendorId,orderId,actorId});
+  const ref={type:'DIRECT_REFUND' as const,id:original.ledgerId};
+  const scope={audience:'ADMIN' as const,vendorId};
+  const draft1=await draft(vendorId,500);
+  expect(await reader.getFinancialSourceHistory(scope,ref)).toMatchObject({lifecycle:'RESERVED',outstandingMinor:'880',
+    amounts:{originalMinor:'880',targetProvisionalMinor:'500',availableMinor:'380'}});
+  await settlement.cancelSettlementApproval(draft1.id,actorId);
+  expect(await reader.getFinancialSourceHistory(scope,ref)).toMatchObject({lifecycle:'OUTSTANDING',outstandingMinor:'880',
+    amounts:{targetReleasedMinor:'500',targetProvisionalMinor:'0',availableMinor:'880'}});
+  const draft2=await settlement.createAdminManualDraftApproval({vendorId});
+  await settlement.approveSettlementApproval(draft2.id,actorId);
+  const state=await independently(vendorId,'direct-refund-partial');
+  expect(state.payouts).toEqual([]);
+  expect(state.sources).toEqual([]);
+  for(const audience of ['ADMIN','VENDOR'] as const){
+    const owner={audience,vendorId};
+    const detail=await reader.getFinancialSourceHistory(owner,ref);
+    expect(detail).toMatchObject({reference:ref,lifecycle:'PARTIALLY_APPLIED',outstandingMinor:'380',
+      amounts:{originalMinor:'880',targetFinalizedMinor:'500',targetReleasedMinor:'500',availableMinor:'380'}});
+    expect(detail?.history.map(e=>e.settlement?.id)).toEqual(expect.arrayContaining([original.historicalId,draft1.id,draft2.id]));
+    const registry=await reader.getFinancialSourceHistory(owner,undefined,{query:{type:'DIRECT_REFUND',q:original.ledgerId},actorId});
+    expect(registry).toMatchObject({page:{matchingCount:1},sources:[{reference:ref,outstandingMinor:'380'}]});
+    const result=await reader.getSettlementRegistry(owner,{query:{q:original.ledgerId},actorId});
+    expect(result.settlements.map(s=>s.settlementId)).toEqual(expect.arrayContaining([original.historicalId,draft1.id,draft2.id]));
+    expect(await reader.getSettlementOrderDetail(owner,draft2.id)).toMatchObject({preparation:{kind:'FINANCIAL_CLOSURE_NO_EFT'},applications:[{reference:ref,signedEffectMinor:'-500'}]});
+    expect(await reader.getSettlementOrderDetail(owner,original.historicalId)).toMatchObject({preparation:{kind:'UNAVAILABLE'},directRefunds:[{reference:ref,payableImpactMinor:'-880'}]});
+    const current=await position(vendorId,audience);
+    expect(current.sources.filter(s=>s.reference.type==='DIRECT_REFUND')).toHaveLength(1);
+    expect(current.pipeline.some(row=>row.ledgerId===original.ledgerId)).toBe(false);
+  }
+  expect(await reader.getFinancialSourceHistory({audience:'VENDOR',vendorId:await vendor()},ref)).toBeNull();
+  expect(await independently(vendorId,'direct-refund-after-read')).toEqual(state);
  });
  it('WP4 real route auth typed exact ownership, foreign rejection and no internal DTO leakage',async()=>{
   const a=await vendor(),b=await vendor(),o=next();await db.shopifyOrder.create({data:{id:o,sourceShopifyOrderId:o,sourceShopifyOrderNumber:o}});const source=await addAcceptedRefundObligation(db,{id:next(),vendorId:a,orderId:o,netMinor:10000,kind:'adjustment',at:new Date('2026-01-02')});const {default:Fastify}=await import('../backend/node_modules/fastify/fastify.js');const {default:jwt}=await import('../backend/node_modules/jsonwebtoken/index.js');const {registerFinanceRoutes}=await import('../backend/src/modules/finance/finance.routes.js');const env=await canonicalQuantityEnv(a,nextExternal(),'#auth');const app=Fastify();registerFinanceRoutes(app,env as never);const user=next();await db.user.create({data:{id:user,name:'Synthetic Vendor',email:user+'@example.test',role:'VENDOR',status:'active',passwordHash:'not-a-login',vendorLinks:{create:{vendorId:a}}}});const auth=(id:string)=>({authorization:'Bearer '+jwt.sign({sub:id,credentialVersion:0},env.JWT_SECRET)});const path='/finance/obligations/REFUND_ADJUSTMENT/'+source.sourceId;
@@ -553,7 +654,7 @@ const url=process.env.TEST_DATABASE_URL;
  beforeAll(async()=>{
   expect(process.env.WP5_ISOLATED).toBe('1');const target=new URL(url!);expect(target.hostname).toBe('127.0.0.1');expect(target.pathname).toBe('/'+JSON.parse(process.env.WP5_DATABASE_IDENTITY!).name);expect(/^\/(wp5_payment|wp56_read_model_[a-f0-9]{16})$/.test(target.pathname)).toBe(true);
   db=new PrismaClient({adapter:new PrismaPg({connectionString:url})});const [identity]=await db.$queryRaw`SELECT current_database() AS name,inet_server_port() AS port,current_setting('data_directory') AS directory,system_identifier::text AS systemid,version() AS version FROM pg_control_system()`;expect(identity).toMatchObject(JSON.parse(process.env.WP5_DATABASE_IDENTITY!));observe('database identity',identity);if(target.pathname!=='/wp5_payment'){expect(process.env.WP56_DB_PROOF).toMatch(/^[a-f0-9]{64}$/);const [proof]=await db.$queryRaw<Array<{marker:string}>>`SELECT shobj_description(oid,'pg_database') AS marker FROM pg_database WHERE datname=current_database()`;expect(proof.marker).toBe('wp56-read-model:'+process.env.WP56_DB_PROOF);}
-  const migrations=readdirSync('backend/prisma/migrations',{withFileTypes:true}).filter(x=>x.isDirectory()).map(x=>({migration_name:x.name,checksum:createHash('sha256').update(readFileSync(`backend/prisma/migrations/${x.name}/migration.sql`)).digest('hex')})).sort((a,b)=>a.migration_name.localeCompare(b.migration_name));expect(migrations).toHaveLength(141);expect(await db.$queryRaw`SELECT migration_name,checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`).toEqual(migrations);
+  const migrations=readdirSync('backend/prisma/migrations',{withFileTypes:true}).filter(x=>x.isDirectory()).map(x=>({migration_name:x.name,checksum:createHash('sha256').update(readFileSync(`backend/prisma/migrations/${x.name}/migration.sql`)).digest('hex')})).sort((a,b)=>a.migration_name.localeCompare(b.migration_name));expect(migrations).toHaveLength(142);expect(await db.$queryRaw`SELECT migration_name,checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`).toEqual(migrations);
   process.env.DATABASE_URL=url;process.env.NODE_ENV='test';({prisma:globalDb}=await import('../backend/src/db/prisma.js'));reader=await import('../backend/src/modules/finance/finance-read-model.service.js');actor=next();await db.user.create({data:{id:actor,email:actor+'@example.test',name:'Synthetic Admin',role:'ADMIN',status:'active',passwordHash:'not-a-login'}});
  });
  afterAll(async()=>{vi.restoreAllMocks();await db?.$disconnect();await globalDb?.$disconnect();});

@@ -98,6 +98,7 @@ export type SettlementApprovalStatus = 'draft' | 'approved' | 'cancelled';
 
 export type SettlementCancellationReason =
   | 'ALREADY_CANCELLED'
+  | 'FINALIZED_REVERSAL_NOT_AUTHORIZED'
   | 'ACTIVE_DEDUCTION_COVERAGE'
   | 'ACTIVE_COMMISSION_INVOICE'
   | 'PAID_PAYOUT'
@@ -162,6 +163,7 @@ export type SettlementApprovalLine = {
 };
 
 export type SettlementApprovalPreview = {
+  monetaryEstimate?: {outstandingDirectRefundMinor?:number;cutoff:string;baseNetMinor:number;netPayableMinor:number;applications:Array<{type:string;id:string;amountMinor:number}>};
   ok: true;
   writesPerformed: false;
   vendorId: string;

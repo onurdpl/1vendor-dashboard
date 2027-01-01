@@ -26,7 +26,7 @@ describeWithPostgres('F-03/F-04 isolated automatic approval security', () => {
         target.port === '5432' && target.pathname === '/fin_auto_p4_pg18_143fa61d' ||
         target.port === '5433' && target.pathname === '/fin_auto_f03f04_pg16_8be49807045e528f' ||
         target.port === ciPostgresPort && target.pathname === '/fin_auto_f03f04_pg18_cec3364d531b5fae');
-    const ci = process.env.GITHUB_ACTIONS === 'true' && process.env.CI === 'true' &&
+    const ci = ((process.env.GITHUB_ACTIONS === 'true' && process.env.CI === 'true') || process.env.FIN_AUTO_DISPOSABLE_LOCAL === '1') &&
       process.env.FIN_AUTO_CI_DB_PROOF?.match(/^[a-f0-9]{64}$/) &&
       process.env.FIN_AUTO_CI_CLUSTER_ID?.match(/^\d+$/) &&
       target.username === 'postgres' && target.password === 'postgres' &&

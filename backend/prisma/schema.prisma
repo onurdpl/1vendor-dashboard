@@ -1966,6 +1966,7 @@ model FinanceLedgerEntry {
   financeEvents                  FinanceEvent[]
   settlementApprovalLines        SettlementApprovalLine[]
   refundAdjustments              SettlementRefundAdjustment[]
+  directRefundApplications       SettlementMonetaryApplication[]
   r1MissedRefundReconciliations   PayoutR1MissedRefundReconciliation[]
   vendorBalanceEvents            VendorBalanceEvent[]
   operationalSignals             OperationalSignal[]
@@ -2856,16 +2857,19 @@ model SettlementMonetaryApplication {
   createdAt DateTime @default(now())
   finalizedAt DateTime?
   releasedAt DateTime?
+  directRefundLedgerId String?
   refundAdjustmentId String?
   debtEventId String?
   correctionCreditId String?
   correctionDeductionId String?
   vendor Vendor @relation(fields:[vendorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   calculation SettlementMonetaryCalculation @relation(fields:[settlementApprovalId],references:[settlementApprovalId],onDelete:Restrict,onUpdate:NoAction)
+  directRefundLedger FinanceLedgerEntry? @relation(fields:[directRefundLedgerId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   refundAdjustment SettlementRefundAdjustment? @relation(fields:[refundAdjustmentId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   debtEvent VendorBalanceEvent? @relation(fields:[debtEventId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   correctionCredit FinancialCorrectionCredit? @relation(fields:[correctionCreditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   correctionDeduction FinancialCorrectionDeduction? @relation(fields:[correctionDeductionId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  @@index([directRefundLedgerId,status])
   @@unique([settlementApprovalId,sourceKey],map:"SettlementMonetaryApplication_settlementApprovalId_sourceKey_ke")
   @@index([vendorId,currency,sourceKey,status],map:"SettlementMonetaryApplication_vendorId_currency_sourceKey_statu")
 }

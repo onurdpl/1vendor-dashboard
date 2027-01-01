@@ -2436,6 +2436,7 @@ describe('Settlement Review queue cleanup', () => {
   });
 
   it.each([
+    ['FINALIZED_REVERSAL_NOT_AUTHORIZED', 'blocked', 'Cancellation unavailable: finalized Settlement authority cannot be reversed.'],
     ['PAID_PAYOUT', 'blocked', 'Cancellation unavailable: a linked payout has already been paid.'],
     ['CASHLESS_COMPLETED', 'blocked', 'Cancellation unavailable: the linked cashless payout is complete.'],
     ['ACTIVE_COMMISSION_INVOICE', 'blocked', 'Cancellation unavailable: an active commission invoice exists.'],

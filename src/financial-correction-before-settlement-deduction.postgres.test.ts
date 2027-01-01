@@ -269,6 +269,11 @@ describeWithPostgres('before-settlement financial correction deduction with isol
   afterEach(async () => {
     if(preserveTargetFixture){preserveTargetFixture=false;await db.$disconnect();return;}
     if (!db) return;
+    // These records are immutable and are disposed with the dedicated database.
+    if (await db.$queryRaw<Array<{id:string}>>`SELECT s."id" FROM "SettlementApproval" s JOIN "SettlementMonetaryCalculation" c ON c."settlementApprovalId"=s."id" WHERE s."vendorId"=${ids.vendor}`.then(rows=>rows.length)) {
+      await db.$disconnect();
+      return;
+    }
     if (await db.settlementAutoApprovalAttempt.count({ where: { vendorId: ids.vendor } })) {
       // The durable approval attempt and its events retain their protected parents
       // until this dedicated disposable suite database is removed.
@@ -629,7 +634,7 @@ describeWithPostgres('before-settlement financial correction deduction with isol
     const deduction = await applyBeforeSettlementFinancialCorrectionDeduction(await inputFor(), db as never);
     expect(deduction.grossDeductionMinor).toBe(15000);
     const draft = actor === 'system'
-      ? await createAdminManualDraftApproval({ vendorId: ids.vendor })
+      ? await (await import('../backend/src/modules/finance/settlement-approval.service.js')).__settlementApprovalTesting.createHistoricalAdminDraft({ vendorId: ids.vendor })
       : await createDraftApproval({ vendorId: ids.vendor });
     settlementIds.push(draft.id);
     expect(draft.netPayableMinor).toBe(0);
@@ -711,7 +716,7 @@ describeWithPostgres('before-settlement financial correction deduction with isol
     const credit = await addIndependentHundredTryCredit();
     await addPayableSale('700.00');
     const draft = actor === 'system'
-      ? await createAdminManualDraftApproval({ vendorId: ids.vendor })
+      ? await (await import('../backend/src/modules/finance/settlement-approval.service.js')).__settlementApprovalTesting.createHistoricalAdminDraft({ vendorId: ids.vendor })
       : await createDraftApproval({ vendorId: ids.vendor });
     settlementIds.push(draft.id);
     expect(new Set(draft.lines.map((line) => line.financeLedgerEntryId)))

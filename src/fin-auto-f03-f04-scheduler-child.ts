@@ -17,7 +17,7 @@ const local = parsed.username === 'onur' && !parsed.password &&
     parsed.port === '5432' && parsed.pathname === '/fin_auto_p4_pg18_143fa61d' ||
     parsed.port === '5433' && parsed.pathname === '/fin_auto_f03f04_pg16_8be49807045e528f' ||
     parsed.port === '5432' && parsed.pathname === '/fin_auto_f03f04_pg18_cec3364d531b5fae');
-const ci = process.env.GITHUB_ACTIONS === 'true' && process.env.CI === 'true' &&
+const ci = ((process.env.GITHUB_ACTIONS === 'true' && process.env.CI === 'true') || process.env.FIN_AUTO_DISPOSABLE_LOCAL === '1') &&
   process.env.FIN_AUTO_CI_DB_PROOF?.match(/^[a-f0-9]{64}$/) &&
   process.env.FIN_AUTO_CI_CLUSTER_ID?.match(/^\d+$/) &&
   parsed.username === 'postgres' && parsed.password === 'postgres' &&

@@ -72,6 +72,12 @@ jobs:
           WP56_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres?schema=public
           WP56_POSTGRES_MAJOR: '18'
           WP56_ARTIFACT_DIR: ${{ runner.temp }}/wp56-pg18
+      - name: Verify connected Settlement, payment, Recovery and populated compatibility (PostgreSQL 18)
+        run: node scripts/ci/finance-integration.mjs
+        env:
+          FINANCE_CI_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+          FINANCE_CI_MAJOR: '18'
+          FINANCE_CI_ARTIFACT_DIR: ${{ runner.temp }}/finance-integration-pg18
       - name: Retain WP5 and WP6 PostgreSQL 18 evidence
         if: ${{ always() && steps.wp56-readers.outcome != 'skipped' && steps.wp56-readers.outcome != '' }}
         uses: actions/upload-artifact@v4
@@ -511,6 +517,12 @@ jobs:
           fin_bug_002_validation FIN_BUG_002_TEST_DATABASE_ISOLATED src/fin-bug-002-cancelled-cycle.postgres.test.ts
           phase2e1_validation PHASE2E1_TEST_DATABASE_ISOLATED src/financial-correction-before-settlement-credit.postgres.test.ts
           phase2e2_validation PHASE2E2_TEST_DATABASE_ISOLATED src/financial-correction-before-settlement-deduction.postgres.test.ts
+          phase2f2_validation PHASE2F2_TEST_DATABASE_ISOLATED src/financial-correction-review-payout.postgres.test.ts
+          phase2f1_validation PHASE2F1_TEST_DATABASE_ISOLATED src/financial-correction-draft-payout.postgres.test.ts
+          phase2e3b_validation PHASE2E3B_TEST_DATABASE_ISOLATED src/financial-correction-approved-settlement-deduction.postgres.test.ts
+          phase2e3a_validation PHASE2E3A_TEST_DATABASE_ISOLATED src/financial-correction-approved-settlement-credit.postgres.test.ts
+          phase2d_validation PHASE2D_TEST_DATABASE_ISOLATED src/financial-correction-paid-credit.postgres.test.ts
+          phase2c_bootstrap PHASE2C_TEST_DATABASE_ISOLATED src/financial-correction-paid-debt.postgres.test.ts
           fin_bug_005_validation FIN_BUG_005_TEST_DATABASE_ISOLATED src/fin-bug-005-settlement-preview-isolation.postgres.test.ts
           settlement_job_2c_validation SETTLEMENT_JOB_2C_TEST_DATABASE_ISOLATED src/settlement-job-evidence.postgres.test.ts
           settlement_job_concurrency_validation SETTLEMENT_JOB_CONCURRENCY_TEST_DATABASE_ISOLATED src/settlement-job-multi-worker.postgres.test.ts
@@ -607,6 +619,12 @@ jobs:
           WP56_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres?schema=public
           WP56_POSTGRES_MAJOR: '16'
           WP56_ARTIFACT_DIR: ${{ runner.temp }}/wp56-pg16
+      - name: Verify connected Settlement, payment, Recovery and populated compatibility (PostgreSQL 16)
+        run: node scripts/ci/finance-integration.mjs
+        env:
+          FINANCE_CI_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+          FINANCE_CI_MAJOR: '16'
+          FINANCE_CI_ARTIFACT_DIR: ${{ runner.temp }}/finance-integration-pg16
       - name: Retain WP5 and WP6 PostgreSQL 16 evidence
         if: ${{ always() && steps.wp56-readers.outcome != 'skipped' && steps.wp56-readers.outcome != '' }}
         uses: actions/upload-artifact@v4

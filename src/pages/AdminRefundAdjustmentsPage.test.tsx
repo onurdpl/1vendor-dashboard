@@ -953,7 +953,7 @@ describe('AdminRefundAdjustmentsPage', () => {
     getApprovedSettlementDeductionStateMock.mockResolvedValueOnce({ ok: true, writesPerformed: false,
       application: null, eligible: true, reasonCode: null,
       approvedSettlement: { id: 'historical-approval-1', approvedAt: '2026-09-20T12:00:00Z',
-        netPayableMinor: 100000, availableCoverageMinor: 100000 } })
+        netPayableMinor: 100000, availableCoverageMinor: 100000, monetaryTarget: false } })
       .mockResolvedValue({ ok: true, writesPerformed: false,
         application: appliedApprovedSettlementDeduction, eligible: false,
         reasonCode: 'DEDUCTION_EFFECT_ALREADY_EXISTS', approvedSettlement: null });
@@ -971,6 +971,46 @@ describe('AdminRefundAdjustmentsPage', () => {
       previewFingerprint: 'financial-correction-preview-v1:verified', reason: 'Approved deduction evidence',
     }));
     expect(await screen.findByText('coverage-1')).toBeInTheDocument();
+    expect(screen.getByText('deduction-approved-1')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Approved-settlement correction deduction application')).not.toBeInTheDocument();
+    expect(applyPaidCorrectionMock).not.toHaveBeenCalled();
+  });
+
+  it('01C OP-03 preserves the original 1000 and carries forward 17.60 without first-payment coverage', async () => {
+    const user = userEvent.setup();
+    const carried:ApprovedSettlementFinancialCorrectionDeductionApplication={...appliedApprovedSettlementDeduction,
+      route:'SETTLEMENT_CARRY_FORWARD_VENDOR_DEDUCTION_V1',coverageId:null,coverageAmountMinor:null,coverageStatus:null};
+    listAdminRefundReviewsMock.mockResolvedValue(reviewResponse({
+      terminalReviews: { error: null, count: 1, limit: 25, offset: 0,
+        items: [makeTerminalReview({ status: 'RESOLVED', resolutionOutcome: 'CORRECTION_REQUIRED' })] },
+    }));
+    getAdminRefundReviewMock.mockResolvedValue({ ok: true,
+      review: makeTerminalDetail({ status: 'RESOLVED', resolutionOutcome: 'CORRECTION_REQUIRED' }) });
+    getApprovedSettlementDeductionStateMock.mockResolvedValueOnce({ ok: true, writesPerformed: false,
+      application: null, eligible: true, reasonCode: null,
+      approvedSettlement: { id: 'historical-approval-1', approvedAt: '2026-09-20T12:00:00Z',
+        netPayableMinor: 100000, availableCoverageMinor: 100000, monetaryTarget: true } })
+      .mockResolvedValue({ ok: true, writesPerformed: false,
+        application: carried, eligible: false,
+        reasonCode: 'DEDUCTION_EFFECT_ALREADY_EXISTS', approvedSettlement: null });
+    applyApprovedSettlementDeductionMock.mockResolvedValue({ ok: true,
+      application: carried });
+    renderPage();
+    const section = await screen.findByLabelText('Approved-settlement correction deduction application');
+    const apply = within(section).getByRole('button', { name: 'Approve & Apply Correction' });
+    expect(apply).toBeDisabled();
+    expect(section).toHaveTextContent('TRY 1,000.00');
+    expect(section).toHaveTextContent('TRY 17.60');
+    expect(section).toHaveTextContent('carries forward');
+    expect(section).not.toHaveTextContent('982.40');
+    await user.type(within(section).getByRole('textbox', { name: 'Required Admin reason' }), 'Approved deduction evidence');
+    await user.click(apply);
+    await waitFor(() => expect(applyApprovedSettlementDeductionMock).toHaveBeenCalledWith('review-1', {
+      previewFingerprint: 'financial-correction-preview-v1:verified', reason: 'Approved deduction evidence',
+    }));
+    expect(await screen.findByText(/original approved amount remains unchanged/)).toBeInTheDocument();
+    expect(screen.queryByText('Reserved coverage')).not.toBeInTheDocument();
+    expect(screen.queryByText(/reduces the first payout entitlement/)).not.toBeInTheDocument();
     expect(screen.getByText('deduction-approved-1')).toBeInTheDocument();
     expect(screen.queryByLabelText('Approved-settlement correction deduction application')).not.toBeInTheDocument();
     expect(applyPaidCorrectionMock).not.toHaveBeenCalled();

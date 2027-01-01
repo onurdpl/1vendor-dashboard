@@ -1,4 +1,7 @@
+import { retiredOrder1001Adjustment } from './order-1001-retirement.js';
 import { Prisma, VendorBalanceEventType } from '@prisma/client';
+import { adjustmentOwnership, inspectAdjustmentOwnership } from './historical-adjustment-ownership.js';
+import { verifyHistoricalRefundAuthority } from './historical-refund-authority.service.js';
 import { prisma } from '../../db/prisma.js';
 
 export type PayoutOffsetReconciliationStatus = 'VERIFIED' | 'BLOCKED' | 'UNKNOWN';
@@ -9,6 +12,8 @@ export type PayoutOffsetSourceDiagnostic = {
   vendorId: string;
   currency: string;
   verifiedAt: string | null;
+  historicalEvidence?: Awaited<ReturnType<typeof verifyHistoricalRefundAuthority>>;
+  historicalOwnership?: ReturnType<typeof inspectAdjustmentOwnership>;
   originalAmountMinor: number;
   appliedAmountMinor: number | null;
   /** Opt-in observation only; absent from all existing writer-facing results. */
@@ -64,7 +69,7 @@ export async function reconcilePayoutOffsetAuthority(input: {
  */
 export async function reconcilePayoutOffsetAuthorityInTransaction(
   tx: Prisma.TransactionClient,
-  input: { vendorId: string; currency: string; includeKnownAttribution?: boolean },
+  input: { vendorId: string; currency: string; includeKnownAttribution?: boolean; settlementAuthority?: boolean },
 ): Promise<PayoutOffsetAuthorityDiagnostics> {
     const [adjustments, debtEvents, aggregateOffsets, ambiguousDebtChanges, claims] = await Promise.all([
       tx.settlementRefundAdjustment.findMany({
@@ -158,15 +163,33 @@ export async function reconcilePayoutOffsetAuthorityInTransaction(
       ]);
     }
 
+    // Settlement composition and inspection alone may use historical proof.
+    // The existing payout claim lifecycle continues to require accepted snapshots.
+    const historicalRows = input.settlementAuthority
+      ? await tx.settlementRefundAdjustment.findMany({
+          where: { id: { in: adjustments.filter(a => a.applications.length ||
+            !snapshotByLedger.has(a.refundFinanceLedgerEntryId)).map(a => a.id) } },
+          include: adjustmentOwnership,
+        })
+      : [];
+    const ownership = new Map(historicalRows.map(a => [a.id, inspectAdjustmentOwnership(a)]));
     const sources: PayoutOffsetSourceDiagnostic[] = [];
     for (const adjustment of adjustments) {
+      if (adjustment.status === 'CANCELLED' && await retiredOrder1001Adjustment(tx, adjustment.id)) continue;
       const snapshot = snapshotByLedger.get(adjustment.refundFinanceLedgerEntryId);
       const reasons: string[] = [];
       if (adjustment.status === 'BLOCKED' || adjustment.status === 'CANCELLED') {
         reasons.push('ADJUSTMENT_NOT_AVAILABLE');
       }
-      if (!snapshot) reasons.push('ACCEPTED_REFUND_SNAPSHOT_MISSING');
-      else if (snapshot.refundRecordId !== adjustment.refundRecordId ||
+      const historicalOwnership = ownership.get(adjustment.id);
+      const historicalEvidence = !snapshot && historicalOwnership && adjustment.remainingAmountMinor > 0
+        ? await verifyHistoricalRefundAuthority(tx, input.vendorId, adjustment.id)
+        : null;
+      const provenZero = !!historicalOwnership && adjustment.remainingAmountMinor === 0 &&
+        historicalOwnership.provisional + historicalOwnership.finalized === adjustment.originalAmountMinor;
+      if (!snapshot && !historicalEvidence && !provenZero) reasons.push('ACCEPTED_REFUND_SNAPSHOT_MISSING');
+      if (!snapshot && input.settlementAuthority && !historicalOwnership) reasons.push('HISTORICAL_OWNERSHIP_UNRESOLVED');
+      if (snapshot && (snapshot.refundRecordId !== adjustment.refundRecordId ||
         snapshot.historicalEconomicVendorId !== adjustment.vendorId ||
         snapshot.currency !== adjustment.currencyCode || !snapshot.capturedAt ||
         snapshot.refundRecord.vendorAllocationId !== snapshot.vendorAllocationId ||
@@ -175,7 +198,7 @@ export async function reconcilePayoutOffsetAuthorityInTransaction(
         snapshot.refundFinanceLedgerEntry.entryType.toLowerCase() !== 'refund' ||
         snapshot.historicalSaleFinanceLedgerEntry.vendorId !== adjustment.vendorId ||
         snapshot.historicalSaleFinanceLedgerEntry.vendorAllocationId !== snapshot.vendorAllocationId ||
-        snapshot.historicalSaleFinanceLedgerEntry.entryType.toLowerCase() !== 'sale') {
+        snapshot.historicalSaleFinanceLedgerEntry.entryType.toLowerCase() !== 'sale')) {
         reasons.push('ACCEPTED_REFUND_SNAPSHOT_CONFLICT');
       }
       if (debtByRefundLedger.has(adjustment.refundFinanceLedgerEntryId)) reasons.push('REFUND_ADJUSTMENT_AND_DEBT_CONFLICT');
@@ -196,7 +219,9 @@ export async function reconcilePayoutOffsetAuthorityInTransaction(
         refundFinanceLedgerEntryId: adjustment.refundFinanceLedgerEntryId,
         vendorId: adjustment.vendorId, currency: adjustment.currencyCode,
         verifiedAt: reasons.includes('ACCEPTED_REFUND_SNAPSHOT_MISSING') || reasons.includes('ACCEPTED_REFUND_SNAPSHOT_CONFLICT')
-          ? null : snapshot!.capturedAt.toISOString(),
+          ? null : snapshot?.capturedAt.toISOString() ?? historicalEvidence?.establishedAt ?? null,
+        ...(historicalOwnership ? { historicalOwnership } : {}),
+        ...(historicalEvidence ? { historicalEvidence } : {}),
         originalAmountMinor: adjustment.originalAmountMinor,
         appliedAmountMinor: adjustment.appliedAmountMinor,
         remainingAmountMinor: adjustment.remainingAmountMinor,

@@ -402,13 +402,13 @@ export function applyBeforeSettlementFinancialCorrectionDeduction(reviewId: stri
 export type ApprovedSettlementFinancialCorrectionDeductionApplication = Omit<
   BeforeSettlementFinancialCorrectionDeductionApplication, 'route' | 'settlementApprovalId' | 'settlementStatus'
 > & {
-  route: 'APPROVED_SETTLEMENT_VENDOR_DEDUCTION';
+  route: 'APPROVED_SETTLEMENT_VENDOR_DEDUCTION' | 'SETTLEMENT_CARRY_FORWARD_VENDOR_DEDUCTION_V1';
   historicalApprovedSettlementId: string;
   historicalApprovedSettlementAt: string;
   historicalApprovedSettlementNetMinor: number;
-  coverageId: string;
-  coverageAmountMinor: number;
-  coverageStatus: 'ACTIVE' | 'RELEASED';
+  coverageId: string | null;
+  coverageAmountMinor: number | null;
+  coverageStatus: 'ACTIVE' | 'RELEASED' | null;
 };
 
 const approvedSettlementDeductionPath = (reviewId: string) =>
@@ -419,7 +419,7 @@ export function getApprovedSettlementFinancialCorrectionDeductionState(reviewId:
     application: ApprovedSettlementFinancialCorrectionDeductionApplication | null;
     eligible: boolean; reasonCode: string | null;
     approvedSettlement: { id: string; approvedAt: string; netPayableMinor: number;
-      availableCoverageMinor: number } | null }>(approvedSettlementDeductionPath(reviewId), { signal });
+      availableCoverageMinor: number; monetaryTarget: boolean } | null }>(approvedSettlementDeductionPath(reviewId), { signal });
 }
 
 export function applyApprovedSettlementFinancialCorrectionDeduction(reviewId: string, input: { previewFingerprint: string; reason: string }) {
