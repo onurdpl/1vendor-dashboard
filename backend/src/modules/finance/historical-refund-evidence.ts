@@ -16,6 +16,8 @@ export const historicalRefundProof = Object.freeze({
   draft: 'cmqrmp4a900018l3oa1jg23rl',
   draftLine: 'cmqrmp4aa000b8l3ob6noctb0',
   createdAt: '2026-06-19T18:28:36.839Z',
+  orderWebhook: 'cmp7cdxhc00008k23xnal8eb8',
+  orderDigest: '9e7d06d7ee8c90b370f43d3b5a7bdca9145ffbe0ba8405b0c1bf0ea42270fd2e',
   webhook: 'cmp8gafxv000o5h3nkklduu1o',
   digest: 'e79af40bfbd9c8363d56d6f5a49fafd0ea33b77847ec006572e5fa97cec3e348',
   sync: 'cmp8gafyg000s5h3n4sbl9k8e',

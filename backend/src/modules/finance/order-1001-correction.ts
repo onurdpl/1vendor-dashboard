@@ -54,7 +54,7 @@ async function readScope(tx: Tx) {
     include: { applications: true, events: { orderBy: { id: 'asc' } }, payoutOffsetClaims: true,
       monetaryApplications: true, r1MissedRefundReconciliations: true },
   });
-  const [attempts, corrections, reviews, providerRefunds, signals, coverage] = await Promise.all([
+  const [attempts, corrections, reviews, providerRefunds, signals, coverage, outbound, jobs, webhooks] = await Promise.all([
     tx.settlementAutoApprovalAttempt.count({ where: { settlementApprovalId: { in: settlementIds } } }),
     tx.financialCorrectionAuthority.count({ where: { OR: [
       { vendorAllocationId: { in: pairs.map(p => p.allocation) } },
@@ -67,8 +67,17 @@ async function readScope(tx: Tx) {
     tx.shopifyRefund.count({ where: { shopifyOrderId: order1001 } }),
     tx.financeIntegrityAlert.count({ where: { vendorAllocationId: { in: pairs.map(p => p.allocation) } } }),
     tx.financialCorrectionApprovedDeductionCoverage.count({ where: { settlementApprovalId: { in: settlementIds } } }),
+    tx.outboundShopifyRefundAttempt.count({ where: { OR: [
+      { shopifyOrderId: order1001 }, { vendorAllocationId: { in: pairs.map(p => p.allocation) } },
+    ] } }),
+    tx.operationalJob.count({ where: { OR: [
+      { refundRecordId: { in: pairs.map(p => p.refundRecord) } },
+      { vendorAllocationId: { in: pairs.map(p => p.allocation) } },
+      { sourceShopifyOrderId: { in: [order1001, '1001'] } },
+    ] } }),
+    tx.webhookEvent.count({ where: { OR: [{ shopifyOrderId: order1001 }, { sourceShopifyOrderId: '1001' }] } }),
   ]);
-  requireState(!attempts && !corrections && !reviews && !providerRefunds && !signals && !coverage, 'unexpected authority');
+  requireState(!attempts && !corrections && !reviews && !providerRefunds && !signals && !coverage && !outbound && !jobs && !webhooks, 'unexpected authority');
   return { order, settlements, payouts, adjustments };
 }
 
@@ -131,9 +140,11 @@ function validate(scope: Scope, applied: boolean) {
     const allocation = order.allocations.find(a => a.id === p.allocation)!;
     const a = adjustments.find(x => x.id === p.adjustment)!;
     const r = allocation.refundRecords[0];
+    // The seed's two exact refund records have different original statuses.
+    const expectedRefundStatus = p.refundRecord === 'refund-sporjinal-1001' ? 'pending' : 'processed';
     requireState(allocation.originalVendorId === p.vendor && allocation.assignedVendorId === p.vendor &&
       allocation.refundRecords.length === 1 && r.id === p.refundRecord && r.sourceShopifyRefundId === p.externalRefund &&
-      r.sourceShopifyOrderId === '1001' && r.status === 'processed' && r.amount && minor(r.amount) === p.gross &&
+      r.sourceShopifyOrderId === '1001' && r.status === expectedRefundStatus && r.amount && minor(r.amount) === p.gross &&
       allocation.financeEntries.length === 2 && allocation.lineItems.length === 1 &&
       allocation.lineItems[0].lineAmount && minor(allocation.lineItems[0].lineAmount) === p.gross && allocation.lineItems[0].quantity === 1, 'allocation');
     requireState(allocation.financeEntries.some(l => l.id === p.sale) &&
@@ -260,6 +271,8 @@ export async function retireOrder1001(db: PrismaClient, authorization: Authoriza
         originalPayout: { id: b.id, gross: b.grossAmount, commission: b.commissionAmount, vat: b.commissionVatAmount,
           net: b.netAmount, line: b.lines.find(l => l.id === p.payoutLine) },
         originalSale: h.lines.find(l => l.id === p.saleLine),
+        originalRefund: { id: p.refundRecord, status: before.scope.order.allocations
+          .find(x => x.id === p.allocation)!.refundRecords[0].status },
         originalAdjustment: { id: a.id, status: a.status, applied: a.appliedAmountMinor, remaining: a.remainingAmountMinor,
           application: a.applications[0] ?? null },
         originalDraft: draft ? { id: draft.id, net: draft.netPayableMinor, line: draft.lines.find(l => l.id === p.draftLine),
